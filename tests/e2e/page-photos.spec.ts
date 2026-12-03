@@ -409,3 +409,37 @@ test("The add-pages tile after the thumbnails offers the camera and adds the pho
   await expect(page.locator("#count")).toHaveText("4 / 4");
   await expect(page.locator("#reader")).toContainText("Pindsvinet");
 });
+
+// Laptops ignore `capture`: a camera choice would only open the file dialog again (#270). There the
+// photo actions open the saved photos directly, several at once, as before.
+test.describe("On a laptop without a camera choice", () => {
+  test.use({ camera: false });
+
+  test("Photograph a page opens saved photos, several at once, without a separate saved-photos button", async ({ page }) => {
+    await page.reload();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#drop")]);
+    expect(chooser.isMultiple()).toBe(true);
+    expect(await chooser.element().getAttribute("capture")).toBeNull();
+    await chooser.setFiles([]);
+    await expect(page.locator("#savedPhotosBtn")).toBeHidden();
+  });
+
+  test("Adding and inserting pages open saved photos directly; replacing keeps its warning", async ({ page }) => {
+    await openOriginalBook(page);
+    const [added] = await Promise.all([page.waitForEvent("filechooser"), page.click("#thumbs .add")]);
+    expect(added.isMultiple()).toBe(true);
+    await added.setFiles([]);
+    await expect(page.locator("#pagePhotoDialog")).toBeHidden();
+    const inserted = page.waitForEvent("filechooser");
+    await pageAction(page, "insertAfterBtn");
+    expect((await inserted).isMultiple()).toBe(true);
+    await (await inserted).setFiles([]);
+    await expect(page.locator("#pagePhotoDialog")).toBeHidden();
+    await page.click("#pageMenuBtn");
+    await pageAction(page, "replacePhotoBtn");
+    await expect(page.locator("#replacePhotoHint")).toBeVisible();
+    await expect(page.locator("#takePagePhotoBtn")).toBeHidden();
+    const [replaced] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+    expect(replaced.isMultiple()).toBe(false);
+  });
+});

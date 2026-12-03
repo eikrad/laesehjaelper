@@ -46,7 +46,11 @@ import type { PdfPage } from "./pdf";
 import { measurePdfPage } from "./pdf-layout";
 import { startLanguages } from "./languages";
 import { type DeletedMark, deletionMark, pendingDeletions, restoreIndex, undoLeft } from "./page-undo";
+import { offersCamera } from "./photo-source";
 import type { Corners, Frame, OcrData, Para, Point } from "./types";
+
+/** Whether photo actions can offer the camera as their own choice (#270). */
+const camera = offersCamera(globalThis.HTMLInputElement?.prototype);
 
 declare const Tesseract: {
   createWorker(langs: unknown, oem: number, options: Record<string, unknown>): Promise<TessWorker>;
@@ -1520,7 +1524,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     error: (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
   });
   function preparePhotos(accept: PhotoAcceptance, inputs: PhotoInput[]) {
-    photoNavigation = nav.current();
+  // or replace its photo. Where the device offers a camera, each first asks where the photo comes from (#270).
     return photoBatches.start(accept, inputs);
   }
   // Page photo actions in the workshop: add photos at the end, insert them before or after the selected page,
@@ -1543,10 +1547,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   function askPagePhoto(request: PhotoRequest) {
     askedRequest = request;
+    // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
+    if (!camera && request.action !== "replace") { choosePagePhoto(pagePhotoFile); return; }
     const title = $("pagePhotoTitle"), choose = $("choosePagePhotoBtn").querySelector<HTMLElement>("[data-t]")!;
     title.dataset.t = photoTitles[request.action]; title.textContent = t(title.dataset.t);
     choose.dataset.t = request.action === "replace" ? "chooseSavedOne" : "chooseSaved"; choose.textContent = t(choose.dataset.t);
     $("replacePhotoHint").hidden = request.action !== "replace";
+    $("takePagePhotoBtn").hidden = !camera;
     photoDialog.showModal();
   }
   function choosePagePhoto(input: HTMLInputElement) {
@@ -2368,8 +2375,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   $("home").onkeydown = e => { if (e.key === "Enter") goHome(); };
 
   // "Photograph a page" opens the camera; saved photos, several at once, are their own choice (#270).
+  // Laptops ignore `capture`: there the photo action opens the saved photos, several at once.
   const drop = $("drop");
-  drop.onclick = () => $("camera").click();
+  drop.onclick = () => $(camera ? "camera" : "file").click();
+  $("savedPhotosBtn").hidden = !camera;
   $("savedPhotosBtn").onclick = () => $("file").click();
   const startWithPhotos = (e: Event) => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
   $in("camera").onchange = startWithPhotos;
