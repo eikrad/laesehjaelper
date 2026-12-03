@@ -157,6 +157,13 @@ export async function addPhotos(page: Page, files: string[], input = "#file") {
   }
 }
 
+/** Choose saved photos through the workshop's add-pages tile after the thumbnails, without cropping them yet. */
+export async function chooseAddedPages(page: Page, files: string[]) {
+  await page.click("#thumbs .add");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+  await chooser.setFiles(files.map(fixture));
+}
+
 /** Wait until the current page has been recognized and displayed. */
 export async function waitForText(page: Page) {
   await expect(page.locator("#reader .w").first()).toBeVisible({ timeout: 200_000 });

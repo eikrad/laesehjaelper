@@ -279,6 +279,47 @@ test("An empty shelf shows both ways to start on the first screen, named in word
   }
 });
 
+test("The camera and saved photos are separate choices, named in words, with large targets and visible focus (#270)", async ({ page }) => {
+  const viewport = page.viewportSize()!;
+  async function expectChoice(choice: Locator, name: string) {
+    await expect(choice).toBeVisible();
+    await choice.scrollIntoViewIfNeeded();
+    const box = (await choice.boundingBox())!;
+    expect(box.height, `${name} is large enough to tap`).toBeGreaterThanOrEqual(44);
+    expect(box.x, `${name} starts on screen`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${name} ends on screen`).toBeLessThanOrEqual(viewport.width);
+  }
+  await setUiLanguage(page, "en");
+  const saved = page.getByRole("button", { name: "Choose saved photos", exact: true });
+  await expectChoice(saved, "Choose saved photos");
+  // It belongs to the photo action: right below it, not a third equal start action.
+  const photo = (await page.locator("#drop").boundingBox())!, savedBox = (await saved.boundingBox())!;
+  expect(savedBox.y, "saved photos come after the photo action").toBeGreaterThanOrEqual(photo.y + photo.height);
+  expect(savedBox.height, "saved photos are a quieter choice than the photo action").toBeLessThan(photo.height);
+  for (let i = 0; i < 12 && !await saved.evaluate(el => el === document.activeElement); i++) await page.keyboard.press("Tab");
+  await expect(saved).toBeFocused();
+  expect(await saved.evaluate(el => { const s = getComputedStyle(el); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; })).toBe(true);
+  expect(await sidewaysScroll(page)).toBe(0);
+  await expect.poll(() => smallControls(page, 44, "#start")).toEqual([]);
+
+  await seedBooks(page, [{ id: "camera", title: "Camera book", texts: ["A self-made page."] }]);
+  await expectChoice(page.getByRole("button", { name: "New book", exact: true }), "New book");
+  await expectChoice(saved, "Choose saved photos next to New book");
+  expect(await sidewaysScroll(page)).toBe(0);
+  await page.locator(".book").click();
+  await openWorkshop(page);
+  await page.getByRole("button", { name: "Add pages", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add pages" });
+  await expect(dialog).toBeVisible();
+  const frame = (await dialog.boundingBox())!;
+  expect(frame.x).toBeGreaterThanOrEqual(0);
+  expect(frame.x + frame.width).toBeLessThanOrEqual(viewport.width);
+  for (const name of ["Take a photo", "Choose saved photos"]) await expectChoice(dialog.getByRole("button", { name, exact: true }), name);
+  await expect(dialog.locator("svg").first()).toHaveAttribute("aria-hidden", "true");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test("Stored books come first, with large covers and a secondary new-book action", async ({ page }) => {
   await seedBooks(page, Array.from({ length: 6 }, (_, i) => ({ id: `shelf-${i}`, title: i === 5 ? "Enmegetlangselvskrevetprøvebogstiteludenmellemrum" : `Prøvebog ${i + 1}`, texts: ["En selvskrevet prøveside."] })));
   await expect(page.locator("#shelf")).toBeVisible();
@@ -842,7 +883,7 @@ test("Page photo actions fit the workshop in every language and stay out of read
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     }
     await pageAction(page, "replacePhotoBtn");
-    await expect(page.locator("#replacePhotoDialog")).toBeVisible();
+    await expect(page.locator("#pagePhotoDialog")).toBeVisible();
     await expect(page.locator("#replacePhotoHint")).toHaveCSS("font-size", "14px");
     await page.keyboard.press("Escape");
     await page.click("#readBookBtn");

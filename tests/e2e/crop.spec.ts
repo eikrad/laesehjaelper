@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText } from "./helpers";
+import { pageAction, checkText, chooseAddedPages, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -211,7 +211,7 @@ test("Cancelling a new crop or new photos keeps the book as it was, in the works
   await expect(page.locator("#cropCancel")).toHaveText("Annuller");
   await page.click("#cropCancel");
   await expect(page.locator("#crop")).toBeHidden();
-  await page.setInputFiles("#thumbs .add input", fixture("foto-bord.jpg"));
+  await chooseAddedPages(page, ["foto-bord.jpg"]);
   await expect(page.locator("#crop")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#crop")).toBeHidden();
