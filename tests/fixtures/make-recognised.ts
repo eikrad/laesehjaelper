@@ -16,7 +16,7 @@ const server = spawn(process.execPath, ["tests/e2e/server.ts"], { env: { ...proc
 try {
   for (let i = 0; i < 50 && !(await fetch(url).then(r => r.ok, () => false)); i++) await new Promise(r => setTimeout(r, 100));
   const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-  const page = await browser.newPage({ viewport: { width: 820, height: 1180 } });
+  const page = await browser.newPage({ locale: "da-DK", viewport: { width: 820, height: 1180 } });
   await page.goto(url);
   await page.setInputFiles("#file", PHOTOS.map(p => dir + p));
   for (let i = 0; i < PHOTOS.length; i++) {
