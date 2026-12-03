@@ -6,10 +6,10 @@ import { fixture, fresh, seedBooks, setUiLanguage } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
-for (const [lang, outcome, privacy, sample, photo] of [
-  ["da", "Gør en side fra dit barns bog lettere at læse", "Billeder og bøger bliver på denne enhed.", "Prøv et eksempel", "Fotografér en side"],
-  ["de", "Mach eine Seite aus dem Buch deines Kindes leichter lesbar", "Fotos und Bücher bleiben auf diesem Gerät.", "Beispiel ausprobieren", "Eine Seite fotografieren"],
-  ["en", "Make a page from your child's book easier to read", "Photos and books stay on this device.", "Try a sample", "Photograph a page"],
+for (const [lang, outcome, privacy, sample, photo, tip] of [
+  ["da", "Gør en side fra dit barns bog lettere at læse", "Fotos og bøger bliver på denne enhed.", "Prøv et eksempel", "Fotografér en side", /godt lys/],
+  ["de", "Mach eine Seite aus dem Buch deines Kindes leichter lesbar", "Fotos und Bücher bleiben auf diesem Gerät.", "Beispiel ausprobieren", "Eine Seite fotografieren", /hell/],
+  ["en", "Make a page from your child's book easier to read", "Photos and books stay on this device.", "Try a sample", "Photograph a page", /good light/],
 ] as const) test(`An empty shelf introduces the app in ${lang} with an example and two ways to start`, async ({ page }) => {
   await setUiLanguage(page, lang);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(outcome);
@@ -17,6 +17,9 @@ for (const [lang, outcome, privacy, sample, photo] of [
   // The example shows the page as it is read by default: the reader's font, no syllable colours.
   const example = page.locator("#startExample");
   await expect(example).toBeVisible();
+  // Screen readers get the example as one described picture, not two bare captions.
+  await expect(example).toHaveRole("img");
+  await expect(example).toHaveAccessibleName(/.{20,}/);
   const reading = example.locator(".ex-read .ex-text");
   await expect(reading).not.toBeEmpty();
   expect(await reading.evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/^"?Andika/);
@@ -25,6 +28,8 @@ for (const [lang, outcome, privacy, sample, photo] of [
   await expect(page.locator("#startExplain")).toContainText(/(farvede stavelser|farbige Silben|coloured syllables)/);
   await expect(page.getByRole("button", { name: sample, exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: photo, exact: true })).toBeVisible();
+  // The only advice on taking a good photo sits where the photo is taken.
+  await expect(page.getByRole("button", { name: photo, exact: true })).toHaveAccessibleDescription(tip);
 });
 
 test("Try a sample opens the sample reader in one action, and Back or Home return to the introduction", async ({ page }) => {
