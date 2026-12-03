@@ -86,6 +86,20 @@ const pages: Record<string, string> = {
     <div style="position:absolute;left:110px;top:1160px;font-size:42px">Now the kite sails above the trees.</div>
     <div style="position:absolute;left:160px;top:1440px;font-size:22px;line-height:34px">Original test footer. These words belong to the small print.<br>This invented page is made only for automated testing.</div>
   </body>`,
+  // An open spread with a fading fold, two short lines, and a facing page cut off by the photo.
+  "foto-open-spread.jpg": `<body style="margin:0;background:#b88a61">
+    <svg width="1200" height="1600">
+      <defs><linearGradient id="fold" x2="0" y2="1"><stop stop-color="#819fa4"/>
+        <stop offset=".35" stop-color="#c1dadd"/><stop offset=".7" stop-color="#c1dadd"/>
+        <stop offset="1" stop-color="#819fa4"/></linearGradient></defs>
+      <path d="M0 65 Q75 72 150 140 Q600 75 1100 120 L1130 1470 Q650 1510 120 1450 Q50 1490 0 1495Z" fill="#c1dadd"/>
+      <path d="M150 140 L120 1450" stroke="url(#fold)" stroke-width="7"/>
+      <text x="290" y="280" font-family="DejaVu Serif" font-size="46">„Se en ugle!“</text>
+      <text x="290" y="355" font-family="DejaVu Serif" font-size="46">Den er blå.</text>
+      <circle cx="615" cy="850" r="290" fill="#d78a56"/>
+      <circle cx="475" cy="785" r="86" fill="#f3e7ae"/><circle cx="735" cy="785" r="86" fill="#f3e7ae"/>
+      <path d="M555 895 L675 895 L615 978Z" fill="#734132"/>
+    </svg></body>`,
   "foto-curved-auto.jpg": curvedPhoto(),
   // Lines that start right beside an illustration (issue #3).
   "side-bjorn.jpg": `<body style="margin:0;width:1200px;height:1600px;background:#fbf2dc;font-family:'DejaVu Serif',serif;color:#2a2420">

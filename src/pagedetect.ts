@@ -10,6 +10,7 @@
 // Prefer no suggestion to an incorrect one.
 
 import type { Corners, Frame, Point } from "./types";
+import { openPageFrame } from "./page-edges";
 import { contourFrame } from "./pagecurve";
 
 // OpenCV.js lacks suitable types here, so use it without typing.
@@ -122,7 +123,7 @@ export function detectFrame(cv: CV, canvas: HTMLCanvasElement): Frame | null {
       }
       return best && best.frame;
     };
-    const found = search(false) ?? search(true);
+    const found = search(false) ?? openPageFrame(sm) ?? search(true);
     const scale = (ps: Corners) => ps.map(([x, y]): Point => [x / k, y / k]) as Corners;
     return found && { corners: scale(found.corners), mids: scale(found.mids) };
   } finally {

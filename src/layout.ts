@@ -7,7 +7,7 @@
 import type { Box, OcrData, OcrLine, OcrWord, Para } from "./types";
 
 const LETTER = /\p{L}/u;
-const ONLY_SIGNS = /^[\d.,:;!?»«"'„“”()\-–—]+$/u;
+const ONLY_SIGNS = /^[\d.…,:;!?»«"'„“”()\-–—]+$/u;
 
 const letters = (t: string): number => (t.match(/\p{L}/gu) || []).length;
 // Does this look like a word (letters, syllable separators, punctuation at the edges)?
@@ -28,9 +28,75 @@ const union = (bs: Box[]): Box => ({
 interface RawUnit { ws: OcrWord[]; pre: OcrWord[]; h: number; extra: OcrWord[] }
 interface Unit extends RawUnit { bbox: Box; words: Box[]; text: string }
 
+interface Agreement {
+  words: Set<Box>;
+  separateNumbers: Set<Box>;
+}
+
+function samePlace(a: Box, b: Box): boolean {
+  const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return w > 0 && h > 0 && w * h > 0.5 * Math.max((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
+}
+
+// The two passes sometimes give the same short caption middling confidence. Independent
+// readings of the same adjacent words in the same positions are evidence for the line.
+function compareReadings(runs: OcrLine[][]): Agreement {
+  const agreement: Agreement = { words: new Set(), separateNumbers: new Set() };
+  if (runs.length < 2) return agreement;
+  const pairs = new Map<string, { run: number; left: Box; right: Box }[]>();
+  const numbers = new Map<string, { run: number; box: Box }[]>();
+  runs.forEach((lines, run) => {
+    for (const line of lines) {
+      const ws = line.words || [];
+      if (ws.length === 1 && /^\d+$/.test((ws[0].text || "").trim())) {
+        const key = ws[0].text.trim();
+        const matches = numbers.get(key) ?? [];
+        matches.push({ run, box: ws[0].bbox });
+        numbers.set(key, matches);
+      }
+      for (let i = 1; i < ws.length; i++) {
+        const a = ws[i - 1], b = ws[i];
+        const words = [(a.text || "").trim(), (b.text || "").trim()];
+        if (!words.every(t => WORDLIKE.test(t))) continue;
+        const anchored = Math.max(a.confidence, b.confidence) >= 85;
+        if (!anchored && Math.min(a.confidence, b.confidence) < 20) continue;
+        if (letters(words.join("")) < (anchored ? 3 : 4)) continue;
+        if (b.bbox.x0 - a.bbox.x1 > 1.5 * Math.max(a.bbox.y1 - a.bbox.y0, b.bbox.y1 - b.bbox.y0)) continue;
+        const key = words.map(t => t.toLowerCase().replace(/^\P{L}+|\P{L}+$/gu, "")).join(" ");
+        const matches = pairs.get(key) ?? [];
+        for (const m of matches) if (m.run !== run && samePlace(a.bbox, m.left) && samePlace(b.bbox, m.right)) {
+          for (const box of [a.bbox, b.bbox, m.left, m.right]) agreement.words.add(box);
+        }
+        matches.push({ run, left: a.bbox, right: b.bbox });
+        pairs.set(key, matches);
+      }
+    }
+  });
+  runs.forEach((lines, run) => {
+    for (const line of lines) {
+      const ws = (line.words || []).filter(w => /[\p{L}\d]/u.test(w.text || ""));
+      const gaps = ws.slice(1).flatMap((w, i) => agreement.words.has(w.bbox) && agreement.words.has(ws[i].bbox)
+        ? [w.bbox.x0 - ws[i].bbox.x1] : []).sort((a, b) => a - b);
+      const spacing = gaps.length >= 2 ? gaps[gaps.length >> 1] : Infinity;
+      if (ws.length < 2) continue;
+      for (const i of [0, ws.length - 1]) {
+        const w = ws[i];
+        if (!/^\d+$/.test(w.text.trim())) continue;
+        const gap = i === 0 ? ws[1].bbox.x0 - w.bbox.x1 : w.bbox.x0 - ws[i - 1].bbox.x1;
+        // Even both passes can attach a folio to the outer end of a caption.
+        if (gap > 3 * spacing || numbers.get(w.text.trim())?.some(n => n.run !== run && samePlace(w.bbox, n.box))) {
+          agreement.separateNumbers.add(w.bbox);
+        }
+      }
+    }
+  });
+  return agreement;
+}
+
 // Split an OCR line at large gaps between words (e.g. text on the left, an image on the right),
 // keeping only fragments that look like real text.
-function lineUnits(line: OcrLine): RawUnit[] {
+function lineUnits(line: OcrLine, agreement: Agreement): RawUnit[] {
   // With preserve_interword_spaces, Tesseract puts the spaces of a wide gap (e.g. after an image)
   // into the next word (“ Bjørne-far”), which would then no longer look like a word.
   const words = (line.words || []).map((w) => ({ ...w, text: (w.text || "").trim() })).filter((w) => w.text);
@@ -41,7 +107,8 @@ function lineUnits(line: OcrLine): RawUnit[] {
   let cur: OcrWord[] = [];
   for (const w of words) {
     const prev = cur[cur.length - 1];
-    if (prev && w.bbox.x0 - prev.bbox.x1 > 2.6 * h) { parts.push(cur); cur = []; }
+    const byNumber = agreement.separateNumbers.has(w.bbox) || (prev && agreement.separateNumbers.has(prev.bbox));
+    if (prev && w.bbox.x0 - prev.bbox.x1 > (byNumber ? 1.4 : 2.6) * h) { parts.push(cur); cur = []; }
     cur.push(w);
   }
   if (cur.length) parts.push(cur);
@@ -50,17 +117,17 @@ function lineUnits(line: OcrLine): RawUnit[] {
   //    of the paragraph, they belong to it (words beside images often receive low confidence).
   const units: RawUnit[] = [];
   for (const part of parts) {
-    if (!part.some(strong)) continue;
+    if (!part.some(w => strong(w) || agreement.words.has(w.bbox))) continue;
     const ws = part.filter(usable);
     const pre: OcrWord[] = [];
-    while (ws.length && !edgeOk(ws[0], 75)) pre.push(ws.shift()!);
+    while (ws.length && !edgeOk(ws[0], 75) && !agreement.words.has(ws[0].bbox)) pre.push(ws.shift()!);
     // On the right, an uncertain word may stay if it continues the text: word-like, as tall as the
     // line's words, and close to a word that stays itself. Marks in a picture beside the line can
     // sit close to each other, but none of them is trusted.
     const stays: boolean[] = [];
     ws.forEach((b, i) => {
       const a = ws[i - 1];
-      stays.push(edgeOk(b, 55) || (!!a && stays[i - 1] && WORDLIKE.test(b.text) && b.confidence >= 40 &&
+      stays.push(edgeOk(b, 55) || agreement.words.has(b.bbox) || (!!a && stays[i - 1] && WORDLIKE.test(b.text) && b.confidence >= 40 &&
         b.bbox.x0 - a.bbox.x1 < 1.2 * h && b.bbox.y1 - b.bbox.y0 <= 1.5 * h));
     });
     while (ws.length && !stays[ws.length - 1]) ws.pop();
@@ -168,8 +235,9 @@ function dedupe(units: Unit[]): Unit[] {
 // Multiple OCR runs (e.g. the original image and one with a normalized background) can be
 // combined: overlapping lines are merged, keeping the more reliable one.
 export function parasFromOcr(...runs: OcrData[]): Para[] {
-  const units: Unit[] = [];
-  for (const data of runs) for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) units.push(...lineUnits(l).map(finishUnit));
+  const lines = runs.map(data => (data.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => p.lines || [])));
+  const agreement = compareReadings(lines);
+  const units = lines.flat().flatMap(line => lineUnits(line, agreement).map(finishUnit));
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
   return groupUnits(dedupe(units)).map(rescueLeft).filter(ls =>

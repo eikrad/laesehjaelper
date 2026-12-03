@@ -2045,6 +2045,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   }
 
   // ---------- Text recognition ----------
+  const sparseTextMode = "11"; // Tesseract PSM.SPARSE_TEXT: look for independent captions among illustrations.
   const workers: Record<string, Promise<TessWorker>> = {}; let active: Page | null = null;
   const OCR_LANG: Record<string, string> = { da: "dan", de: "deu", en: "eng" };
   const loadScript = (src: string) => new Promise<void>((res, rej) => {
@@ -2096,10 +2097,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       // returned as imageColor.
       const input = pg.canvas || await blobToCanvas(pg.inputBlob!);
       if (stale()) return;
-      // Recognize text on the flattened background; display and erase text on the color image,
-      // rotated the same way as Tesseract.
-      // Two passes: the straightened original and the same page with a flattened background
-      // (for tinted illustrations or uneven lighting). Keep the more confident result per line.
+      // Read the page as a block first. Look for independent captions on the flattened
+      // background. Both passes return boxes on the same straightened colour page.
       const masked = maskForOcr(input, pg.ocrRegions);
       const { data } = await w.recognize(masked, { rotateAuto: true }, { text: true, blocks: true });
       if (stale()) return;
@@ -2107,7 +2106,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       const maskedWork = masked === input ? work : rotateLike(masked, data.rotateRadians || 0);
       markBold(data, work);
       pg.stage = "recognizing2";
-      const { data: flat } = await w.recognize(flattenBackground(maskedWork), {}, { blocks: true });
+      const { data: flat } = await w.recognize(flattenBackground(maskedWork), { tessedit_pageseg_mode: sparseTextMode }, { blocks: true });
       if (stale()) return;
       // Both passes refer to the straightened image: put back the book's syllable marks they dropped.
       const grey = greyOf(work);

@@ -237,3 +237,23 @@ test("Cancel and skip are labelled in every interface language", async ({ page }
     await expect(page.locator("#start")).toBeVisible();
   }
 });
+
+test("Finds the main page of an illustrated spread across a fading fold", async ({ page }) => {
+  await fresh(page);
+  await page.setInputFiles("#file", fixture("foto-open-spread.jpg"));
+  await expect(page.locator("#cropMsg")).toContainText("Siden er fundet");
+  const corners = await page.locator("#cropStage").evaluate(stage => {
+    const canvas = stage.querySelector("canvas")!;
+    return [...stage.querySelectorAll<HTMLElement>(".h")].slice(0, 4).map(h =>
+      [(parseFloat(h.style.left) - parseFloat(canvas.style.left)) * 1200 / parseFloat(canvas.style.width),
+       (parseFloat(h.style.top) - parseFloat(canvas.style.top)) * 1600 / parseFloat(canvas.style.height)]);
+  });
+  const expected = [[150, 140], [1100, 120], [1130, 1470], [120, 1450]];
+  corners.forEach(([x, y], i) => {
+    expect(Math.abs(x - expected[i][0])).toBeLessThan(35);
+    expect(Math.abs(y - expected[i][1])).toBeLessThan(35);
+  });
+  await page.click("#cropOk");
+  await waitForText(page);
+  await expect(page.locator("#reader")).toContainText("Den er blå.");
+});
