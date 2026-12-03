@@ -1524,7 +1524,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     error: (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
   });
   function preparePhotos(accept: PhotoAcceptance, inputs: PhotoInput[]) {
-  // or replace its photo. Where the device offers a camera, each first asks where the photo comes from (#270).
+    photoNavigation = nav.current();
     return photoBatches.start(accept, inputs);
   }
   // Page photo actions in the workshop: add photos at the end, insert them before or after the selected page,
