@@ -176,17 +176,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
       pageMenu: "Side", moveEarlier: "Flyt mod starten", moveLater: "Flyt mod slutningen", choosePhoto: "Vælg foto", insertBefore: "Indsæt side før", insertAfter: "Indsæt side efter", replacePhoto: "Erstat foto", replacePhotoHint: "Når du erstatter et foto, erstattes også sidens tekst og manuelle tekstrettelser. Fotoet bruges først, når du har godkendt beskæringen.",
       brand1: "Læse", brand2: "hjælper", docTitle: "Læsehjælper",
       startTitle: "Gør bogsider lettere at læse",
-      heroWord: "Læ·se·hjæl·per", startIntro: "Børnebøger sat op, så de er lettere at læse: stor skrift, god luft og farvede stavelser.",
-      dropMain: "Tag et billede af en side",
+      startOutcome: "Gør en side fra dit barns bog lettere at læse",
+      startExplain: "Tag et billede af en side. Billederne bliver, hvor de er, og teksten sættes med store, tydelige bogstaver og mere luft. Du kan få siden læst op og selv slå hjælp som farvede stavelser til, hvis det hjælper dit barn.",
+      exampleText: "Det lille pindsvin bor under et stort æbletræ.", exampleBefore: "Dit billede", exampleAfter: "Klar til at læse",
+      startPrivacy: "Billeder og bøger bliver på denne enhed.", startHelp: "Hvordan virker det?", startMore: "Andre muligheder",
+      dropMain: "Fotografér en side",
       newBook: "Ny bog",
       continuePage: "Fortsæt på side {a} af {b}",
       dropSub: "eller vælg flere billeder på én gang",
       bookLangColon: "Bogen er på", bookLang: "Bogens sprog",
       langDaFlag: "🇩🇰 Dansk", langDeFlag: "🇩🇪 Tysk", langDa: "Dansk", langDe: "Tysk", langEn: "Engelsk",
-      demo: "Prøv med en eksempelside",
-      how1t: "Tag et billede", how1: "Fotografér siden lige og i godt lys, helst uden skygger.",
-      how2t: "Tjek teksten", how2: "Se de genkendte ord igennem og ret eventuelle fejl.",
-      how3t: "Læs", how3: "Tryk på et ord for at høre det. Tilpas skrift og farver.",
+      demo: "Prøv et eksempel", demoSub: "Du behøver ingen bog",
       prevPage: "Forrige side", nextPage: "Næste side", endTitle: "Slut", endBooks: "Tilbage til dine bøger", endAgain: "Læs igen fra starten", page: "Side", pageOf: "{a} / {b}",
       read: "Læs op", stop: "Stop", adjust: "Tilpas", closeSettings: "Luk indstillinger", moreSettings: "Flere indstillinger", focus: "Læsetilstand", close: "Luk læsetilstand",
       font: "Skrift", andika: "Andika (til begyndere)", sizeHint: "Der er ikke plads til større skrift på bogens side. Vælg „Kun teksten“ for større skrift.", size: "Skriftstørrelse", letterSp: "Bogstavafstand", lineSp: "Linjeafstand",
@@ -196,7 +196,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
       editSummary: "Tjek teksten", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
-      foot: "Alt foregår på din egen telefon eller computer. Billederne bliver ikke sendt nogen steder hen.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek og ret teksten“ og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
       pageReady: "Klar", notSaved: "Ikke gemt", saveAgain: "Gem igen", waiting: "Venter på genkendelse …", recognizing: "Teksten genkendes …", recognizing2: "Teksten tjekkes en gang til …", loadingCore: "Genkendelsen indlæses …",
@@ -225,17 +224,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
       pageMenu: "Page", moveEarlier: "Move earlier", moveLater: "Move later", choosePhoto: "Choose photo", insertBefore: "Insert page before", insertAfter: "Insert page after", replacePhoto: "Replace photo", replacePhotoHint: "Replacing a photo also replaces the page’s text and manual corrections. The new photo is used after you accept the crop.",
       brand1: "Læse", brand2: "hjælper", docTitle: "Læsehjælper",
       startTitle: "Make book pages easier to read",
-      heroWord: "Læ·se·hjæl·per", startIntro: "Children's books set to be easier to read: large type, generous spacing and coloured syllables.",
-      dropMain: "Take a photo of a page",
+      startOutcome: "Make a page from your child's book easier to read",
+      startExplain: "Take a photo of a page. The pictures stay where they are, and the text is set in large, clear letters with more space. You can have the page read aloud and switch on aids such as coloured syllables if they help your child.",
+      exampleText: "The little hedgehog lives under a big apple tree.", exampleBefore: "Your photo", exampleAfter: "Ready to read",
+      startPrivacy: "Photos and books stay on this device.", startHelp: "How does it work?", startMore: "Other options",
+      dropMain: "Photograph a page",
       newBook: "New book",
       continuePage: "Continue on page {a} of {b}",
       dropSub: "or choose several photos at once",
       bookLangColon: "The book is in", bookLang: "Language of the book",
       langDaFlag: "🇩🇰 Danish", langDeFlag: "🇩🇪 German", langDa: "Danish", langDe: "German", langEn: "English",
-      demo: "Try a sample page",
-      how1t: "Take a photo", how1: "Photograph the page straight on in good light, ideally without shadows.",
-      how2t: "Check the text", how2: "Look through the recognised words and fix any mistakes.",
-      how3t: "Read", how3: "Tap a word to hear it. Adjust the font and colours.",
+      demo: "Try a sample", demoSub: "No book needed",
       prevPage: "Previous page", nextPage: "Next page", endTitle: "The end", endBooks: "Back to your books", endAgain: "Read again from the start", page: "Page", pageOf: "{a} / {b}",
       read: "Read aloud", stop: "Stop", adjust: "Adjust", closeSettings: "Close settings", moreSettings: "More settings", focus: "Reading mode", close: "Close reading mode",
       font: "Font", andika: "Andika (for beginners)", sizeHint: "The book page has no room for larger text. Choose “Text only” for larger text.", size: "Font size", letterSp: "Letter spacing", lineSp: "Line spacing",
@@ -245,7 +244,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
       editSummary: "Check text", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
-      foot: "Everything happens on your own phone or computer. Your photos are not sent anywhere.",
       noText: "No text was found on this page.<br>Open “Check and correct the text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
       pageReady: "Ready", notSaved: "Not saved", saveAgain: "Save again", waiting: "Waiting for recognition …", recognizing: "Recognising text …", recognizing2: "Double-checking the text …", loadingCore: "Loading text recognition …",
@@ -274,17 +272,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
       pageMenu: "Seite", moveEarlier: "Nach vorne", moveLater: "Nach hinten", choosePhoto: "Foto auswählen", insertBefore: "Seite davor einfügen", insertAfter: "Seite danach einfügen", replacePhoto: "Foto ersetzen", replacePhotoHint: "Beim Ersetzen eines Fotos gehen die bisherigen Textkorrekturen verloren. Übernommen wird das neue Foto erst nach dem Bestätigen des Zuschnitts.",
       brand1: "Lese", brand2: "helfer", docTitle: "Lesehelfer",
       startTitle: "Buchseiten leichter lesbar machen",
-      heroWord: "Le·se·hel·fer", startIntro: "Kinderbücher so gesetzt, dass sie leichter zu lesen sind: große Schrift, viel Luft und farbige Silben.",
+      startOutcome: "Mach eine Seite aus dem Buch deines Kindes leichter lesbar",
+      startExplain: "Fotografiere eine Seite. Die Bilder bleiben, wo sie sind, und der Text wird in großer, klarer Schrift mit mehr Abstand gesetzt. Du kannst dir die Seite vorlesen lassen und Hilfen wie farbige Silben selbst einschalten, wenn sie deinem Kind helfen.",
+      exampleText: "Der kleine Igel wohnt unter einem großen Apfelbaum.", exampleBefore: "Dein Foto", exampleAfter: "Bereit zum Lesen",
+      startPrivacy: "Fotos und Bücher bleiben auf diesem Gerät.", startHelp: "Wie funktioniert das?", startMore: "Weitere Möglichkeiten",
       dropMain: "Eine Seite fotografieren",
       newBook: "Neues Buch",
       continuePage: "Auf Seite {a} von {b} weiterlesen",
       dropSub: "oder mehrere Bilder auf einmal wählen",
       bookLangColon: "Das Buch ist auf", bookLang: "Sprache des Buchs",
       langDaFlag: "🇩🇰 Dänisch", langDeFlag: "🇩🇪 Deutsch", langDa: "Dänisch", langDe: "Deutsch", langEn: "Englisch",
-      demo: "Mit einer Beispielseite ausprobieren",
-      how1t: "Foto machen", how1: "Seite gerade und hell fotografieren, möglichst ohne Schatten.",
-      how2t: "Text prüfen", how2: "Erkannte Wörter kurz kontrollieren und Fehler korrigieren.",
-      how3t: "Lesen", how3: "Wort antippen zum Vorlesen. Schrift und Farben anpassen.",
+      demo: "Beispiel ausprobieren", demoSub: "Ganz ohne Buch",
       prevPage: "Vorherige Seite", nextPage: "Nächste Seite", endTitle: "Ende", endBooks: "Zurück zu deinen Büchern", endAgain: "Noch mal von vorn lesen", page: "Seite", pageOf: "{a} / {b}",
       read: "Vorlesen", stop: "Stopp", adjust: "Anpassen", closeSettings: "Einstellungen schließen", moreSettings: "Weitere Einstellungen", focus: "Lesemodus", close: "Lesemodus schließen",
       font: "Schrift", andika: "Andika (für Leseanfänger)", sizeHint: "Auf der Buchseite ist kein Platz für größere Schrift. Wähle „Nur Text“ für größere Schrift.", size: "Schriftgröße", letterSp: "Buchstabenabstand", lineSp: "Zeilenabstand",
@@ -294,7 +292,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
       editSummary: "Text prüfen", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
-      foot: "Alles passiert auf deinem eigenen Handy oder Computer. Die Fotos werden nirgendwohin geschickt.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
       pageReady: "Bereit", notSaved: "Nicht gespeichert", saveAgain: "Erneut speichern", waiting: "Wartet auf Erkennung …", recognizing: "Text wird erkannt …", recognizing2: "Text wird ein zweites Mal geprüft …", loadingCore: "Erkennung wird geladen …",
@@ -353,9 +350,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     document.querySelectorAll<HTMLElement>("[data-ta]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.ta!)); el.title = t(el.dataset.ta!); });
     $<HTMLImageElement>("origImg").alt = t("origAlt");
     setReadBtn(); setFocusBtn(); setCompareBtn(); renderProfiles();
-    const hw = $("heroWord"); hw.innerHTML = "";
-    t("heroWord").split("·").forEach((x, i) => { const s = document.createElement("span"); s.className = "s s" + (i % 2); s.textContent = x; hw.append(s); });
-    hw.setAttribute("aria-label", t("docTitle"));
     document.querySelectorAll<HTMLInputElement>("[data-tp]").forEach(el => { el.placeholder = t(el.dataset.tp!); });
     if (!$("start").hidden) renderShelf();
     if (pages.length) render();
@@ -1805,6 +1799,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       console.error(e); toast(t("importFail"));
     }
   }
+  $("importBtn").onclick = () => $("importFile").click();
   $<HTMLInputElement>("importFile").onchange = e => { const inp = e.target as HTMLInputElement; if (inp.files?.[0]) importBook(inp.files[0]); inp.value = ""; };
 
   // ---------- Cropping pages ----------
@@ -2287,7 +2282,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     wake.keepOn(false);
     stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showCheck(false); hideUndo();
     document.body.classList.remove("workshop", "reading"); setReadingMode(false);
-    document.querySelector("header.top")!.append($("uiLang"));
+    $("shelfUiLanguage").append($("uiLang"));
     $("app").hidden = true; $("start").hidden = false; $("dock").hidden = true; showSettings(false);
     writeLocation({ view: "shelf" }, false);
     saveBook(); renderShelf(); window.scrollTo(0, 0);
@@ -2360,6 +2355,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   $("home").onkeydown = e => { if (e.key === "Enter") goHome(); };
 
   const drop = $("drop");
+  drop.onclick = () => $("file").click();
   $<HTMLInputElement>("file").onchange = e => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
   ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
@@ -2372,6 +2368,12 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     cur = 0; showView(mode); render();
     getWorker(S.lang); // Preload recognition in the background.
   }
+  // With books on the shelf, the introduction is there on demand (#259).
+  $("startHelpBtn").onclick = () => {
+    const open = $("start").classList.toggle("show-intro");
+    $("startHelpBtn").setAttribute("aria-expanded", String(open));
+    if (open) $("startIntro").scrollIntoView({ block: "nearest" });
+  };
   $<HTMLButtonElement>("demoBtn").onclick = () => show(nav.go({ to: "book", bookId: "sample" }));
 
   // Show the install button when the browser offers installation (Chrome, Edge, Samsung Internet).

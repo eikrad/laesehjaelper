@@ -39,13 +39,13 @@ test.describe("Books with recognition in progress", () => {
 });
 
 test("The start page supports all three languages", async ({ page }) => {
-  await expect(page.locator(".cta strong")).toHaveText("Tag et billede af en side");
+  await expect(page.locator("#drop strong")).toHaveText("Fotografér en side");
   await setUiLanguage(page, "de");
-  await expect(page.locator(".cta strong")).toHaveText("Eine Seite fotografieren");
+  await expect(page.locator("#drop strong")).toHaveText("Eine Seite fotografieren");
   await setUiLanguage(page, "en");
-  await expect(page.locator(".cta strong")).toHaveText("Take a photo of a page");
+  await expect(page.locator("#drop strong")).toHaveText("Photograph a page");
   await page.reload();
-  await expect(page.locator(".cta strong")).toHaveText("Take a photo of a page"); // The setting persists.
+  await expect(page.locator("#drop strong")).toHaveText("Photograph a page"); // The setting persists.
 });
 
 test("The sample page shows syllables and Back returns to the start page", async ({ page }) => {

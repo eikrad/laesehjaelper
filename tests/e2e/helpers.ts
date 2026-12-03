@@ -115,7 +115,7 @@ export async function toggleReadingSetup(page: Page) {
 export async function setUiLanguage(page: Page, language: string) {
   const selector = `#uiLang button[data-v="${language}"]`;
   // A book that was just tapped records its link at once but opens asynchronously; meanwhile the
-  // language switch is still on the shelf header and moves into the closed adult settings when the
+  // language switch is still on the shelf (under "Other options") and moves into the closed adult settings when the
   // book appears. Wait for the book first, so the switch is looked for where it will stay.
   if (/^#(read|edit)\//.test(await page.evaluate(() => location.hash))) await bookOpen(page);
   if (await page.locator(selector).isVisible()) { await page.click(selector); return; }

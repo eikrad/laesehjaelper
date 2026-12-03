@@ -68,52 +68,61 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .pill button { border: 0; background: none; border-radius: 999px; min-height: 44px; min-width: 44px; padding: 0 14px; font-weight: 700; font-size: 15px; color: var(--muted); }
 .pill button.on { background: var(--ink); color: #fff; }
 
-/* Start screen */
-.hero { padding: 40px 0 8px; }
-.hero h1 {
-  font-size: clamp(44px, 12vw, 76px); line-height: 1.05; letter-spacing: -0.02em; font-weight: 700;
-  margin: 0 0 26px; padding-bottom: .26em; color: var(--ink);
-}
-.hero h1 .s { position: relative; display: inline-block; }
-.hero h1 .s0::after { border-color: var(--blue); } .hero h1 .s1::after { border-color: var(--red); }
-.hero h1 .s::after {
-  content: ""; position: absolute; left: 12%; right: 12%; bottom: -.24em; height: .16em;
-  border-style: solid; border-width: 0 .045em .045em; border-radius: 0 0 50% 50% / 0 0 100% 100%;
-  transform-origin: center; animation: arc .5s cubic-bezier(.3,1.4,.6,1) both;
-}
-.hero h1 .s:nth-child(2)::after { animation-delay: .12s; }
-.hero h1 .s:nth-child(3)::after { animation-delay: .24s; }
-.hero h1 .s:nth-child(4)::after { animation-delay: .36s; }
-@keyframes arc { from { transform: scaleX(0); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .hero h1 .s::after { animation: none; } }
-.hero p.lead { font-size: 19px; line-height: 1.5; max-width: 34ch; margin: 0 0 30px; color: var(--muted); }
-
+/* Start screen: the empty shelf is the introduction (#259). */
+.hero { padding: 24px 0 8px; }
+.hero h1 { font-size: clamp(28px, 7vw, 44px); line-height: 1.15; letter-spacing: -0.01em; font-weight: 700; margin: 0 0 20px; max-width: 22ch; }
+.hero p.lead { font-size: 17px; line-height: 1.5; max-width: 52ch; margin: 18px 0 0; color: var(--muted); }
+/* The example: a photographed page and the same page as it is read by default (no syllable colours). */
+.example { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 0 0 20px; max-width: 440px; }
+.ex-side { display: grid; gap: 6px; justify-items: center; min-width: 0; }
+.ex-page { width: 100%; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 8px; padding: 8%; display: grid; align-content: start; gap: 8%; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
+.ex-print { background: #fbf8f1; }
+.ex-read { background: var(--page-bg); }
+.ex-pic { width: 100%; height: auto; border-radius: 4px; }
+.ex-text { margin: 0; overflow-wrap: anywhere; }
+.ex-print .ex-text { font: 9px/1.3 Georgia, "Times New Roman", serif; color: #3a3a3a; }
+.ex-read .ex-text { font-family: var(--font); font-size: clamp(12px, 3.4vw, 19px); letter-spacing: var(--ls); word-spacing: var(--ws-box); line-height: var(--lh-box); color: var(--ink); }
+.ex-label { font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; }
+.ex-arrow { color: var(--muted); }
+/* Two ways to start, the same size side by side; stacked on phones. */
+.start-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .cta {
-  display: flex; align-items: center; gap: 16px; width: 100%;
-  background: var(--ink); color: #fff; border-radius: 16px; padding: 18px 20px;
+  display: flex; align-items: center; gap: 16px; width: 100%; min-height: 76px; text-align: left;
+  background: var(--ink); color: #fff; border: 2px solid var(--ink); border-radius: 16px; padding: 16px 18px;
   cursor: pointer; transition: background .15s;
 }
-
+.cta.alt { background: #fff; color: var(--ink); }
 .cta.over { outline: 3px dashed var(--ink); outline-offset: 4px; }
-.cta .ic { width: 48px; height: 48px; border-radius: 12px; background: rgba(255,255,255,.1); display: grid; place-items: center; flex: none; }
+.cta .ic { width: 44px; height: 44px; border-radius: 12px; background: rgba(127,127,127,.14); display: grid; place-items: center; flex: none; }
 .cta .ic svg { width: 26px; height: 26px; }
 .cta strong { display: block; font-size: 19px; font-weight: 700; line-height: 1.25; }
-.cta span.sub { display: block; font-size: 15px; opacity: .7; margin-top: 2px; }
-.cta input { display: none; }
+.cta span.sub { display: block; font-size: 15px; opacity: .75; margin-top: 2px; }
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 .startrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 18px 0 0; }
-.startrow .lbl { font-size: 15px; color: var(--muted); margin-right: 8px; }
-.linkbtn { background: none; border: 0; padding: 12px 0; color: var(--blue); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.startrow .lbl, .more-row .lbl { font-size: 15px; color: var(--muted); margin-right: 8px; }
+.linkbtn { background: none; border: 0; padding: 12px 0; min-height: 44px; color: var(--blue); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; text-align: left; }
+.privacy { margin: 14px 0 0; font-size: 16px; color: var(--muted); }
+/* Quieter options: app language, an existing e-book, installing. */
+.start-more { margin: 40px 0 0; padding: 20px 0 0; border-top: 1px solid var(--line); }
+.start-more h2 { font-size: 17px; margin: 0 0 10px; }
+.more-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#startHelpBtn { display: none; }
+/* With books the covers lead: compact actions, and the introduction only on demand. */
+#start.has-books #startHelpBtn { display: inline-block; }
+#start.has-books:not(.show-intro) .intro { display: none; }
+#start.has-books .intro { margin: 0 0 20px; }
+#start.has-books .hero { padding-top: 20px; }
+#start.has-books .start-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#start.has-books .cta { width: auto; max-width: 100%; min-height: 48px; gap: 10px; padding: 8px 16px; color: var(--ink); background: #fff; border: 1.5px solid var(--line); }
+#start.has-books .cta .sub { display: none; }
+#start.has-books .cta strong { font-size: 17px; }
 /* Bookshelf */
 .shelf { margin: 20px 0 0; }
 .shelf h2 { font-size: 20px; margin: 0 0 14px; }
 .books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 @media (min-width: 600px) { .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
 @media (min-width: 840px) { .wrap:has(> #start.has-books:not([hidden])) { max-width: 1160px; } }
-#start.has-books .hero { padding-top: 28px; }
-#start.has-books .hero h1, #start.has-books .lead, #start.has-books .how, #start.has-books .cta .sub { display: none; }
-#start.has-books .cta { display: inline-flex; width: auto; max-width: 100%; gap: 10px; padding: 12px 16px; color: var(--ink); background: #fff; border: 1.5px solid var(--line); }
-#start.has-books .cta .ic { width: 28px; height: 28px; background: none; }
 .book { border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .book .cover { aspect-ratio: 3 / 4; border-radius: 10px; background: #fff center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
 .book b { display: block; margin-top: 8px; font-size: 16px; line-height: 1.3; }
@@ -142,13 +151,7 @@ body.workshop .bookbar .btn-ghost.small { min-height: 48px; }
 body.workshop .thumb { display: flex; flex-direction: column; align-items: center; }
 .btn-ghost { display: inline-flex; align-items: center; gap: 10px; border: 1.5px solid var(--ink); background: #fff; color: var(--ink); border-radius: 12px; padding: 11px 18px; font-weight: 700; }
 
-.how { list-style: none; counter-reset: s; margin: 48px 0 0; padding: 22px 0 0; display: grid; gap: 16px; border-top: 1px solid var(--line); }
-.how li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: baseline; }
-.how li::before { content: counter(s); font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
-.how b { display: block; font-size: 17px; }
-.how span { color: var(--muted); font-size: 16px; }
-
-.foot { color: var(--muted); font-size: 14px; margin: 48px 0 0; max-width: 60ch; }
+.foot { color: var(--muted); font-size: 14px; margin: 24px 0 0; max-width: 60ch; }
 .foot p { margin: 0 0 10px; }
 .disclaimer summary { cursor: pointer; font-weight: 700; color: var(--ink); padding: 12px 0; }
 .disclaimer p { margin-top: 8px; line-height: 1.55; }
@@ -584,6 +587,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></symbol>
   <symbol id="i-talk" viewBox="0 0 24 24"><path d="M5 4.5h14a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2h-6.5L8 20.5V17H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+  <!-- Self-made picture for the start example: an apple tree with a hedgehog underneath. -->
+  <symbol id="ex-picture" viewBox="0 0 120 64"><rect width="120" height="64" fill="#e8f1fb"/><path d="M0 50q60-12 120 0v14H0z" fill="#b9dba0"/><rect x="74" y="26" width="7" height="26" rx="2" fill="#9a6b45"/><circle cx="77" cy="20" r="17" fill="#6fae5c"/><circle cx="70" cy="16" r="2.6" fill="#d9473b"/><circle cx="84" cy="22" r="2.6" fill="#d9473b"/><circle cx="76" cy="27" r="2.6" fill="#d9473b"/><path d="M30 54q2-14 16-14t16 14z" fill="#8a6a50"/><path d="M34 46l-3-5M40 42l-1-6M47 41l1-6M54 44l3-5" stroke="#5e4736" stroke-width="2" stroke-linecap="round"/><path d="M60 54q6-1 7-5-5-3-9 1z" fill="#d9b48f"/><circle cx="63" cy="50" r="1" fill="#1d2131"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6zM12 6v14.5"/></symbol>
 </svg>
 <div class="wrap">
@@ -592,27 +597,48 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       <svg class="logo" viewBox="0 0 34 20" aria-hidden="true"><path d="M3 5a7 7 0 0 0 14 0" stroke="#2e4fd1" stroke-width="3.2" fill="none" stroke-linecap="round"/><path d="M17 5a7 7 0 0 0 14 0" stroke="#d9473b" stroke-width="3.2" fill="none" stroke-linecap="round"/></svg>
       <span class="name" data-t="docTitle"></span>
     </div>
-    <div class="pill" id="uiLang" aria-label="Sprog / Sprache">
-      <button data-v="da">DA</button>
-      <button data-v="de">DE</button>
-      <button data-v="en">EN</button>
-    </div>
   </header>
 
-  <!-- Start screen -->
+  <!-- Start screen: the bookshelf. Empty, it is the introduction (#259); with books, the covers lead. -->
   <section id="start">
     <section class="shelf" id="shelf" hidden>
       <h2 data-t="shelfTitle"></h2>
       <div class="books" id="books"></div>
     </section>
     <div class="hero">
-      <h1 id="heroWord"></h1>
-      <p class="lead" data-t="startIntro"></p>
-      <label class="cta" id="drop">
-        <input type="file" id="file" accept="image/*" multiple>
-        <span class="ic"><svg class="i"><use href="#i-camera"/></svg></span>
-        <span><strong data-t="dropMain"></strong><span class="sub" data-t="dropSub"></span></span>
-      </label>
+      <div class="intro" id="startIntro">
+        <h1 data-t="startOutcome"></h1>
+        <!-- A self-made example: the same page as photographed and as read by default (no syllable colours). -->
+        <figure class="example" id="startExample">
+          <div class="ex-side">
+            <div class="ex-page ex-print" aria-hidden="true">
+              <svg class="ex-pic" viewBox="0 0 120 64"><use href="#ex-picture"/></svg>
+              <p class="ex-text" data-t="exampleText"></p>
+            </div>
+            <span class="ex-label" data-t="exampleBefore"></span>
+          </div>
+          <svg class="i ex-arrow" aria-hidden="true"><use href="#i-next"/></svg>
+          <div class="ex-side">
+            <div class="ex-page ex-read" aria-hidden="true">
+              <svg class="ex-pic" viewBox="0 0 120 64"><use href="#ex-picture"/></svg>
+              <p class="ex-text" data-t="exampleText"></p>
+            </div>
+            <span class="ex-label" data-t="exampleAfter"></span>
+          </div>
+        </figure>
+      </div>
+      <div class="start-actions">
+        <button type="button" class="cta" id="demoBtn" aria-labelledby="demoMain" aria-describedby="demoSub">
+          <span class="ic"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg></span>
+          <span><strong id="demoMain" data-t="demo"></strong><span class="sub" id="demoSub" data-t="demoSub"></span></span>
+        </button>
+        <button type="button" class="cta alt" id="drop" aria-labelledby="dropMain" aria-describedby="dropSub">
+          <span class="ic"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg></span>
+          <span><strong id="dropMain" data-t="dropMain"></strong><span class="sub" id="dropSub" data-t="dropSub"></span></span>
+        </button>
+        <input type="file" class="file-input" id="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
+      </div>
+      <p class="lead intro" id="startExplain" data-t="startExplain"></p>
       <div class="startrow">
         <div id="langStart"><span class="lbl" data-t="bookLangColon"></span>
           <div class="pill">
@@ -621,18 +647,23 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
             <button data-v="en" data-t="langEn"></button>
           </div>
         </div>
-        <button class="linkbtn" id="demoBtn" data-t="demo"></button>
+        <button class="linkbtn" id="startHelpBtn" data-t="startHelp" aria-expanded="false" aria-controls="startIntro startExplain"></button>
       </div>
-      <p class="importrow"><label class="linkbtn"><input type="file" id="importFile" accept=".epub,application/epub+zip" hidden><span data-t="importBook"></span></label></p>
-      <p class="installrow" id="installRow" hidden><button class="btn-ghost" id="installBtn"><svg class="i"><use href="#i-plus"/></svg><span data-t="install"></span></button></p>
+      <p class="privacy" id="startPrivacy" data-t="startPrivacy"></p>
     </div>
-    <ol class="how">
-      <li><div><b data-t="how1t"></b><span data-t="how1"></span></div></li>
-      <li><div><b data-t="how2t"></b><span data-t="how2"></span></div></li>
-      <li><div><b data-t="how3t"></b><span data-t="how3"></span></div></li>
-    </ol>
+    <section class="start-more" aria-labelledby="startMoreTitle">
+      <h2 id="startMoreTitle" data-t="startMore"></h2>
+      <div class="more-row" id="shelfUiLanguage"><span class="lbl" id="uiLangLabel" data-t="setupLanguage"></span>
+        <div class="pill" id="uiLang" role="group" aria-labelledby="uiLangLabel">
+          <button data-v="da">DA</button>
+          <button data-v="de">DE</button>
+          <button data-v="en">EN</button>
+        </div>
+      </div>
+      <p class="importrow"><button type="button" class="linkbtn" id="importBtn" data-t="importBook"></button><input type="file" class="file-input" id="importFile" accept=".epub,application/epub+zip" tabindex="-1" aria-hidden="true"></p>
+      <p class="installrow" id="installRow" hidden><button class="btn-ghost" id="installBtn"><svg class="i"><use href="#i-plus"/></svg><span data-t="install"></span></button></p>
+    </section>
     <div class="foot">
-      <p data-t="foot"></p>
       <details class="disclaimer"><summary data-t="aboutTitle"></summary><p data-th="aboutText"></p><p><a id="licensesLink" href="licenses.html" data-t="licenses"></a></p></details>
     </div>
   </section>

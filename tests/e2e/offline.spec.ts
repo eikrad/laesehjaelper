@@ -7,7 +7,7 @@ test("The app loads offline after the first visit", async ({ page, context }) =>
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator(".cta")).toBeVisible();
+  await expect(page.locator("#drop")).toBeVisible();
   await context.setOffline(false);
 });
 

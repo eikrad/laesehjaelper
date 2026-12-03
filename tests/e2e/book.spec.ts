@@ -116,7 +116,7 @@ test("Bookshelf: save, reload, reorder and delete", async ({ page }) => {
   await bookAction(page, "delBookBtn");                                              // Click twice to confirm.
   await expect(page.locator("#start")).toBeVisible();
   await expect(page.locator("#shelf")).toBeHidden();
-  await expect(page.locator("#drop")).toContainText("Tag et billede af en side");
+  await expect(page.locator("#drop")).toContainText("Fotografér en side");
 });
 
 test("Saves text corrections", async ({ page }) => {

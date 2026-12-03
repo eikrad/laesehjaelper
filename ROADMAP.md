@@ -53,7 +53,6 @@ Last reviewed: 15 November 2026.
 | [#187](https://github.com/eikrad/laesehjaelper/issues/187) | Optional local neural speech across browsers and devices | Reading aids | |
 | [#168](https://github.com/eikrad/laesehjaelper/issues/168) | Detect and split double-page spreads | Photo to book page | |
 | [#167](https://github.com/eikrad/laesehjaelper/issues/167) | Import scanned books from multipage PDFs | Photo to book page | After #168 |
-| [#259](https://github.com/eikrad/laesehjaelper/issues/259) | Give the empty bookshelf two clear ways to start | First family reading session | Works with the current sample |
 | [#265](https://github.com/eikrad/laesehjaelper/issues/265) | Compare a sample photo with the real reading view | First family reading session | |
 | [#266](https://github.com/eikrad/laesehjaelper/issues/266) | Show the book language on the first photo | First family reading session | |
 | [#267](https://github.com/eikrad/laesehjaelper/issues/267) | Find and leave reading aids for the current reader | First family reading session | Uses the adult entry and reading setup |
