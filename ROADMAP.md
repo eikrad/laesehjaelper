@@ -53,6 +53,10 @@ Last reviewed: 15 November 2026.
 | [#187](https://github.com/eikrad/laesehjaelper/issues/187) | Optional local neural speech across browsers and devices | Reading aids | |
 | [#168](https://github.com/eikrad/laesehjaelper/issues/168) | Detect and split double-page spreads | Photo to book page | |
 | [#167](https://github.com/eikrad/laesehjaelper/issues/167) | Import scanned books from multipage PDFs | Photo to book page | After #168 |
+| [#259](https://github.com/eikrad/laesehjaelper/issues/259) | Give the empty bookshelf two clear ways to start | First family reading session | Works with the current sample |
+| [#265](https://github.com/eikrad/laesehjaelper/issues/265) | Compare a sample photo with the real reading view | First family reading session | |
+| [#266](https://github.com/eikrad/laesehjaelper/issues/266) | Show the book language on the first photo | First family reading session | |
+| [#267](https://github.com/eikrad/laesehjaelper/issues/267) | Find and leave reading aids for the current reader | First family reading session | Uses the adult entry and reading setup |
 
 ## Ideas
 
@@ -68,6 +72,7 @@ Last reviewed: 15 November 2026.
 | Epic | Goal |
 |---|---|
 | [#103 Separate reading from making books](https://github.com/eikrad/laesehjaelper/issues/103) | Children read in a calm view; adults prepare books in a separate workshop. |
+| [#264 First family reading session](https://github.com/eikrad/laesehjaelper/issues/264) | A parent can try a sample, prepare one page and hand the open book to their child. |
 | [#73 Tablet-first reading](https://github.com/eikrad/laesehjaelper/issues/73) | Reading fits tablets in portrait and landscape, without scrolling or fiddly taps. |
 | [#10 Reading aids for learning to read](https://github.com/eikrad/laesehjaelper/issues/10) | Help while reading: syllables, word parts, tapping a word, following a line, a clear voice. |
 | [#225 Practice and reading together](https://github.com/eikrad/laesehjaelper/issues/225) | Calm activities around the book: taking turns, practising a passage, words, retelling. |
