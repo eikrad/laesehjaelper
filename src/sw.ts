@@ -5,7 +5,7 @@
 // (index.html) uses the network first to receive updates, falling back to the cache when offline.
 // Each new version has its own cache name; activation deletes old caches.
 
-export {};
+import { SAMPLE_TEXT, sampleFiles } from "./sample";
 declare const self: ServiceWorkerGlobalScope;
 declare const VERSION: string;
 
@@ -14,7 +14,8 @@ const SHELL = ["./", "index.html", "licenses.html", "manifest.webmanifest", "tes
 
 async function install() {
   const cache = await caches.open(CACHE);
-  await cache.addAll(SHELL);
+  const samples = Object.keys(SAMPLE_TEXT).flatMap(lang => Object.values(sampleFiles(lang)));
+  await cache.addAll([...SHELL, ...samples]);
   // Refresh previously used languages and OCR files before activation.
   // If the network fails, the previous worker and its cache remain active.
   for (const name of await caches.keys()) {

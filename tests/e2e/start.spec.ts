@@ -220,6 +220,7 @@ test("Short lines: at most three words per line, with an option to disable", asy
   await page.click("#demoBtn");
   const words = await page.locator("#reader .w").count();
   await toggleReadingSetup(page);
+  await page.click("#viewSet button[data-v=tekst]");   // Short lines apply to the text shown on its own.
   await page.click("#linesSet button[data-v=kort]");
   await expect(page.locator("#reader br")).not.toHaveCount(0);
   expect(await page.locator("#reader .w").count()).toBe(words);
