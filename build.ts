@@ -60,6 +60,9 @@ fs.writeFileSync(`${out}/manifest.webmanifest`, JSON.stringify({
   ],
 }, null, 2));
 for (const f of ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) copy(`assets/${f}`, f);
+// The prepared sample page (#265), fetched for the book language when a parent tries the sample.
+fs.mkdirSync(`${out}/sample`);
+for (const f of fs.readdirSync("assets/sample")) copy(`assets/sample/${f}`, `sample/${f}`);
 copy(`${nm}/tesseract.js/dist/tesseract.min.js`, "tesseract.min.js");
 copy(`${nm}/@techstark/opencv-js/dist/opencv.js`, "opencv.js");
 // Work around a tesseract.js bug still present in v7: initialization joins supplied language
