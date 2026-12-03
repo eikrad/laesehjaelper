@@ -525,17 +525,27 @@ body.reading:not(.settings-open) .wrap { margin: 0; }
 body.reading .bookbar { min-height: 48px; margin: 0 0 4px; gap: 4px; flex-wrap: nowrap; }
 /* The sample page (#265): compact rows above the page; one version of the page at a time. */
 .sample-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 4px 6px; padding: 8px 12px; background: #fff; border: 1.5px solid var(--line); border-radius: 14px; }
-.sample-bar h2 { flex-basis: 100%; margin: 0; font-size: 15px; }
+/* The header already shows "Sample page"; the heading names the region for screen readers. */
+.sample-bar h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .sample-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .sample-row .lbl { font-weight: 700; font-size: 15px; }
 .sample-row .fhint { margin: 0; max-width: 34ch; }
-.sample-bar .seg button { padding: 0 14px; }
+.sample-bar .seg button { padding: 0 14px; white-space: nowrap; }
 .sample-bar .seg button:focus-visible { outline-offset: -3px; }
 /* The chosen state is shown by a check mark and an outline, not by colour alone. */
 .sample-bar [aria-pressed="true"]::before { content: "✓ " / ""; }
 #sampleSylBtn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 .sample-bar .primary { background: var(--ink); color: #fff; }
-@media (max-width: 600px) { .sample-row .fhint { max-width: none; } }
+@media (max-width: 599px) {
+  .sample-row .fhint { max-width: none; }
+  /* Phones keep the full width for the sample page, as for every book page; the rest is a short scroll away. */
+  body.reading #app:has(#sampleBar:not([hidden])) #reader.pagemode .pageview { width: 100%; }
+}
+/* Tablets and laptops: the compared photo fits the space of the page, like the page itself. */
+@media (min-width: 600px) {
+  body.reading #reader.comparing { background: #e9ebef; }
+  body.reading #reader.comparing .origfull { width: auto; max-width: 100%; max-height: var(--available-page-height, calc(100dvh - 128px)); margin: 0 auto; }
+}
 .reading-activities { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
 .reading-activities:not(:has(button:not([hidden]))) { display: none; }
 .bookbar > button { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; padding: 0; border: 0; background: none; border-radius: 10px; }

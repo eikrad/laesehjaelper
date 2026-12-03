@@ -393,7 +393,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // the page itself is the image; use the eye button to compare it.
     $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side";
     $("linesSet").closest<HTMLElement>(".field")!.hidden = isPageMode(pages[cur]);
-    requestAnimationFrame(() => { if ($("reader").classList.contains("pagemode")) fitPage(); else guide.refresh(); });
+    requestAnimationFrame(() => { if ($("reader").classList.contains("pagemode") || $("reader").classList.contains("comparing")) fitPage(); else guide.refresh(); });
     save();
   }
   $("font").onchange = e => { S.font = val(e); applySettings(); };
@@ -1084,7 +1084,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!$("dock").hidden) document.documentElement.style.setProperty("--reading-controls-height", $("dock").getBoundingClientRect().height + "px");
     if (!$("app").hidden) {
       const dock = $("dock").getBoundingClientRect();
-      if (reader.classList.contains("pagemode")) {
+      if (reader.classList.contains("pagemode") || reader.classList.contains("comparing")) {
         const top = reader.getBoundingClientRect().top + window.scrollY;
         reader.style.setProperty("--available-page-height", Math.max(1, dock.top - top - 4) + "px");
       }
