@@ -162,3 +162,57 @@ it("Keeps English plural possessives and single-quoted words", () => {
   expect(texts(page(line(100, [["The", 97], ["dogs’", 97], ["name", 97], ["is", 97], ["'Lucky'.", 97]]))))
     .toEqual(["The dogs’ name is 'Lucky'."]);
 });
+
+describe("Short captions over illustrations", () => {
+  it("keeps a printed ellipsis between words in both the text and the cleanup mask", () => {
+    const l = line(150, [["Vent", 96], ["…", 88], ["lidt!", 96]]);
+    const [para] = parasFromOcr(page(l));
+    expect(para.words).toEqual(l.words.map(w => w.bbox));
+    expect(para.raw).toBe("Vent … lidt!");
+  });
+
+  it("keeps a faint final word when both readings agree beside a reliable short word", () => {
+    const a = line(100, [["Op", 96], ["i", 94], ["ly!", 0]]);
+    const b = line(100, [["Op", 94], ["i", 91], ["ly!", 15]]);
+    const [para] = parasFromOcr(page(a), page(b));
+    expect(para.raw).toBe("Op i ly!");
+    expect(para.words).toEqual(a.words.map(w => w.bbox));
+  });
+
+  it("keeps a short line that both passes read in the same place, including its cleanup boxes", () => {
+    const a = line(140, [["»Gul", 55], ["hat!“", 49]]);
+    const b = line(141, [["Gul", 47], ["hat!", 67]]);
+    b.words.forEach((w, i) => { w.bbox = { ...a.words[i].bbox, y0: 141 }; });
+    const paras = parasFromOcr(page(a), page(b));
+    expect(paras).toHaveLength(1);
+    expect(paras[0].raw).toMatch(/Gul hat!/);
+    expect(paras[0].words).toHaveLength(2);
+    expect(parasFromOcr(page(a), page(line(400, [["Gul", 47], ["hat!", 67]])))).toEqual([]);
+  });
+
+  it("keeps a weak opening word when both readings agree with its neighbour", () => {
+    const a = line(50, [["Nej,", 31], ["se", 95], ["op!", 94]]);
+    const b = line(51, [["Nej,", 41], ["se", 96], ["op!", 96]]);
+    expect(parasFromOcr(page(a), page(b))[0].raw).toBe("Nej, se op!");
+  });
+
+  it("keeps a separately recognised margin number out of the caption and its cleanup boxes", () => {
+    const a = line(100, [["24", 95], ["Tre", 96], ["små", 96], ["lys.", 96]]);
+    for (const w of a.words.slice(1)) { w.bbox.x0 += 42; w.bbox.x1 += 42; }
+    const b = { ...a, words: a.words.slice(1) };
+    const number = { ...a, words: a.words.slice(0, 1) };
+    const [para] = parasFromOcr(page(a), page(number, b));
+    expect(para.raw).toBe("Tre små lys.");
+    expect(para.words).toHaveLength(3);
+  });
+
+  it("separates margin digits across an unusually wide space even when both passes attach them", () => {
+    const caption = line(130, [["32", 95], ["Fire", 96], ["grønne", 97], ["pinde.", 96]], 20, 12);
+    for (const w of caption.words.slice(1)) { w.bbox.x0 += 42; w.bbox.x1 += 42; }
+    const [para] = parasFromOcr(page(caption), page(structuredClone(caption)));
+    expect(para.raw).toBe("Fire grønne pinde.");
+    expect(para.words).toEqual(caption.words.slice(1).map(w => w.bbox));
+    const list = line(130, [["32", 95], ["grønne", 96], ["pinde", 96], ["her.", 96]]);
+    expect(parasFromOcr(page(list), page(structuredClone(list)))[0].raw).toBe("32 grønne pinde her.");
+  });
+});
