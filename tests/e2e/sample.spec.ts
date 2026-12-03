@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { SAMPLE_TEXT } from "../../src/sample";
 import { expect, test } from "./fixtures";
-import { fixture, fresh, openBookOptions, readBook, seedBooks, setUiLanguage } from "./helpers";
+import { fixture, fresh, openBookOptions, openReadingSetup, readBook, seedBooks, setUiLanguage } from "./helpers";
 
 // The sample page (#265): a self-made illustrated page, recognised beforehand, opened in the real
 // reader. A parent compares the photo with the reading view, tries one optional aid without changing
@@ -176,4 +176,89 @@ test("Changing the sample's book language shows the prepared page in that langua
   await expect.poll(() => readingWords(page)).toEqual(words(SAMPLE_TEXT.de));
   await page.getByRole("button", { name: UI.en.photo }).click();
   await expect(page.locator("#reader img.origfull")).toHaveAttribute("src", /sample\/de-photo\.jpg$/);
+});
+
+test("A newly installed app can compare the sample on its first offline visit", async ({ page, context }) => {
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await page.click("#demoBtn");
+  await expect(page.locator("#reader .tbox").first()).toHaveText(/pindsvin/);
+  await page.click("#samplePhotoBtn");
+  await expect.poll(() => page.locator("#reader img.origfull").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+});
+
+test("In text view the sample shows one version at a time even with original photos enabled", async ({ page }) => {
+  await seedReader(page, { view: "tekst", orig: "an" });
+  await page.click("#demoBtn");
+  await expect(page.locator("#reader")).toContainText("hedgehog");
+  await expect(page.locator("#orig")).toBeHidden();
+  await page.click("#samplePhotoBtn");
+  await expect(page.locator("#reader img.origfull")).toBeVisible();
+  await expect(page.locator("#reader .w")).toHaveCount(0);
+});
+
+test("An explicit reading aid choice takes effect after trying sample colours", async ({ page }) => {
+  await page.click("#demoBtn");
+  await page.click("#sampleSylBtn");
+  await expect(page.locator("#sampleSylBtn")).toHaveAttribute("aria-pressed", "true");
+  await openReadingSetup(page);
+  await page.click('#mode button[data-v="aus"]');
+  await page.click("#setClose");
+  await expect(page.locator("#sampleSylBtn")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Pasting a family's first photo into the sample starts a real book", async ({ page }) => {
+  await page.click("#demoBtn");
+  await expect(page.locator("#sampleBar")).toBeVisible();
+  await page.evaluate(async () => {
+    const blob = await (await fetch("sample/da-photo.jpg")).blob();
+    const images = new DataTransfer();
+    images.items.add(new File([blob], "family.jpg", { type: blob.type }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: images }));
+  });
+  await expect(page.locator("#crop")).toBeVisible();
+  await page.click("#cropWhole");
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(1);
+  await readBook(page);
+  await page.click("#homeBtn");
+  await expect(page.locator(".book")).toHaveCount(1);
+});
+
+test.describe("Sample language downloads", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("A failed language download shows only the new language's text and retries on reopening", async ({ page }) => {
+    await page.click("#demoBtn");
+    await expect(page.locator("#reader .tbox").first()).toContainText("pindsvin");
+    await page.route("**/sample/de.json", route => route.abort(), { times: 1 });
+    await openBookOptions(page);
+    await page.click('#langSet button[data-v="de"]');
+    await readBook(page);
+    await expect.poll(() => readingWords(page)).toEqual(words(SAMPLE_TEXT.de));
+    await expect(page.locator("#reader .pageview")).toHaveCount(0);
+    await expect(page.locator("#samplePhotoBtn")).toBeHidden();
+    await page.click("#sampleExitBtn");
+    await page.click("#demoBtn");
+    await expect(page.locator("#reader .tbox").first()).toContainText("Igel");
+    await expect(page.locator("#samplePhotoBtn")).toBeVisible();
+  });
+
+  test("The latest sample language wins when a previous download finishes late", async ({ page }) => {
+    await page.click("#demoBtn");
+    await expect(page.locator("#reader .tbox").first()).toContainText("pindsvin");
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/sample/de.json", async route => { await pending; await route.continue(); });
+    await openBookOptions(page);
+    await Promise.all([page.waitForRequest("**/sample/de.json"), page.click('#langSet button[data-v="de"]')]);
+    await page.click('#langSet button[data-v="en"]');
+    await readBook(page);
+    await expect(page.locator("#reader .tbox").first()).toContainText("hedgehog");
+    const finished = page.waitForEvent("requestfinished", req => req.url().endsWith("/sample/de.json"));
+    release();
+    await finished;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    expect(await readingWords(page)).toEqual(words(SAMPLE_TEXT.en));
+  });
 });

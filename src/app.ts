@@ -386,12 +386,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $<HTMLSelectElement>("font").value = S.font; $in("size").value = String(S.size); $in("ls").value = String(S.ls); $in("lh").value = String(S.lh);
     for (const [id, key] of CHOICES)
       $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[key]));
-    $("orig").classList.toggle("hidden", S.orig === "aus" || !pages[cur]?.img || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd);
+    $("orig").classList.toggle("hidden", !!book?.demo || S.orig === "aus" || !pages[cur]?.img || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd);
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
     $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing);
     // Showing or hiding the original page only applies to text view. In book-page view,
     // the page itself is the image; use the eye button to compare it.
-    $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side";
+    $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side" || !!book?.demo;
     $("linesSet").closest<HTMLElement>(".field")!.hidden = isPageMode(pages[cur]);
     requestAnimationFrame(() => { if ($("reader").classList.contains("pagemode") || $("reader").classList.contains("comparing")) fitPage(); else guide.refresh(); });
     save();
@@ -400,6 +400,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   for (const k of ["size", "ls", "lh"] as const) $(k).oninput = e => { S[k] = parseFloat(val(e)); applySettings(); };
   for (const [id, key] of CHOICES)
     $(id).onclick = e => { const b = (e.target as HTMLElement).closest("button"); if (b) {
+      if (key === "mode") sampleColours = undefined;
       S[key] = b.dataset.v!; if (key === "lines" && S.lines === "kort") S.phrases = "aus"; applySettings();
       if (key === "ui") applyTexts();
       if ((key === "practice" || key === "view" || key === "lines" || key === "mode" || key === "sylWords" || key === "guide") && pages[cur]) render();
@@ -2217,8 +2218,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   async function relang(pg: Page) {
     if (book?.demo) {
       const next = await samplePage(S.lang);
-      // The page changes only after loading; then say whether word parts exist for its language.
-      if (pages.includes(pg)) { Object.assign(pg, next); render(); morphCheck(); }
+      const index = pages.indexOf(pg);
+      if (index < 0 || next.lang !== S.lang) return;
+      pages[index] = next;
+      render(); morphCheck();
       return;
     }
     touchPage(pg);
@@ -2362,11 +2365,16 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
-  document.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { if ($("app").hidden) newBook(); addFiles(f); } });
+  document.addEventListener("paste", e => {
+    const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
+    if (!images.length) return;
+    if ($("app").hidden || book?.demo) newBook();
+    addFiles(images);
+  });
 
   // ---------- Sample page (#265) ----------
   // A self-made page recognised beforehand (src/sample.ts): it opens without a photo and without
-  // waiting for recognition. Without its files (offline before the first visit) it is plain text.
+  // waiting for recognition. If the prepared data is unavailable, the text is still readable.
   const prepared: Record<string, Promise<Partial<Page> | null>> = {};
   function samplePage(lang: string): Promise<Page> {
     const files = sampleFiles(lang);
