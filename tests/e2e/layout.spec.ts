@@ -251,6 +251,34 @@ test("Reading guides fit every screen with usable controls and a single large ro
   }
 });
 
+test("An empty shelf shows both ways to start on the first screen, named in words, with large targets and visible focus", async ({ page }) => {
+  const viewport = page.viewportSize()!;
+  for (const [lang, sample, photo] of [["da", "Prøv et eksempel", "Fotografér en side"], ["de", "Beispiel ausprobieren", "Eine Seite fotografieren"], ["en", "Try a sample", "Photograph a page"]]) {
+    await setUiLanguage(page, lang);
+    for (const [id, name] of [["#demoBtn", sample], ["#drop", photo]]) {
+      const action = page.locator(id);
+      // A visible label names the action; its icon is decoration, and colour is not the only difference.
+      await expect(action).toHaveAccessibleName(name);
+      await expect(action.locator("strong")).toHaveText(name);
+      await expect(action.locator("svg")).toHaveAttribute("aria-hidden", "true");
+      const box = (await action.boundingBox())!;
+      expect(box.x, `${name} starts on screen`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${name} ends on screen`).toBeLessThanOrEqual(viewport.width);
+      const bottom = await action.evaluate(el => el.getBoundingClientRect().bottom + window.scrollY);   // Measured from the top of the page.
+      expect(bottom, `${name} is on the first screen without scrolling`).toBeLessThanOrEqual(viewport.height);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  expect(await sidewaysScroll(page)).toBe(0);
+  await expect.poll(() => smallControls(page, 44, "#start")).toEqual([]);
+  // Keyboard users reach both actions and see where the focus is.
+  for (const id of ["#demoBtn", "#drop"]) {
+    for (let i = 0; i < 10 && !await page.locator(id).evaluate(el => el === document.activeElement); i++) await page.keyboard.press("Tab");
+    await expect(page.locator(id)).toBeFocused();
+    expect(await page.locator(id).evaluate(el => { const s = getComputedStyle(el); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2; })).toBe(true);
+  }
+});
+
 test("Stored books come first, with large covers and a secondary new-book action", async ({ page }) => {
   await seedBooks(page, Array.from({ length: 6 }, (_, i) => ({ id: `shelf-${i}`, title: i === 5 ? "Enmegetlangselvskrevetprøvebogstiteludenmellemrum" : `Prøvebog ${i + 1}`, texts: ["En selvskrevet prøveside."] })));
   await expect(page.locator("#shelf")).toBeVisible();
@@ -264,7 +292,7 @@ test("Stored books come first, with large covers and a secondary new-book action
   if (page.viewportSize()!.width >= 840) expect(columns).toBeGreaterThan(2);
   expect(await sidewaysScroll(page)).toBe(0);
   await expect(page.locator("#demoBtn")).toBeVisible();
-  await expect(page.locator("label:has(#importFile)")).toBeVisible();
+  await expect(page.locator("#importBtn")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: () => Promise.resolve() })));
   await expect(page.locator("#installBtn")).toBeVisible();
 });
