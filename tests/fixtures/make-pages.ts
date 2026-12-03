@@ -1,7 +1,10 @@
 // Generate self-made test pages for the end-to-end tests: HTML rendered with Playwright.
 // Never use photos or text from real books (copyright). Run: node tests/fixtures/make-pages.ts
+// Only some pages: node tests/fixtures/make-pages.ts sample-da.jpg sample-de.jpg
 import { chromium } from "@playwright/test";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { SAMPLE_TEXT } from "../../src/sample.ts";
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -76,7 +79,21 @@ function curvedPhoto(): string {
   </body>`;
 }
 
+// The app's sample page (#265): the picture of the start screen's example (#ex-picture in
+// src/index.html), drawn large, with the sample text below it in a small book typeface. The photos
+// are recognised by make-recognised.ts into the prepared sample the app ships (assets/sample/).
+const examplePicture = /<symbol id="ex-picture" viewBox="0 0 120 64">(.*?)<\/symbol>/.exec(fs.readFileSync(new URL("../../src/index.html", import.meta.url), "utf8"))![1];
+const samplePage = (text: string) => `<body style="margin:0;width:1200px;height:1600px;background:#fbf6ea;font-family:'DejaVu Serif',serif;color:#2a2420">
+    <svg style="position:absolute;left:90px;top:100px" width="1020" height="544" viewBox="0 0 120 64">${examplePicture}</svg>
+    <div style="position:absolute;left:110px;top:740px;width:980px;font-size:44px;line-height:66px">
+      ${text.split("\n\n").map(p => `<p style="margin:0 0 34px">${p}</p>`).join("")}
+    </div>
+  </body>`;
+
 const pages: Record<string, string> = {
+  "sample-da.jpg": samplePage(SAMPLE_TEXT.da),
+  "sample-de.jpg": samplePage(SAMPLE_TEXT.de),
+  "sample-en.jpg": samplePage(SAMPLE_TEXT.en),
   "side-comic.jpg": `<body style="margin:0;width:1200px;height:1600px;background:#fffaf0;font-family:'DejaVu Sans',sans-serif;color:#222">
     <svg width="1200" height="1600" style="position:absolute"><ellipse cx="410" cy="330" rx="320" ry="180" fill="none" stroke="#444" stroke-width="4"/><ellipse cx="790" cy="750" rx="290" ry="130" fill="none" stroke="#444" stroke-width="4"/><path d="M140 850L240 1030L40 1030Z" fill="#5590bc"/></svg>
     <div style="position:absolute;left:140px;top:70px;font-size:40px">Small adventures</div>
@@ -118,7 +135,9 @@ const pages: Record<string, string> = {
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1200, height: 1600 } });
+const only = process.argv.slice(2);
 for (const [name, html] of Object.entries(pages)) {
+  if (only.length && !only.includes(name)) continue;
   await page.setContent(`<!doctype html><html>${html}</html>`);
   await page.screenshot({ path: dir + name, type: "jpeg", quality: 88 });
   console.log("Wrote tests/fixtures/" + name);
