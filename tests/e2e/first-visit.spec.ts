@@ -46,12 +46,15 @@ test("Try a sample opens the sample reader in one action, and Back or Home retur
   await expect(page.locator(".book")).toHaveCount(0);   // Trying the sample leaves no book behind.
 });
 
-test("Photograph a page reaches photo selection in one action, and cancelling keeps the introduction", async ({ page }) => {
+test("Photograph a page reaches the camera in one action, and cancelling keeps the introduction", async ({ page }) => {
   await setUiLanguage(page, "en");
   const photo = page.getByRole("button", { name: "Photograph a page", exact: true });
-  // Cancelling the device's photo picker chooses nothing: the shelf stays as it was.
+  // Cancelling the device's camera chooses nothing: the shelf stays as it was.
   const [picker] = await Promise.all([page.waitForEvent("filechooser"), photo.click()]);
-  expect(picker.isMultiple()).toBe(true);
+  // Android Chrome only offers the camera for an image input that asks for it (#270).
+  expect(await picker.element().getAttribute("capture")).toBe("environment");
+  expect(await picker.element().getAttribute("accept")).toBe("image/*");
+  expect(picker.isMultiple()).toBe(false);
   await expect(page.locator("#startExample")).toBeVisible();
   // Cancelling the chosen photo returns to the introduction without an empty book.
   const [again] = await Promise.all([page.waitForEvent("filechooser"), photo.click()]);
@@ -61,6 +64,39 @@ test("Photograph a page reaches photo selection in one action, and cancelling ke
   await expect(page.locator("#start")).toBeVisible();
   await expect(page.locator("#startExample")).toBeVisible();
   await expect(page.locator(".book")).toHaveCount(0);
+});
+
+for (const [lang, saved] of [["da", "Vælg gemte fotos"], ["de", "Gespeicherte Fotos wählen"], ["en", "Choose saved photos"]] as const) {
+  test(`Saved photos can still be chosen several at once from the start in ${lang}`, async ({ page }) => {
+    await setUiLanguage(page, lang);
+    const choose = page.getByRole("button", { name: saved, exact: true });
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), choose.click()]);
+    expect(picker.isMultiple()).toBe(true);
+    expect(await picker.element().getAttribute("accept")).toBe("image/*");
+    expect(await picker.element().getAttribute("capture")).toBeNull();
+    await picker.setFiles([fixture("foto-bord.jpg"), fixture("side-illustration.jpg")]);
+    await expect(page.locator("#cropMsg")).toContainText(/1\D+2/);
+  });
+}
+
+test("A photo taken with the camera goes through cropping into a new book", async ({ page }) => {
+  await setUiLanguage(page, "en");
+  const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Photograph a page", exact: true }).click()]);
+  await camera.setFiles(fixture("side-da.jpg"));
+  await expect(page.locator("#crop")).toBeVisible();
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.click("#cropWhole");
+  await expect(page.locator(".thumb")).toHaveCount(1);
+});
+
+test("A shelf with books offers the camera for a new book and saved photos next to it", async ({ page }) => {
+  await setUiLanguage(page, "en");
+  await seedBooks(page, [{ id: "kept", title: "Kept book", texts: ["A self-made page."] }]);
+  const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "New book", exact: true }).click()]);
+  expect(await camera.element().getAttribute("capture")).toBe("environment");
+  await camera.setFiles([]);
+  const [saved] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose saved photos", exact: true }).click()]);
+  expect(saved.isMultiple()).toBe(true);
 });
 
 test("App language and e-book import sit in a quieter, labelled place below the two choices", async ({ page }) => {

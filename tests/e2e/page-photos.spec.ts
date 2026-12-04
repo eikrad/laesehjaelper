@@ -15,7 +15,7 @@ async function openOriginalBook(page: Page) {
 async function pickPhotos(page: Page, button: string, files: string[]) {
   const chooser = page.waitForEvent("filechooser");
   await pageAction(page, button.slice(1));
-  if (button === "#replacePhotoBtn") await page.click("#chooseReplacementBtn");
+  await page.click("#choosePagePhotoBtn");
   await (await chooser).setFiles(files.map(fixture));
 }
 
@@ -127,7 +127,7 @@ test("A broken replacement image leaves the existing page untouched", async ({ p
   await openOriginalBook(page);
   const chooser = page.waitForEvent("filechooser");
   await expect(page.locator("#replacePhotoBtn")).toBeEnabled();
-  await pageAction(page, "replacePhotoBtn"); await page.click("#chooseReplacementBtn");
+  await pageAction(page, "replacePhotoBtn"); await page.click("#choosePagePhotoBtn");
   await (await chooser).setFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not an image") });
   await expect(page.locator("#toast")).toHaveText("Billedet kunne ikke åbnes.");
   await expect(page.locator("#reader")).toContainText("Første originale side.");
@@ -173,7 +173,7 @@ test("A cancelled photo chooser leaves the book unchanged and can be opened agai
   await openOriginalBook(page);
   const chooser = page.waitForEvent("filechooser");
   await expect(page.locator("#replacePhotoBtn")).toBeEnabled();
-  await pageAction(page, "replacePhotoBtn"); await page.click("#chooseReplacementBtn");
+  await pageAction(page, "replacePhotoBtn"); await page.click("#choosePagePhotoBtn");
   await (await chooser).setFiles([]);
   await expect(page.locator("#crop")).toBeHidden();
   await expect(page.locator("#reader")).toContainText("Første originale side.");
@@ -205,7 +205,7 @@ test("A photo chosen after leaving a book cannot change another book", async ({ 
   await page.locator(".book", { hasText: "Book A" }).click();
   await openWorkshop(page);
   const chooser = page.waitForEvent("filechooser");
-  await pageAction(page, "replacePhotoBtn"); await page.click("#chooseReplacementBtn");
+  await pageAction(page, "replacePhotoBtn"); await page.click("#choosePagePhotoBtn");
   const dialog = await chooser;
   await goShelf(page);
   await expect(page.locator("#start")).toBeVisible();
@@ -346,11 +346,100 @@ test("Photo replacement explains the change only in its replacement step and can
   await expect(page.locator("#replacePhotoHint")).toBeHidden();
   await page.click("#pageMenuBtn");
   await pageAction(page, "replacePhotoBtn");
-  await expect(page.locator("#replacePhotoDialog")).toBeVisible({ timeout: 1500 });
+  await expect(page.locator("#pagePhotoDialog")).toBeVisible({ timeout: 1500 });
   await expect(page.locator("#replacePhotoHint")).toContainText("manuelle tekstrettelser");
   await page.keyboard.press("Escape");
-  await expect(page.locator("#replacePhotoDialog")).toBeHidden();
+  await expect(page.locator("#pagePhotoDialog")).toBeHidden();
   await expect(page.locator("#pageMenuBtn")).toBeFocused();
   await expect(page.locator("#reader")).toContainText("Første originale side.");
   await expect.poll(async () => (await storedPages(page)).map(p => p.id)).toEqual(["photos-0", "photos-1", "photos-2"]);
+});
+
+// On Android, Chrome sends an image input without `capture` to the system photo picker, which has no
+// camera (#270). Every way of adding a page photo offers the camera as its own choice.
+for (const [button, title, choose, several] of [
+  ["#insertBeforeBtn", "Indsæt side før", "Vælg gemte fotos", true],
+  ["#insertAfterBtn", "Indsæt side efter", "Vælg gemte fotos", true],
+  ["#replacePhotoBtn", "Erstat foto", "Vælg et gemt foto", false],
+] as const) {
+  test(`${title} offers the camera and saved photos`, async ({ page }) => {
+    await openOriginalBook(page);
+    await pageAction(page, button.slice(1));
+    const dialog = page.getByRole("dialog", { name: title });
+    await expect(dialog).toBeVisible();
+    const [camera] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByRole("button", { name: "Tag et foto", exact: true }).click()]);
+    await expect(dialog).toBeHidden();
+    expect(await camera.element().getAttribute("capture")).toBe("environment");
+    expect(await camera.element().getAttribute("accept")).toBe("image/*");
+    expect(camera.isMultiple()).toBe(false);
+    await camera.setFiles([]);
+    await pageAction(page, button.slice(1));
+    const [saved] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByRole("button", { name: choose, exact: true }).click()]);
+    expect(await saved.element().getAttribute("capture")).toBeNull();
+    expect(saved.isMultiple()).toBe(several);
+  });
+}
+
+test("A photo taken with the camera is inserted after the selected page", async ({ page }) => {
+  await openOriginalBook(page);
+  await pageAction(page, "insertAfterBtn");
+  const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.click("#takePagePhotoBtn")]);
+  await camera.setFiles(fixture("side-da.jpg"));
+  await acceptCrop(page);
+  await waitForText(page);
+  await expect(page.locator("#count")).toHaveText("2 / 4");
+  await expect(page.locator("#reader")).toContainText("Pindsvinet");
+});
+
+test("The add-pages tile after the thumbnails offers the camera and adds the photo at the end", async ({ page }) => {
+  await openOriginalBook(page);
+  await page.getByRole("button", { name: "Tilføj sider", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Tilføj sider" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Luk", exact: true })).toBeVisible();   // Not "close reading mode".
+  const [saved] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByRole("button", { name: "Vælg gemte fotos", exact: true }).click()]);
+  expect(saved.isMultiple()).toBe(true);
+  await saved.setFiles([]);
+  await page.getByRole("button", { name: "Tilføj sider", exact: true }).click();
+  const [camera] = await Promise.all([page.waitForEvent("filechooser"), dialog.getByRole("button", { name: "Tag et foto", exact: true }).click()]);
+  expect(await camera.element().getAttribute("capture")).toBe("environment");
+  await camera.setFiles(fixture("side-da.jpg"));
+  await acceptCrop(page);
+  await waitForText(page);
+  await expect(page.locator("#count")).toHaveText("4 / 4");
+  await expect(page.locator("#reader")).toContainText("Pindsvinet");
+});
+
+// Laptops ignore `capture`: a camera choice would only open the file dialog again (#270). There the
+// photo actions open the saved photos directly, several at once, as before.
+test.describe("On a laptop without a camera choice", () => {
+  test.use({ camera: false });
+
+  test("Photograph a page opens saved photos, several at once, without a separate saved-photos button", async ({ page }) => {
+    await page.reload();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#drop")]);
+    expect(chooser.isMultiple()).toBe(true);
+    expect(await chooser.element().getAttribute("capture")).toBeNull();
+    await chooser.setFiles([]);
+    await expect(page.locator("#savedPhotosBtn")).toBeHidden();
+  });
+
+  test("Adding and inserting pages open saved photos directly; replacing keeps its warning", async ({ page }) => {
+    await openOriginalBook(page);
+    const [added] = await Promise.all([page.waitForEvent("filechooser"), page.click("#thumbs .add")]);
+    expect(added.isMultiple()).toBe(true);
+    await added.setFiles([]);
+    await expect(page.locator("#pagePhotoDialog")).toBeHidden();
+    const inserted = page.waitForEvent("filechooser");
+    await pageAction(page, "insertAfterBtn");
+    expect((await inserted).isMultiple()).toBe(true);
+    await (await inserted).setFiles([]);
+    await expect(page.locator("#pagePhotoDialog")).toBeHidden();
+    await page.click("#pageMenuBtn");
+    await pageAction(page, "replacePhotoBtn");
+    await expect(page.locator("#replacePhotoHint")).toBeVisible();
+    await expect(page.locator("#takePagePhotoBtn")).toBeHidden();
+    const [replaced] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+    expect(replaced.isMultiple()).toBe(false);
+  });
 });
