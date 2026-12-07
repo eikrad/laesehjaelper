@@ -119,6 +119,8 @@ interface Page {
 interface Book {
   id: string; title: string; pageIds: string[]; lastPage: number; cover: string | null;
   created: number; updated?: number; demo?: boolean;
+  /** The language its photos are read in (#266); missing in books stored before, see bookLanguage. */
+  lang?: string;
 }
 type Speech = { full: string; wordPos: { start: number; end: number; i: number }[] };
 
@@ -389,8 +391,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     rd.classList.toggle("mode-morf", mode === "morf");
     $("sylWordsSet").hidden = !["farbe", "boegen", "beides"].includes(S.mode);
     $<HTMLSelectElement>("font").value = S.font; $in("size").value = String(S.size); $in("ls").value = String(S.ls); $in("lh").value = String(S.lh);
-    for (const [id, key] of CHOICES)
-      $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[key]));
+    for (const [id, key] of CHOICES) {
+      // Book settings show the open book's own language; the start screen the language of new books.
+      const value = id === "langSet" && book && !book.demo ? bookLanguage(book, pages, S.lang) : S[key];
+      $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === value));
+    }
     $("orig").classList.toggle("hidden", !!book?.demo || S.orig === "aus" || !pages[cur]?.img || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd);
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
     $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing);
@@ -406,7 +411,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
   for (const [id, key] of CHOICES)
     $(id).onclick = e => { const b = (e.target as HTMLElement).closest("button"); if (b) {
       if (key === "mode") sampleColours = undefined;
-      S[key] = b.dataset.v!; if (key === "lines" && S.lines === "kort") S.phrases = "aus"; applySettings();
+      S[key] = b.dataset.v!; if (key === "lines" && S.lines === "kort") S.phrases = "aus";
+      // Book settings also set the book's own language: photos added later are read in it (#266).
+      const ownLanguage = id === "langSet" && !!book && !book.demo && pages.length > 0;
+      if (ownLanguage) book!.lang = S.lang;
+      applySettings();
+      if (ownLanguage) saveBook();
       if (key === "ui") applyTexts();
       if ((key === "practice" || key === "view" || key === "lines" || key === "mode" || key === "sylWords" || key === "guide") && pages[cur]) render();
       if (key === "wordPlayback") stopSpeech();
@@ -1597,15 +1607,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!list.length || !book) return;
     const owner = book;
     // A new book's language is checked beside its first photo; until a photo is accepted, the choice
-    // for new books stays as it was (#266). Photos added to a saved book are read in its language.
+    // for new books stays as it was (#266). Photos added to a saved book are read in its language,
+    // also when inserted beside a page in another language.
     const language = !pages.length ? firstPhotoLanguage(S.lang as Language) : undefined;
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
     const result = await preparePhotos(async (photo, { canvas, corners }) => {
-      let lang = target?.lang || bookLanguage(pages, S.lang);
+      let lang = bookLanguage(owner, pages, S.lang);
       if (language) {
         const first = language.asking;
         lang = language.accept();
+        if (first) owner.lang = lang;
         if (first && lang !== S.lang) { S.lang = lang; applySettings(); }   // The next new book starts in it.
       }
       // A stored book's page gets its ID right away: page actions refer to pages by ID.
@@ -1749,7 +1761,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
         });
       }
       const title = book.title || t("untitled");
-      const bytes = buildEpub({ id: book.id, title, lang: pages[0]?.lang || S.lang, css: exportCss(), fonts: await exportFonts(), pages: epPages, data: { title, pages: data }, pageLabel: t("page") });
+      const bytes = buildEpub({ id: book.id, title, lang: bookLanguage(book, pages, S.lang), css: exportCss(), fonts: await exportFonts(), pages: epPages, data: { title, pages: data }, pageLabel: t("page") });
       const name = (title.replace(/[\\/:*?"<>|]+/g, "").trim() || "laesehjaelper") + ".epub";
       const blob = new Blob([bytes as BlobPart], { type: "application/epub+zip" });
       const a = document.createElement("a");

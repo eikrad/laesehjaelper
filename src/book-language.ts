@@ -19,9 +19,10 @@ export function firstPhotoLanguage(start: Language) {
 export type FirstPhotoLanguage = ReturnType<typeof firstPhotoLanguage>;
 
 /**
- * Photos added to a saved book are read in the book's language, not in the language chosen for new
- * books: the language of its first page, as for the e-book export.
+ * The language of a saved book: photos added to it are read in it, Book settings shows it and the
+ * e-book export declares it. It is stored on the book, set by its first accepted photo and changed in
+ * Book settings. Books stored before they had one take the language of their first page.
  */
-export function bookLanguage(pages: readonly { lang: string }[], fallback: string): string {
-  return pages[0]?.lang || fallback;
+export function bookLanguage(book: { lang?: string } | null | undefined, pages: readonly { lang: string }[], fallback: string): string {
+  return book?.lang || pages[0]?.lang || fallback;
 }
