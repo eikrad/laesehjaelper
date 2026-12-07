@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
+import fs from "node:fs";
 import { expect, test } from "./fixtures";
-import { chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openWorkshop, pageAction, seedBooks, storedPages } from "./helpers";
+import { bookAction, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openWorkshop, pageAction, seedBooks, storedBookLanguage, storedPages } from "./helpers";
 
 // The book language beside the first photo of a new book (#266): a parent photographing a book in
 // another language than the app's checks it before recognition starts.
@@ -127,6 +129,7 @@ test.describe("A German-speaking parent with a Danish book", () => {
     await expect.poll(async () => (await storedPages(page)).map(p => p.status), { timeout: 200_000 }).toEqual(["done", "done"]);
     const stored = await storedPages(page);
     expect(stored.map(p => p.lang)).toEqual(["da", "da"]);
+    expect(await storedBookLanguage(page), "the first photo settles the book's own language too").toBe("da");
     expect(stored[0].text).toContain("Søren");
     expect(stored[1].text).toContain("bjørn");
     expect(new Set(await page.evaluate(() => (window as unknown as { ocrLanguages: string[] }).ocrLanguages))).toEqual(new Set(["dan"]));
@@ -171,6 +174,28 @@ test("Escape closes the language choice without leaving the photo", async ({ pag
 // the setting shows it, also when it differs from the first page or the language of new books (#266).
 test.describe("The language chosen in Book settings", () => {
   test.use({ locale: "de-DE" });
+
+  test("is saved on the book at once, not only when a photo is added or the shelf is left", async ({ page }) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await seedBooks(page, [{ id: "german", title: "Ein deutsches Buch", texts: ["Oma mag Ananas.", "Der Hund schläft."], lang: "de" }]);
+    await page.locator(".book").click();
+    await chooseBookLanguage(page, 1, "da");
+    await expect.poll(() => storedBookLanguage(page)).toBe("da");
+  });
+
+  test("is declared by the e-book, also when it differs from the first page", async ({ page }, info) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await seedBooks(page, [{ id: "german", title: "Ein deutsches Buch", texts: ["Oma mag Ananas.", "Der Hund schläft."], lang: "de" }]);
+    await page.locator(".book").click();
+    await chooseBookLanguage(page, 1, "da");
+    const [download] = await Promise.all([page.waitForEvent("download"), bookAction(page, "exportBtn")]);
+    const file = info.outputPath("german-book.epub");
+    await download.saveAs(file);
+    const files = unzipSync(new Uint8Array(fs.readFileSync(file)));
+    expect(strFromU8(files["OEBPS/content.opf"])).toContain("<dc:language>da</dc:language>");
+  });
 
   test("is used for a photo added at the end and shown when the book is opened again", async ({ page }) => {
     await holdRecognition(page);

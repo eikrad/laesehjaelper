@@ -74,6 +74,22 @@ export async function storedPages(page: Page, bookId?: string) {
   }, bookId);
 }
 
+/** The language stored on the book record itself (#266); undefined for a book saved before books had one. */
+export async function storedBookLanguage(page: Page, bookId?: string) {
+  return page.evaluate(async bookId => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("laesehjaelper", 1);
+      r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    });
+    const tx = db.transaction(["books"]);
+    const books = tx.objectStore("books").getAll();
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
+    db.close();
+    const book = bookId ? books.result.find(b => b.id === bookId) : books.result[0];
+    return book?.lang as string | undefined;
+  }, bookId);
+}
+
 /** Fresh state: no settings or books. */
 export async function fresh(page: Page) {
   await page.goto("/");
