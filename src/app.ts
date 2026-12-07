@@ -1,6 +1,7 @@
 // Læsehjælper – application logic (UI, text recognition, bookshelf).
 import { addProfile, fromEarlier, initProfiles, removeProfile, switchProfile, syncActive, type ProfileStore } from "./profiles";
 import { pageQuestions } from "./together";
+import { SAMPLE_TEXT, sampleFiles, showsColours, trialMode } from "./sample";
 import { harmonizeSizes, scaleToTarget, hasCustomSize } from "./fit";
 import { boldFlags, strokeWidth } from "./bold";
 import { dragBox, transferPlaces } from "./place";
@@ -191,6 +192,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       bookLangColon: "Bogen er på", bookLang: "Bogens sprog",
       langDaFlag: "🇩🇰 Dansk", langDeFlag: "🇩🇪 Tysk", langDa: "Dansk", langDe: "Tysk", langEn: "Engelsk",
       demo: "Prøv et eksempel", demoSub: "Du behøver ingen bog",
+      sampleTitle: "Eksempelside", sampleCompare: "Sammenlign", samplePhoto: "Foto af bogen", sampleReading: "Læsevisning", sampleTry: "Prøv farvede stavelser", sampleTryNote: "En valgfri hjælp. Kun i dette eksempel – de gemte læseindstillinger bliver, som de er.", sampleOwn: "Fotografér din egen side", sampleExit: "Tilbage til bogreolen",
       prevPage: "Forrige side", nextPage: "Næste side", endTitle: "Slut", endBooks: "Tilbage til dine bøger", endAgain: "Læs igen fra starten", page: "Side", pageOf: "{a} / {b}",
       read: "Læs op", stop: "Stop", adjust: "Tilpas", closeSettings: "Luk indstillinger", moreSettings: "Flere indstillinger", focus: "Læsetilstand", close: "Luk læsetilstand",
       font: "Skrift", andika: "Andika (til begyndere)", sizeHint: "Der er ikke plads til større skrift på bogens side. Vælg „Kun teksten“ for større skrift.", size: "Skriftstørrelse", letterSp: "Bogstavafstand", lineSp: "Linjeafstand",
@@ -239,6 +241,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       bookLangColon: "The book is in", bookLang: "Language of the book",
       langDaFlag: "🇩🇰 Danish", langDeFlag: "🇩🇪 German", langDa: "Danish", langDe: "German", langEn: "English",
       demo: "Try a sample", demoSub: "No book needed",
+      sampleTitle: "Sample page", sampleCompare: "Compare", samplePhoto: "Book photo", sampleReading: "Reading view", sampleTry: "Try coloured syllables", sampleTryNote: "An optional aid. Only in this sample – saved reading settings stay as they are.", sampleOwn: "Photograph your own page", sampleExit: "Back to the bookshelf",
       prevPage: "Previous page", nextPage: "Next page", endTitle: "The end", endBooks: "Back to your books", endAgain: "Read again from the start", page: "Page", pageOf: "{a} / {b}",
       read: "Read aloud", stop: "Stop", adjust: "Adjust", closeSettings: "Close settings", moreSettings: "More settings", focus: "Reading mode", close: "Close reading mode",
       font: "Font", andika: "Andika (for beginners)", sizeHint: "The book page has no room for larger text. Choose “Text only” for larger text.", size: "Font size", letterSp: "Letter spacing", lineSp: "Line spacing",
@@ -287,6 +290,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       bookLangColon: "Das Buch ist auf", bookLang: "Sprache des Buchs",
       langDaFlag: "🇩🇰 Dänisch", langDeFlag: "🇩🇪 Deutsch", langDa: "Dänisch", langDe: "Deutsch", langEn: "Englisch",
       demo: "Beispiel ausprobieren", demoSub: "Ganz ohne Buch",
+      sampleTitle: "Beispielseite", sampleCompare: "Vergleichen", samplePhoto: "Foto vom Buch", sampleReading: "Leseansicht", sampleTry: "Farbige Silben ausprobieren", sampleTryNote: "Eine freiwillige Hilfe. Nur in diesem Beispiel – gespeicherte Leseeinstellungen bleiben, wie sie sind.", sampleOwn: "Eigene Seite fotografieren", sampleExit: "Zurück zum Bücherregal",
       prevPage: "Vorherige Seite", nextPage: "Nächste Seite", endTitle: "Ende", endBooks: "Zurück zu deinen Büchern", endAgain: "Noch mal von vorn lesen", page: "Seite", pageOf: "{a} / {b}",
       read: "Vorlesen", stop: "Stopp", adjust: "Anpassen", closeSettings: "Einstellungen schließen", moreSettings: "Weitere Einstellungen", focus: "Lesemodus", close: "Lesemodus schließen",
       font: "Schrift", andika: "Andika (für Leseanfänger)", sizeHint: "Auf der Buchseite ist kein Platz für größere Schrift. Wähle „Nur Text“ für größere Schrift.", size: "Schriftgröße", letterSp: "Buchstabenabstand", lineSp: "Zeilenabstand",
@@ -378,28 +382,29 @@ const Lib = { detectFrame, warpPage, orderCorners };
     r.setProperty("--s0", c0); r.setProperty("--s1", c1);
     $in("c0").value = c0; $in("c1").value = c1;
     r.setProperty("--page-bg", S.bg);
-    const rd = $("reader");
-    rd.classList.toggle("mode-farbe", S.mode === "farbe" || S.mode === "beides");
-    rd.classList.toggle("mode-boegen", S.mode === "boegen" || S.mode === "beides");
-    rd.classList.toggle("mode-morf", S.mode === "morf");
+    const rd = $("reader"), mode = shownMode();
+    rd.classList.toggle("mode-farbe", showsColours(mode));
+    rd.classList.toggle("mode-boegen", mode === "boegen" || mode === "beides");
+    rd.classList.toggle("mode-morf", mode === "morf");
     $("sylWordsSet").hidden = !["farbe", "boegen", "beides"].includes(S.mode);
     $<HTMLSelectElement>("font").value = S.font; $in("size").value = String(S.size); $in("ls").value = String(S.ls); $in("lh").value = String(S.lh);
     for (const [id, key] of CHOICES)
       $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[key]));
-    $("orig").classList.toggle("hidden", S.orig === "aus" || !pages[cur]?.img || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd);
+    $("orig").classList.toggle("hidden", !!book?.demo || S.orig === "aus" || !pages[cur]?.img || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd);
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
     $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing);
     // Showing or hiding the original page only applies to text view. In book-page view,
     // the page itself is the image; use the eye button to compare it.
-    $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side";
+    $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side" || !!book?.demo;
     $("linesSet").closest<HTMLElement>(".field")!.hidden = isPageMode(pages[cur]);
-    requestAnimationFrame(() => { if ($("reader").classList.contains("pagemode")) fitPage(); else guide.refresh(); });
+    requestAnimationFrame(() => { if ($("reader").classList.contains("pagemode") || $("reader").classList.contains("comparing")) fitPage(); else guide.refresh(); });
     save();
   }
   $("font").onchange = e => { S.font = val(e); applySettings(); };
   for (const k of ["size", "ls", "lh"] as const) $(k).oninput = e => { S[k] = parseFloat(val(e)); applySettings(); };
   for (const [id, key] of CHOICES)
     $(id).onclick = e => { const b = (e.target as HTMLElement).closest("button"); if (b) {
+      if (key === "mode") sampleColours = undefined;
       S[key] = b.dataset.v!; if (key === "lines" && S.lines === "kort") S.phrases = "aus"; applySettings();
       if (key === "ui") applyTexts();
       if ((key === "practice" || key === "view" || key === "lines" || key === "mode" || key === "sylWords" || key === "guide") && pages[cur]) render();
@@ -562,8 +567,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // Unsaved pages keep theirs too: reopening the book shows them again.
     const recognising = new Set(recognitionPages());
     pages.forEach(pg => { if (!recognising.has(pg) && !library.isUnsaved(pg)) releasePageImages(pg); });
+    const fromSample = !demo && !!book?.demo && !$("app").hidden;
     book = { id: demo ? "sample" : uid(), title: "", pageIds: [], lastPage: 0, cover: null, created: Date.now(), demo };
     pages.length = 0; cur = 0;
+    // A book started from the open sample takes the sample's place: Back and "Read book" lead to it, not into the sample.
+    if (fromSample) writeLocation({ view: "read", bookId: book.id }, false);
   }
 
   let persistAsked = false;
@@ -842,7 +850,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
         if (m.index! > last) p.append(para.replace(/\n/g, " ").slice(last, m.index));
         const raw = m[0];
         const word = raw.replace(/·/g, "");
-        const morph = S.mode === "morf" ? wordSet(lang) : null;
+        const morph = shownMode() === "morf" ? wordSet(lang) : null;
         const mparts = morph ? morphParts(raw.replace(/·/g, ""), w => morph.has(w)) : null;
         const parts = mparts ? mparts.map(x => x.text) : wordSyllables(raw, lang);
         const w = document.createElement("span");
@@ -924,7 +932,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function wordSet(lang: string): Set<string> | null { return wordSets[lang] || null; }
   /** In word-parts mode, load the word list and render again; notify if the language is unavailable. */
   function morphCheck(notify = true) {
-    if (S.mode !== "morf") return;
+    if (shownMode() !== "morf") return;
     const lang = pages[cur]?.lang || S.lang;
     if (!MORPH_LANGS.includes(lang)) { if (notify) toast(t("morfOnlyDa")); return; }
     if (wordSets[lang] || wordsLoading) return;
@@ -1081,7 +1089,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!$("dock").hidden) document.documentElement.style.setProperty("--reading-controls-height", $("dock").getBoundingClientRect().height + "px");
     if (!$("app").hidden) {
       const dock = $("dock").getBoundingClientRect();
-      if (reader.classList.contains("pagemode")) {
+      if (reader.classList.contains("pagemode") || reader.classList.contains("comparing")) {
         const top = reader.getBoundingClientRect().top + window.scrollY;
         reader.style.setProperty("--available-page-height", Math.max(1, dock.top - top - 4) + "px");
       }
@@ -1321,7 +1329,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("practiceOpen").hidden = S.practice !== "an" || view !== "read" || pages[cur]?.status !== "done" || atEnd;
     const pg = pages[cur];
     $<HTMLButtonElement>("correctPageBtn").disabled = pg?.status !== "done";
-    $("readingTitle").textContent = book?.title || t("untitled");
+    $("readingTitle").textContent = book?.demo ? t("sampleTitle") : book?.title || t("untitled");
+    renderSampleBar();
     if (!$("app").hidden) syncLocation();
     if (!pg) { showStatus(t("noText")); renderThumbs(); return; }
     const pending = pg.status === "wait" || pg.status === "ocr";
@@ -2225,24 +2234,20 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   $<HTMLButtonElement>("readBtn").onclick = () => { if (reading) stopSpeech(); else readPage(); };
   $<HTMLButtonElement>("againBtn").onclick = readPage;
 
-  const DEMO: Record<string, string> = {
-    da: "Det lille pindsvin bor under et stort æbletræ.\n\n" +
-        "Hver morgen snuser det til blomsterne. Så leder det efter biller og orme i haven.\n\n" +
-        "I dag regner det. Pindsvinet ruller sig sammen og falder i søvn.",
-    de: "Der kleine Igel wohnt unter einem großen Apfelbaum.\n\n" +
-        "Jeden Morgen schnuppert er an den Blumen. Dann sucht er Käfer und Würmer im Garten.\n\n" +
-        "Heute regnet es. Der Igel rollt sich zusammen und schläft ein.",
-    en: "The little hedgehog lives under a big apple tree.\n\n" +
-        "Every morning it sniffs the flowers. Then it looks for beetles and worms in the garden.\n\n" +
-        "Today it is raining. The hedgehog rolls up into a ball and falls asleep.",
-  };
-
   // Change a page language: recognize photo pages again or replace the sample page.
-  function relang(pg: Page) {
+  async function relang(pg: Page) {
+    if (book?.demo) {
+      const next = await samplePage(S.lang);
+      const index = pages.indexOf(pg);
+      if (index < 0 || next.lang !== S.lang) return;
+      pages[index] = next;
+      render(); morphCheck();
+      return;
+    }
     touchPage(pg);
     pg.lang = S.lang;
     if (pg.canvas || pg.inputBlob) { pg.status = "wait"; pg.progress = 0; pg.cleanBlob = null; recognition.enqueue(pg); render(); recognition.run(); }
-    else { if (Object.values(DEMO).includes(pg.text)) pg.text = DEMO[pg.lang]; savePage(pg); render(); }
+    else { savePage(pg); render(); }
   }
 
   // ---------- Start ----------
@@ -2386,14 +2391,60 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
-  document.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { if ($("app").hidden) newBook(); addFiles(f); } });
+  document.addEventListener("paste", e => {
+    const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
+    if (!images.length) return;
+    if ($("app").hidden || book?.demo) newBook();
+    addFiles(images);
+  });
 
-  function openDemo(mode: "read" | "workshop") {
+  // ---------- Sample page (#265) ----------
+  // A self-made page recognised beforehand (src/sample.ts): it opens without a photo and without
+  // waiting for recognition. If the prepared data is unavailable, the text is still readable.
+  const prepared: Record<string, Promise<Partial<Page> | null>> = {};
+  function samplePage(lang: string): Promise<Page> {
+    const files = sampleFiles(lang);
+    prepared[lang] ??= fetch(files.data).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    return prepared[lang].then(data => {
+      if (!data) delete prepared[lang];   // Try again next time.
+      // A fresh copy each time: reading settings rewrite the text of each paragraph.
+      const page = data ? { ...structuredClone(data), img: abs(files.photo), clean: abs(files.clean) } : { img: null, text: SAMPLE_TEXT[lang] ?? SAMPLE_TEXT.da };
+      return { lang, ...page, id: "sample-page", status: "done", progress: 1 } as Page;
+    });
+  }
+  /** What the parent tries in the sample, never saved: undefined shows the reader's own choice. */
+  let sampleColours: boolean | undefined;
+  /** The reading mode shown: the reader's own, or in the sample what the parent tries (src/sample.ts). */
+  const shownMode = () => (book?.demo ? trialMode(S.mode, sampleColours) : S.mode);
+  async function openDemo(mode: "read" | "workshop") {
+    const ticket = nav.current();
+    const page = await samplePage(S.lang);
+    if (!nav.isCurrent(ticket)) return;   // The parent has gone elsewhere meanwhile.
     newBook(true);
-    pages.push({ id: "sample-page", img: null, status: "done", progress: 1, lang: S.lang, text: DEMO[S.lang] });
+    sampleColours = undefined;
+    pages.push(page);
     cur = 0; showView(mode); render();
     getWorker(S.lang); // Preload recognition in the background.
   }
+  function renderSampleBar() {
+    const bar = $("sampleBar");
+    bar.hidden = !book?.demo || view !== "read";
+    if (bar.hidden) return;
+    $("sampleCompare").closest<HTMLElement>(".sample-row")!.hidden = !pages[cur]?.img;
+    $("samplePhotoBtn").setAttribute("aria-pressed", String(comparing));
+    $("sampleReadBtn").setAttribute("aria-pressed", String(!comparing));
+    $("samplePhotoBtn").classList.toggle("on", comparing);
+    $("sampleReadBtn").classList.toggle("on", !comparing);
+    $("sampleSylBtn").setAttribute("aria-pressed", String(showsColours(shownMode())));
+  }
+  const compareSample = (on: boolean) => { comparing = on; setCompareBtn(); render(); };
+  $("samplePhotoBtn").onclick = () => compareSample(true);
+  $("sampleReadBtn").onclick = () => compareSample(false);
+  // Coloured syllables on the same sentence, at once, and off again; the saved reading settings stay.
+  $("sampleSylBtn").onclick = () => { sampleColours = !showsColours(shownMode()); render(); };
+  // The parent's own first page: the same photo choice as "Photograph a page" on the shelf.
+  $("sampleOwnBtn").onclick = () => $("drop").click();
+  $("sampleExitBtn").onclick = () => goHome();
   // With books on the shelf, the introduction is there on demand (#259).
   $("startHelpBtn").onclick = () => {
     const open = $("start").classList.toggle("show-intro");

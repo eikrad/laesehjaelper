@@ -587,6 +587,42 @@ test("The whole book page is on screen on tablets and laptops; phones use the fu
   await expectPageOnScreen(page);
 });
 
+test("The sample page and its photo are shown one at a time, legibly, with large sample controls on every screen", async ({ page }) => {
+  for (const lang of ["de", "en", "da"]) {
+    await setUiLanguage(page, lang);
+    await page.click("#demoBtn");
+    const bar = page.locator("#sampleBar"), photo = page.locator("#samplePhotoBtn"), reading = page.locator("#sampleReadBtn");
+    await expect(page.locator("#reader .tbox").first()).toBeVisible();
+    expect(await sidewaysScroll(page)).toBe(0);
+    await expect.poll(() => smallControls(page, 44, "#sampleBar")).toEqual([]);
+    // Each compare choice reads as one line, so the two are seen as a pair.
+    for (const choice of [photo, reading]) expect(await choice.evaluate(el => {
+      const text = document.createRange(); text.selectNodeContents(el);
+      return new Set([...text.getClientRects()].map(r => Math.round(r.top))).size;
+    }), `${lang}: ${await choice.textContent()} on one line`).toBe(1);
+    const { width } = page.viewportSize()!;
+    const fitted = async (selector: string) => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(async () => {
+        const top = (await bar.boundingBox())!, dock = (await page.locator("#dock").boundingBox())!;
+        const reader = (await page.locator("#reader").boundingBox())!, shown = (await page.locator(selector).boundingBox())!;
+        if (width < 600) {
+          // Phones: the full width, as for every book page; the rest is a short scroll away.
+          expect(shown.width, `${lang}: ${selector} uses the full width`).toBeGreaterThan(reader.width - 2);
+          return;
+        }
+        expect(shown.y, `${lang}: ${selector} starts below the sample bar`).toBeGreaterThanOrEqual(top.y + top.height);
+        expect(shown.y + shown.height, `${lang}: ${selector} ends above the reading bar`).toBeLessThanOrEqual(dock.y + 1);
+      }).toPass({ timeout: 5_000 });
+    };
+    await fitted("#reader .pageview");
+    await photo.click();
+    await expect(page.locator("#reader .tbox")).toHaveCount(0);
+    await fitted("#reader img.origfull");
+    await page.locator("#homeBtn").click();
+  }
+});
+
 test("Scrolled to the end, the toolbar covers nothing that can be tapped", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
   await openWorkshop(page);   // Editing adds the most controls below the page.
