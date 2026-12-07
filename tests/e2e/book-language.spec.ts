@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chooseAddedPages, fixture, fresh, goShelf, openWorkshop, seedBooks, storedPages } from "./helpers";
+import { chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openWorkshop, pageAction, seedBooks, storedPages } from "./helpers";
 
 // The book language beside the first photo of a new book (#266): a parent photographing a book in
 // another language than the app's checks it before recognition starts.
@@ -20,6 +20,35 @@ const chooseCropLanguage = async (page: Page, name: string) => {
   await page.locator("#cropLangChoice").getByRole("button", { name, exact: true }).click();
 };
 const startLanguage = (page: Page) => page.locator("#langStart button.on");
+const bookSettingsLanguage = (page: Page) => page.locator("#langSet button.on");
+
+/** Accept the photo shown in the crop dialog as it is. */
+async function acceptCrop(page: Page) {
+  await expect(page.locator("#crop")).toBeVisible();
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.click("#cropOk");
+  await expect(page.locator("#crop")).toBeHidden();
+}
+
+/** Add one photo before or after the page at `index`, or replace its photo, through the page menu. */
+async function photoAt(page: Page, action: "insertBeforeBtn" | "insertAfterBtn" | "replacePhotoBtn", index: number) {
+  const chooser = page.waitForEvent("filechooser");
+  await pageAction(page, action, index);
+  await page.click("#choosePagePhotoBtn");
+  await (await chooser).setFiles(fixture("side-da.jpg"));
+  await acceptCrop(page);
+}
+
+/** Choose the book's language in "Book ⋯" → "Book settings" with page `index` selected, then close the dialog. */
+async function chooseBookLanguage(page: Page, index: number, language: string) {
+  await openWorkshop(page);
+  await page.locator(".thumb > button").nth(index).click();
+  await openBookOptions(page);
+  await page.click(`#langSet button[data-v="${language}"]`);
+  await expect(bookSettingsLanguage(page)).toHaveAttribute("data-v", language);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#bookSettings")).toBeHidden();
+}
 
 test("The first photo of a new book shows the book language, and a matching language needs only Use", async ({ page }) => {
   await holdRecognition(page);
@@ -136,4 +165,77 @@ test("Escape closes the language choice without leaving the photo", async ({ pag
   await expect(page.locator("#crop")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#crop")).toBeHidden();
+});
+
+// The language in Book settings is the book's own language: photos added later are read in it, and
+// the setting shows it, also when it differs from the first page or the language of new books (#266).
+test.describe("The language chosen in Book settings", () => {
+  test.use({ locale: "de-DE" });
+
+  test("is used for a photo added at the end and shown when the book is opened again", async ({ page }) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await seedBooks(page, [{ id: "german", title: "Ein deutsches Buch", texts: ["Oma mag Ananas.", "Der Hund schläft."], lang: "de" }]);
+    await page.locator(".book").click();
+    await chooseBookLanguage(page, 1, "da");
+    await chooseAddedPages(page, ["side-da.jpg"]);
+    await acceptCrop(page);
+    await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["de", "da", "da"]);
+    // New books start in German again: the book keeps its own language.
+    await goShelf(page);
+    await page.click('#langStart button[data-v="de"]');
+    await page.reload();
+    await page.locator(".book").click();
+    await openBookOptions(page);
+    await expect(bookSettingsLanguage(page)).toHaveAttribute("data-v", "da");
+  });
+
+  test("is used for photos inserted before and after a page in another language", async ({ page }) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await seedBooks(page, [{ id: "german", title: "Ein deutsches Buch", texts: ["Oma mag Ananas.", "Der Hund schläft."], lang: "de" }]);
+    await page.locator(".book").click();
+    await chooseBookLanguage(page, 1, "da");
+    await photoAt(page, "insertBeforeBtn", 0);   // Before the German first page.
+    await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["da", "de", "da"]);
+    await photoAt(page, "insertAfterBtn", 1);    // After the German page.
+    await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["da", "de", "da", "da"]);
+  });
+
+  test("does not change the language of a page whose photo is replaced", async ({ page }) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await seedBooks(page, [{ id: "german", title: "Ein deutsches Buch", texts: ["Oma mag Ananas.", "Der Hund schläft."], lang: "de" }]);
+    await page.locator(".book").click();
+    await chooseBookLanguage(page, 1, "da");
+    await photoAt(page, "replacePhotoBtn", 0);
+    await expect.poll(async () => (await storedPages(page)).map(p => [p.lang, p.photo])).toEqual([["de", true], ["da", false]]);
+  });
+
+  test("shows a Danish book as Danish while new books are German, and adds Danish photos", async ({ page }) => {
+    await holdRecognition(page);
+    await fresh(page);
+    await page.setInputFiles("#file", fixture("side-da.jpg"));
+    await chooseCropLanguage(page, "Dänisch");
+    await acceptCrop(page);
+    await goShelf(page);
+    await page.click('#langStart button[data-v="de"]');
+    await page.locator(".book").click();
+    await openBookOptions(page);
+    await expect(bookSettingsLanguage(page)).toHaveAttribute("data-v", "da");
+    await page.keyboard.press("Escape");
+    await chooseAddedPages(page, ["side-da.jpg"]);
+    await acceptCrop(page);
+    await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["da", "da"]);
+  });
+});
+
+test("A book made before books had a language reads added photos in its first page's language, not the neighbour's", async ({ page }) => {
+  await holdRecognition(page);
+  await fresh(page);
+  await seedBooks(page, [{ id: "legacy", title: "Ein altes Buch", texts: ["Oma mag Ananas.", "Hunden sover."], langs: ["de", "da"] }]);
+  await page.locator(".book").click();
+  await openWorkshop(page);
+  await photoAt(page, "insertBeforeBtn", 1);   // Before the Danish page.
+  await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["de", "de", "da"]);
 });

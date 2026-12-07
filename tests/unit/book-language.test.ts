@@ -37,11 +37,20 @@ describe("The book language beside the first photo of a new book", () => {
 });
 
 describe("The language of a saved book", () => {
-  it("Is the language of its first page", () => {
-    expect(bookLanguage([{ lang: "da" }, { lang: "en" }], "de")).toBe("da");
+  it("Is the language stored on the book, also when its first page is in another language", () => {
+    expect(bookLanguage({ lang: "da" }, [{ lang: "de" }, { lang: "da" }], "en")).toBe("da");
   });
 
-  it("A book without pages takes the language chosen for new books", () => {
-    expect(bookLanguage([], "de")).toBe("de");
+  it("A book stored without a language (made before books had one) takes the language of its first page", () => {
+    expect(bookLanguage({}, [{ lang: "da" }, { lang: "en" }], "de")).toBe("da");
+  });
+
+  it("An empty stored language counts as none", () => {
+    expect(bookLanguage({ lang: "" }, [{ lang: "en" }], "de")).toBe("en");
+  });
+
+  it("A book without a language or pages takes the language chosen for new books", () => {
+    expect(bookLanguage({}, [], "de")).toBe("de");
+    expect(bookLanguage(null, [], "de")).toBe("de");
   });
 });
