@@ -172,9 +172,15 @@ export async function cropFrame(page: Page): Promise<number[]> {
   });
 }
 
-/** The crop screen shows `expected` (from cropFrame) again. */
+/**
+ * The crop screen shows `expected` (from cropFrame) again. Each value may differ by 0.2 % of the photo:
+ * handles are placed in whole screen pixels, and rounding both sides could split a value at a rounding
+ * boundary at one screen scale. A frame moved by 0.5 % of the photo still fails.
+ */
 export async function expectCropFrame(page: Page, expected: number[]) {
-  await expect.poll(async () => (await cropFrame(page)).map(v => Math.round(v * 1000))).toEqual(expected.map(v => Math.round(v * 1000)));
+  const tolerance = 0.002;
+  // Values within the tolerance are shown as expected, so a failure lists only the ones that moved.
+  await expect.poll(async () => (await cropFrame(page)).map((v, i) => (Math.abs(v - expected[i]) <= tolerance ? expected[i] : v))).toEqual(expected);
 }
 
 /** Choose saved photos through the workshop's add-pages tile after the thumbnails, without cropping them yet. */
