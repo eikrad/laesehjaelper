@@ -157,6 +157,23 @@ export async function addPhotos(page: Page, files: string[], input = "#file") {
   }
 }
 
+/**
+ * The crop frame shown, as fractions of the photo: the same frame drawn at another screen scale (a
+ * crop screen with or without the new book's language row, #266) gives the same numbers.
+ */
+export async function cropFrame(page: Page): Promise<number[]> {
+  return page.locator("#cropStage").evaluate(stage => {
+    const canvas = stage.querySelector("canvas")!;
+    const [left, top, width, height] = ["left", "top", "width", "height"].map(k => parseFloat(canvas.style.getPropertyValue(k)));
+    return [...stage.querySelectorAll<HTMLElement>(".h")].flatMap(h => [(parseFloat(h.style.left) - left) / width, (parseFloat(h.style.top) - top) / height]);
+  });
+}
+
+/** The crop screen shows `expected` (from cropFrame) again. */
+export async function expectCropFrame(page: Page, expected: number[]) {
+  await expect.poll(async () => (await cropFrame(page)).map(v => Math.round(v * 1000))).toEqual(expected.map(v => Math.round(v * 1000)));
+}
+
 /** Choose saved photos through the workshop's add-pages tile after the thumbnails, without cropping them yet. */
 export async function chooseAddedPages(page: Page, files: string[]) {
   await page.click("#thumbs .add");
