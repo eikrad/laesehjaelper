@@ -66,7 +66,7 @@ export async function storedPages(page: Page, bookId?: string) {
     const book = bookId ? books.result.find(b => b.id === bookId) : books.result[0];
     return ((book?.pageIds || []) as string[]).map(id => {
       const p = pages.result.find(p => p.id === id);
-      return { id, text: p?.text as string, status: p?.status as string, corners: !!p?.corners, photo: !!p?.photoBlob };
+      return { id, text: p?.text as string, status: p?.status as string, lang: p?.lang as string, corners: !!p?.corners, photo: !!p?.photoBlob };
     });
   }, bookId);
 }

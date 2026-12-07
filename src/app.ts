@@ -16,6 +16,7 @@ import { resumePage } from "./bookshelf";
 import { createLibrary } from "./library";
 import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
+import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
 import { pageActions } from "./page-actions";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
@@ -45,7 +46,7 @@ import { phraseBoundaries, renderPhraseCues, type PhraseCues } from "./phrases";
 import type { DataPage, EpubFont, EpubPage } from "./epub";
 import type { PdfPage } from "./pdf";
 import { measurePdfPage } from "./pdf-layout";
-import { startLanguages } from "./languages";
+import { LANGUAGES, startLanguages, type Language } from "./languages";
 import { type DeletedMark, deletionMark, pendingDeletions, restoreIndex, undoLeft } from "./page-undo";
 import { offersCamera } from "./photo-source";
 import type { Corners, Frame, OcrData, Para, Point } from "./types";
@@ -189,7 +190,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       newBook: "Ny bog",
       continuePage: "Fortsæt på side {a} af {b}",
       dropSub: "Lige ovenfra og i godt lys, uden skygger.",
-      bookLangColon: "Bogen er på", bookLang: "Bogens sprog",
+      bookLangColon: "Bogen er på", bookLang: "Bogens sprog", cropLangChange: "Skift",
       langDaFlag: "🇩🇰 Dansk", langDeFlag: "🇩🇪 Tysk", langDa: "Dansk", langDe: "Tysk", langEn: "Engelsk",
       demo: "Prøv et eksempel", demoSub: "Du behøver ingen bog",
       sampleTitle: "Eksempelside", sampleCompare: "Sammenlign", samplePhoto: "Foto af bogen", sampleReading: "Læsevisning", sampleTry: "Prøv farvede stavelser", sampleTryNote: "En valgfri hjælp. Kun i dette eksempel – de gemte læseindstillinger bliver, som de er.", sampleOwn: "Fotografér din egen side", sampleExit: "Tilbage til bogreolen",
@@ -238,7 +239,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       newBook: "New book",
       continuePage: "Continue on page {a} of {b}",
       dropSub: "Straight on, in good light, without shadows.",
-      bookLangColon: "The book is in", bookLang: "Language of the book",
+      bookLangColon: "The book is in", bookLang: "Language of the book", cropLangChange: "Change",
       langDaFlag: "🇩🇰 Danish", langDeFlag: "🇩🇪 German", langDa: "Danish", langDe: "German", langEn: "English",
       demo: "Try a sample", demoSub: "No book needed",
       sampleTitle: "Sample page", sampleCompare: "Compare", samplePhoto: "Book photo", sampleReading: "Reading view", sampleTry: "Try coloured syllables", sampleTryNote: "An optional aid. Only in this sample – saved reading settings stay as they are.", sampleOwn: "Photograph your own page", sampleExit: "Back to the bookshelf",
@@ -287,7 +288,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       newBook: "Neues Buch",
       continuePage: "Auf Seite {a} von {b} weiterlesen",
       dropSub: "Gerade von oben und hell, ohne Schatten.",
-      bookLangColon: "Das Buch ist auf", bookLang: "Sprache des Buchs",
+      bookLangColon: "Das Buch ist auf", bookLang: "Sprache des Buchs", cropLangChange: "Ändern",
       langDaFlag: "🇩🇰 Dänisch", langDeFlag: "🇩🇪 Deutsch", langDa: "Dänisch", langDe: "Deutsch", langEn: "Englisch",
       demo: "Beispiel ausprobieren", demoSub: "Ganz ohne Buch",
       sampleTitle: "Beispielseite", sampleCompare: "Vergleichen", samplePhoto: "Foto vom Buch", sampleReading: "Leseansicht", sampleTry: "Farbige Silben ausprobieren", sampleTryNote: "Eine freiwillige Hilfe. Nur in diesem Beispiel – gespeicherte Leseeinstellungen bleiben, wie sie sind.", sampleOwn: "Eigene Seite fotografieren", sampleExit: "Zurück zum Bücherregal",
@@ -1517,16 +1518,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
     },
     failed: e => console.error(e),
   });
-  type PhotoInput = { source: Blob | HTMLCanvasElement; start: Frame | null };
-  type PreparedPhoto = { canvas: HTMLCanvasElement; start: Frame | null };
+  /** `language`: a new book's language, still to be checked beside its first photo (#266). */
+  type PhotoInput = { source: Blob | HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
+  type PreparedPhoto = { canvas: HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
   type PhotoAcceptance = (photo: HTMLCanvasElement, crop: CropResult) => Promise<void>;
   let photoNavigation = 0;
   const photoBatches = new PhotoBatches({
-    load: async ({ source, start }: PhotoInput, signal: AbortSignal): Promise<PreparedPhoto> => ({
-      canvas: source instanceof HTMLCanvasElement ? source : (await loadImage(source, signal)).canvas, start,
+    load: async ({ source, start, language }: PhotoInput, signal: AbortSignal): Promise<PreparedPhoto> => ({
+      canvas: source instanceof HTMLCanvasElement ? source : (await loadImage(source, signal)).canvas, start, language,
     }),
-    crop: ({ canvas, start }: PreparedPhoto, { index, total }: { index: number; total: number }, signal: AbortSignal) =>
-      cropFlow(canvas, start, total > 1 ? t("cropOf", { a: index + 1, b: total }) : "", signal),
+    crop: ({ canvas, start, language }: PreparedPhoto, { index, total }: { index: number; total: number }, signal: AbortSignal) =>
+      cropFlow(canvas, start, total > 1 ? t("cropOf", { a: index + 1, b: total }) : "", signal, language),
     // The acceptance callback captures the originating book. It starts its writes synchronously;
     // the library then owns them even when this batch's remaining preparation is cancelled.
     accept: (accept: PhotoAcceptance, { canvas }: PreparedPhoto, crop: CropResult) => accept(canvas, crop),
@@ -1594,11 +1596,20 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const list = [...(files || [])].filter(f => f.type.startsWith("image/"));
     if (!list.length || !book) return;
     const owner = book;
+    // A new book's language is checked beside its first photo; until a photo is accepted, the choice
+    // for new books stays as it was (#266). Photos added to a saved book are read in its language.
+    const language = !pages.length ? firstPhotoLanguage(S.lang as Language) : undefined;
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
     const result = await preparePhotos(async (photo, { canvas, corners }) => {
+      let lang = target?.lang || bookLanguage(pages, S.lang);
+      if (language) {
+        const first = language.asking;
+        lang = language.accept();
+        if (first && lang !== S.lang) { S.lang = lang; applySettings(); }   // The next new book starts in it.
+      }
       // A stored book's page gets its ID right away: page actions refer to pages by ID.
-      const pg: Page = { id: owner.demo ? undefined : uid(), bookId: !owner.demo ? owner.id : null, photo, corners, img: canvas.toDataURL("image/jpeg", 0.88), canvas, lang: target?.lang || S.lang, text: "", status: "wait", progress: 0 };
+      const pg: Page = { id: owner.demo ? undefined : uid(), bookId: !owner.demo ? owner.id : null, photo, corners, img: canvas.toDataURL("image/jpeg", 0.88), canvas, lang, text: "", status: "wait", progress: 0 };
       // Pages may have been deleted or moved since the last photo: place it by the pages themselves.
       const at = insertIndex(pages, added, target, placement);
       pages.splice(at, 0, pg); added.push(pg); recognition.enqueue(pg);
@@ -1607,7 +1618,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       // Capture the accepted page and book record before yielding to navigation.
       await saveBook([pg]);
       recognition.run();
-    }, list.map(source => ({ source, start: null })));
+    }, list.map(source => ({ source, start: null, language })));
     if (result.status === "cancelled") return;
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
     if (!pages.length) { goHome(); return; }
@@ -1851,7 +1862,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   // Four corners plus one point per edge: edge points follow curved pages,
   // for example near the book gutter.
   /** Let the adult frame the page. Resolves with the crop, or null when the photo was cancelled (or skipped, in a batch). */
-  async function cropFlow(photo: HTMLCanvasElement, start: Frame | null, counter: string, signal: AbortSignal): Promise<CropResult | null> {
+  const LANGUAGE_NAMES: Record<Language, string> = { da: "langDa", de: "langDe", en: "langEn" };
+  async function cropFlow(photo: HTMLCanvasElement, start: Frame | null, counter: string, signal: AbortSignal, language?: FirstPhotoLanguage): Promise<CropResult | null> {
     if (signal.aborted) return null;
     const W = photo.width, H = photo.height;
     const full = frameFromCorners([[0, 0], [W, 0], [W, H], [0, H]]);
@@ -1931,15 +1943,37 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
 
     // The session owns decisions and pending detection; this adapter owns drawing and DOM resources.
     const okBtn = $<HTMLButtonElement>("cropOk"), wholeBtn = $<HTMLButtonElement>("cropWhole"), cancelBtn = $<HTMLButtonElement>("cropCancel");
-    const buttons = [okBtn, wholeBtn, cancelBtn];
+    const langBtn = $<HTMLButtonElement>("cropLangBtn"), langChoice = $("cropLangChoice");
+    const langOptions = [...langChoice.querySelectorAll<HTMLButtonElement>("button")];
+    const buttons = [okBtn, wholeBtn, cancelBtn, langBtn, ...langOptions];
     // A batch (with a counter) skips this photo and goes on; a single photo is cancelled.
     cancelBtn.textContent = t(counter ? "cropSkip" : "cropCancel");
     okBtn.onclick = () => session.use();
     wholeBtn.onclick = () => session.whole();
     cancelBtn.onclick = () => session.cancel();
+    // A new book's language, until its first photo is accepted (#266): shown in words, changed in place.
+    $("cropLang").hidden = !language?.asking;
+    const showLanguage = (open: boolean) => {
+      if (!language) return;
+      const name = $("cropLangName");
+      name.dataset.t = LANGUAGE_NAMES[language.language]; name.textContent = t(name.dataset.t);
+      langChoice.hidden = !open; langBtn.setAttribute("aria-expanded", String(open));
+      for (const b of langOptions) b.setAttribute("aria-pressed", String(b.dataset.v === language.language));
+    };
+    showLanguage(false);
+    const choosing = () => langBtn.getAttribute("aria-expanded") === "true";
+    langBtn.onclick = () => showLanguage(!choosing());
+    for (const b of langOptions) b.onclick = () => {
+      const next = LANGUAGES.find(l => l === b.dataset.v);
+      if (next) language?.choose(next);
+      showLanguage(false); langBtn.focus();
+    };
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      e.preventDefault(); e.stopPropagation(); session.cancel();
+      e.preventDefault(); e.stopPropagation();
+      // Escape first closes an open language choice, then leaves the photo.
+      if (choosing()) { showLanguage(false); langBtn.focus(); return; }
+      session.cancel();
     }
     document.addEventListener("keydown", onKey, true);
     const session = createCropSession(full, start, signal, {
@@ -1958,6 +1992,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
         : { canvas: photo, corners: null },
       close: () => {
         ro.disconnect(); handles.forEach(h => h.remove()); dlg.hidden = true;
+        $("cropLang").hidden = true; langChoice.hidden = true; langBtn.setAttribute("aria-expanded", "false");
         window.removeEventListener("resize", fitDialog);
         window.visualViewport?.removeEventListener("resize", fitDialog);
         document.removeEventListener("keydown", onKey, true);

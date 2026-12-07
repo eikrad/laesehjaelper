@@ -477,6 +477,47 @@ test("The crop footer fits Skip, Whole photo and Use in every language, also on 
   }
 });
 
+test("The book language on a new book's first photo can be changed by touch in every language, also on a phone", async ({ page }) => {
+  for (const [lang, label, names] of [
+    ["da", "Bogens sprog", ["Dansk", "Tysk", "Engelsk"]],
+    ["de", "Sprache des Buchs", ["Dänisch", "Deutsch", "Englisch"]],
+    ["en", "Language of the book", ["Danish", "German", "English"]],
+  ] as const) {
+    await setUiLanguage(page, lang);
+    await page.setInputFiles("#file", fixture("side-da.jpg"));
+    const button = page.getByRole("button", { name: new RegExp(`^${label} · ${names[0]}`) });
+    await expect(button, `the language action is named by its label and the language (${lang})`).toBeVisible();
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    const group = page.getByRole("group", { name: label });
+    const targets = [button, ...names.map(name => group.getByRole("button", { name, exact: true }))];
+    const { width, height } = page.viewportSize()!;
+    const footer = (await page.locator(".crop-foot").boundingBox())!;
+    for (const [i, target] of targets.entries()) {
+      const b = (await target.boundingBox())!;
+      const what = `${i ? names[i - 1] : label} (${lang})`;
+      expect(b.x, what).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, what).toBeLessThanOrEqual(width);
+      expect(b.y + b.height, `${what} stays above the crop buttons`).toBeLessThanOrEqual(Math.min(height, footer.y));
+      expect(b.height, what).toBeGreaterThanOrEqual(44);
+      expect(b.width, what).toBeGreaterThanOrEqual(44);
+    }
+    // The corner handles reach 22 px beyond the photo: none may lie over the language action.
+    const handles = await page.locator("#cropStage .h").evaluateAll(hs => hs.map(h => h.getBoundingClientRect().toJSON() as DOMRect));
+    for (const target of targets) {
+      const b = (await target.boundingBox())!;
+      for (const h of handles) {
+        const apart = h.x + h.width <= b.x || b.x + b.width <= h.x || h.y + h.height <= b.y || b.y + b.height <= h.y;
+        expect(apart, `no crop handle covers the language action (${lang})`).toBe(true);
+      }
+    }
+    expect(await sidewaysScroll(page)).toBe(0);
+    await page.keyboard.press("Escape");   // Closes the choice.
+    await page.keyboard.press("Escape");   // Leaves the photo.
+    await expect(page.locator("#crop")).toBeHidden();
+  }
+});
+
 test("The undo message for a deleted page fits the screen with a large Undo button in every language", async ({ page }) => {
   await seedBooks(page, [{ id: "undo-fit", title: "Sider", texts: ["En side.", "To sider.", "Tre sider."] }]);
   await page.locator(".book").click();
