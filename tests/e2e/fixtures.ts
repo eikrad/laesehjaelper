@@ -9,7 +9,23 @@ import { e2eCoverage } from "./coverage-options";
  * Reloading discards coverage counts from the previous page. Before each
  * `goto`/`reload`, save the current counts and restart coverage collection.
  */
-export const test = base.extend<{ autoCoverage: void }>({
+export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void }>({
+  /**
+   * Whether file inputs support `capture`, as on phones and tablets (#270). The tests run in desktop
+   * Chromium, which ignores it; by default they act as the main device, a tablet with a camera.
+   * `test.use({ camera: false })` checks a laptop.
+   */
+  camera: [true, { option: true }],
+  cameraSupport: [async ({ page, camera }, use) => {
+    if (camera) await page.addInitScript(() => {
+      if (!("capture" in HTMLInputElement.prototype)) Object.defineProperty(HTMLInputElement.prototype, "capture", {
+        configurable: true,
+        get(this: HTMLInputElement) { return this.getAttribute("capture") ?? ""; },
+        set(this: HTMLInputElement, v: string) { this.setAttribute("capture", v); },
+      });
+    });
+    await use();
+  }, { auto: true }],
   autoCoverage: [async ({ page }, use) => {
     if (!process.env.COVERAGE) { await use(); return; }
     const report = new CoverageReport(e2eCoverage);

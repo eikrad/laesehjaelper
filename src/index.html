@@ -98,6 +98,9 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .cta strong { display: block; font-size: 19px; font-weight: 700; line-height: 1.25; }
 .cta span.sub { display: block; font-size: 15px; opacity: .75; margin-top: 2px; }
 .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* Saved photos sit right below the photo action, in its column: one or two columns, never a third action. */
+#savedPhotosBtn { grid-column: -2; justify-self: start; }
+.photo-sources .btn-ghost { min-height: 48px; }
 
 .startrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 18px 0 0; }
 .startrow .lbl, .more-row .lbl { font-size: 15px; color: var(--muted); margin-right: 8px; }
@@ -659,6 +662,10 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
           <span class="ic"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg></span>
           <span><strong id="dropMain" data-t="dropMain"></strong><span class="sub" id="dropSub" data-t="dropSub"></span></span>
         </button>
+        <!-- The photo action opens the camera; saved photos are a quieter choice right below it (#270). Android
+             Chrome offers no camera for an image input without `capture`: it opens the system photo picker. -->
+        <button type="button" class="linkbtn" id="savedPhotosBtn" data-t="chooseSaved"></button>
+        <input type="file" class="file-input" id="camera" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
         <input type="file" class="file-input" id="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
       </div>
       <p class="lead intro" id="startExplain" data-t="startExplain"></p>
@@ -774,6 +781,7 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
         </div>
       </div>
       <input id="pagePhotoFile" type="file" accept="image/*" hidden>
+      <input id="pageCameraFile" type="file" accept="image/*" capture="environment" hidden>
     <article class="pagecard">
       <div class="orig" id="orig"><img id="origImg" alt=""></div>
       <div class="reader" id="reader"></div>
@@ -791,10 +799,15 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   </section>
 </div>
 
-<dialog class="book-dialog" id="replacePhotoDialog" aria-labelledby="replacePhotoTitle">
-  <h2 id="replacePhotoTitle" data-t="replacePhoto"></h2>
+<!-- Where a page photo comes from: the camera or saved photos (#270). Opened by adding, inserting or replacing pages. -->
+<dialog class="book-dialog" id="pagePhotoDialog" aria-labelledby="pagePhotoTitle">
+  <h2 id="pagePhotoTitle" data-t="addPages"></h2>
   <p class="fhint" id="replacePhotoHint" data-t="replacePhotoHint"></p>
-  <div class="dialog-actions"><button class="btn-ghost" id="chooseReplacementBtn" data-t="choosePhoto"></button><button class="btn-ghost close" data-t="close"></button></div>
+  <div class="dialog-actions photo-sources">
+    <button type="button" class="btn-ghost" id="takePagePhotoBtn"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><span data-t="takePhoto"></span></button>
+    <button type="button" class="btn-ghost" id="choosePagePhotoBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="chooseSaved"></span></button>
+  </div>
+  <button class="btn-ghost close" data-t="practiceClose"></button>
 </dialog>
 
 <!-- Opened from the workshop's "Book ⋯" menu (#206). -->

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, checkText, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText } from "./helpers";
+import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -43,7 +43,7 @@ test("Book with multiple pages: navigate, add, reorder and delete pages", async 
   await page.locator(".thumb > button").nth(1).click();        // Thumbnail
   await expect(page.locator("#count")).toHaveText("2 / 2");
   // Add a third page using the plus button next to the thumbnails.
-  await page.setInputFiles("#thumbs .add input", fixture("side-curved.jpg"));
+  await chooseAddedPages(page, ["side-curved.jpg"]);
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
   await page.click("#cropOk");

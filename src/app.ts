@@ -47,7 +47,11 @@ import type { PdfPage } from "./pdf";
 import { measurePdfPage } from "./pdf-layout";
 import { startLanguages } from "./languages";
 import { type DeletedMark, deletionMark, pendingDeletions, restoreIndex, undoLeft } from "./page-undo";
+import { offersCamera } from "./photo-source";
 import type { Corners, Frame, OcrData, Para, Point } from "./types";
+
+/** Whether photo actions can offer the camera as their own choice (#270). */
+const camera = offersCamera(globalThis.HTMLInputElement?.prototype);
 
 declare const Tesseract: {
   createWorker(langs: unknown, oem: number, options: Record<string, unknown>): Promise<TessWorker>;
@@ -174,7 +178,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       guideLabel: "Linjehjælp", guideRuler: "Læselineal", guideLine: "Én linje", guideHint: "Brug pilene, eller stryg op eller ned over linjetælleren.", guidePrev: "Forrige linje", guideNext: "Næste linje", guideCount: "Linje {a} af {b}",
       licenses: "Licenser og skrifter",
       pdfBook: "Gem som PDF", pdfExporting: "Laver PDF-filen …", pdfSaved: "PDF-filen er gemt: {name}", pdfFallback: "PDF-filen er gemt med OpenDyslexic, fordi den valgte skrift ikke var tilgængelig: {name}", pdfFailed: "PDF-filen kunne ikke laves. Prøv igen.",
-      pageMenu: "Side", moveEarlier: "Flyt mod starten", moveLater: "Flyt mod slutningen", choosePhoto: "Vælg foto", insertBefore: "Indsæt side før", insertAfter: "Indsæt side efter", replacePhoto: "Erstat foto", replacePhotoHint: "Når du erstatter et foto, erstattes også sidens tekst og manuelle tekstrettelser. Fotoet bruges først, når du har godkendt beskæringen.",
+      pageMenu: "Side", moveEarlier: "Flyt mod starten", moveLater: "Flyt mod slutningen", takePhoto: "Tag et foto", chooseSaved: "Vælg gemte fotos", chooseSavedOne: "Vælg et gemt foto", insertBefore: "Indsæt side før", insertAfter: "Indsæt side efter", replacePhoto: "Erstat foto", replacePhotoHint: "Når du erstatter et foto, erstattes også sidens tekst og manuelle tekstrettelser. Fotoet bruges først, når du har godkendt beskæringen.",
       brand1: "Læse", brand2: "hjælper", docTitle: "Læsehjælper",
       startTitle: "Gør bogsider lettere at læse",
       startOutcome: "Gør en side fra dit barns bog lettere at læse",
@@ -184,7 +188,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       dropMain: "Fotografér en side",
       newBook: "Ny bog",
       continuePage: "Fortsæt på side {a} af {b}",
-      dropSub: "Lige ovenfra og i godt lys, uden skygger. Du kan også vælge flere fotos på én gang.",
+      dropSub: "Lige ovenfra og i godt lys, uden skygger.",
       bookLangColon: "Bogen er på", bookLang: "Bogens sprog",
       langDaFlag: "🇩🇰 Dansk", langDeFlag: "🇩🇪 Tysk", langDa: "Dansk", langDe: "Tysk", langEn: "Engelsk",
       demo: "Prøv et eksempel", demoSub: "Du behøver ingen bog",
@@ -223,7 +227,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       guideLabel: "Line guide", guideRuler: "Reading ruler", guideLine: "One line", guideHint: "Use the arrows or swipe up or down over the line counter.", guidePrev: "Previous line", guideNext: "Next line", guideCount: "Line {a} of {b}",
       licenses: "Licences and fonts",
       pdfBook: "Save as PDF", pdfExporting: "Creating the PDF …", pdfSaved: "PDF saved: {name}", pdfFallback: "PDF saved with OpenDyslexic because the selected font was unavailable: {name}", pdfFailed: "The PDF could not be created. Try again.",
-      pageMenu: "Page", moveEarlier: "Move earlier", moveLater: "Move later", choosePhoto: "Choose photo", insertBefore: "Insert page before", insertAfter: "Insert page after", replacePhoto: "Replace photo", replacePhotoHint: "Replacing a photo also replaces the page’s text and manual corrections. The new photo is used after you accept the crop.",
+      pageMenu: "Page", moveEarlier: "Move earlier", moveLater: "Move later", takePhoto: "Take a photo", chooseSaved: "Choose saved photos", chooseSavedOne: "Choose a saved photo", insertBefore: "Insert page before", insertAfter: "Insert page after", replacePhoto: "Replace photo", replacePhotoHint: "Replacing a photo also replaces the page’s text and manual corrections. The new photo is used after you accept the crop.",
       brand1: "Læse", brand2: "hjælper", docTitle: "Læsehjælper",
       startTitle: "Make book pages easier to read",
       startOutcome: "Make a page from your child's book easier to read",
@@ -233,7 +237,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       dropMain: "Photograph a page",
       newBook: "New book",
       continuePage: "Continue on page {a} of {b}",
-      dropSub: "Straight on, in good light, without shadows. You can also choose several photos at once.",
+      dropSub: "Straight on, in good light, without shadows.",
       bookLangColon: "The book is in", bookLang: "Language of the book",
       langDaFlag: "🇩🇰 Danish", langDeFlag: "🇩🇪 German", langDa: "Danish", langDe: "German", langEn: "English",
       demo: "Try a sample", demoSub: "No book needed",
@@ -272,7 +276,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       guideLabel: "Zeilenhilfe", guideRuler: "Leselineal", guideLine: "Eine Zeile", guideHint: "Nutze die Pfeile oder wische über die Zeilenanzeige nach oben oder unten.", guidePrev: "Vorherige Zeile", guideNext: "Nächste Zeile", guideCount: "Zeile {a} von {b}",
       licenses: "Lizenzen und Schriften",
       pdfBook: "Als PDF speichern", pdfExporting: "PDF wird erstellt …", pdfSaved: "PDF gespeichert: {name}", pdfFallback: "PDF mit OpenDyslexic gespeichert, da die gewählte Schrift nicht verfügbar war: {name}", pdfFailed: "Das PDF konnte nicht erstellt werden. Versuche es erneut.",
-      pageMenu: "Seite", moveEarlier: "Nach vorne", moveLater: "Nach hinten", choosePhoto: "Foto auswählen", insertBefore: "Seite davor einfügen", insertAfter: "Seite danach einfügen", replacePhoto: "Foto ersetzen", replacePhotoHint: "Beim Ersetzen eines Fotos gehen die bisherigen Textkorrekturen verloren. Übernommen wird das neue Foto erst nach dem Bestätigen des Zuschnitts.",
+      pageMenu: "Seite", moveEarlier: "Nach vorne", moveLater: "Nach hinten", takePhoto: "Foto aufnehmen", chooseSaved: "Gespeicherte Fotos wählen", chooseSavedOne: "Ein gespeichertes Foto wählen", insertBefore: "Seite davor einfügen", insertAfter: "Seite danach einfügen", replacePhoto: "Foto ersetzen", replacePhotoHint: "Beim Ersetzen eines Fotos gehen die bisherigen Textkorrekturen verloren. Übernommen wird das neue Foto erst nach dem Bestätigen des Zuschnitts.",
       brand1: "Lese", brand2: "helfer", docTitle: "Lesehelfer",
       startTitle: "Buchseiten leichter lesbar machen",
       startOutcome: "Mach eine Seite aus dem Buch deines Kindes leichter lesbar",
@@ -282,7 +286,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       dropMain: "Eine Seite fotografieren",
       newBook: "Neues Buch",
       continuePage: "Auf Seite {a} von {b} weiterlesen",
-      dropSub: "Gerade von oben und hell, ohne Schatten. Du kannst auch mehrere Fotos auf einmal wählen.",
+      dropSub: "Gerade von oben und hell, ohne Schatten.",
       bookLangColon: "Das Buch ist auf", bookLang: "Sprache des Buchs",
       langDaFlag: "🇩🇰 Dänisch", langDeFlag: "🇩🇪 Deutsch", langDa: "Dänisch", langDe: "Deutsch", langEn: "Englisch",
       demo: "Beispiel ausprobieren", demoSub: "Ganz ohne Buch",
@@ -1406,9 +1410,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
       }
       box.append(wrap);
     });
-    const add = document.createElement("label");
-    add.className = "add"; add.title = t("addPages"); add.innerHTML = icon("plus") + `<input type="file" accept="image/*" multiple hidden>`;
-    add.querySelector("input")!.onchange = e => addFiles((e.target as HTMLInputElement).files);
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "add"; add.title = t("addPages"); add.setAttribute("aria-label", t("addPages")); add.innerHTML = icon("plus");
+    add.querySelector("svg")!.setAttribute("aria-hidden", "true");
+    add.onclick = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
     box.append(add);
   }
   function setThumbStatus(b: HTMLElement, pg: Page) {
@@ -1531,43 +1536,58 @@ const Lib = { detectFrame, warpPage, orderCorners };
     photoNavigation = nav.current();
     return photoBatches.start(accept, inputs);
   }
-  // Page photo actions in the workshop: insert photos before or after the selected page, or replace its photo.
+  // Page photo actions in the workshop: add photos at the end, insert them before or after the selected page,
+  // or replace its photo. Each first asks where the photo comes from: the camera or saved photos (#270).
   // The chooser may stay open while the user moves on, so remember the page by its ID rather than the object,
   // and the navigation step: after any navigation, even one still loading another book, the photo is ignored.
-  type PhotoAction = Exclude<Placement, "end"> | "replace";
-  type PhotoRequest = { bookId: string; pageId: string; action: PhotoAction; navigation: number };
-  let photoRequest: PhotoRequest | null = null, replacementRequest: PhotoRequest | null = null;
-  const replacementDialog = $<HTMLDialogElement>("replacePhotoDialog");
-  replacementDialog.addEventListener("close", () => { replacementRequest = null; });
-  const pagePhotoFile = $in("pagePhotoFile");
+  type PhotoAction = Placement | "replace";
+  type PhotoRequest = { bookId: string; pageId: string | null; action: PhotoAction; navigation: number };
+  let photoRequest: PhotoRequest | null = null, askedRequest: PhotoRequest | null = null;
+  const photoDialog = $<HTMLDialogElement>("pagePhotoDialog");
+  photoDialog.addEventListener("close", () => { askedRequest = null; });
+  const pagePhotoFile = $in("pagePhotoFile"), pageCameraFile = $in("pageCameraFile");
+  const photoTitles: Record<PhotoAction, string> = { end: "addPages", before: "insertBefore", after: "insertAfter", replace: "replacePhoto" };
   for (const [id, action] of [["insertBeforeBtn", "before"], ["insertAfterBtn", "after"], ["replacePhotoBtn", "replace"]] as const) {
     $(id).onclick = () => {
       const pageId = pages[cur]?.id;
       if (!book || book.demo || !pageId) return;
-      const request = { bookId: book.id, pageId, action, navigation: nav.current() };
-      if (action === "replace") { replacementRequest = request; replacementDialog.showModal(); }
-      else choosePagePhoto(request);
+      askPagePhoto({ bookId: book.id, pageId, action, navigation: nav.current() });
     };
   }
-  function choosePagePhoto(request: PhotoRequest) {
-    photoRequest = request;
-    pagePhotoFile.value = ""; pagePhotoFile.multiple = request.action !== "replace";
-    pagePhotoFile.click();
+  function askPagePhoto(request: PhotoRequest) {
+    askedRequest = request;
+    // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
+    if (!camera && request.action !== "replace") { choosePagePhoto(pagePhotoFile); return; }
+    const title = $("pagePhotoTitle"), choose = $("choosePagePhotoBtn").querySelector<HTMLElement>("[data-t]")!;
+    title.dataset.t = photoTitles[request.action]; title.textContent = t(title.dataset.t);
+    choose.dataset.t = request.action === "replace" ? "chooseSavedOne" : "chooseSaved"; choose.textContent = t(choose.dataset.t);
+    $("replacePhotoHint").hidden = request.action !== "replace";
+    $("takePagePhotoBtn").hidden = !camera;
+    photoDialog.showModal();
   }
-  $("chooseReplacementBtn").onclick = () => {
-    const request = replacementRequest; replacementRequest = null; replacementDialog.close();
-    if (request && nav.isCurrent(request.navigation) && book?.id === request.bookId) choosePagePhoto(request);
-  };
-  pagePhotoFile.oncancel = () => { photoRequest = null; };
-  pagePhotoFile.onchange = () => {
-    const request = photoRequest; photoRequest = null;
-    const files = [...(pagePhotoFile.files || [])]; pagePhotoFile.value = "";
-    const current = request && nav.isCurrent(request.navigation) && book?.id === request.bookId;
-    const target = current ? pages.find(pg => pg.id === request.pageId) : undefined;
-    if (!request || !target) return;
-    if (request.action !== "replace") addFiles(files, target, request.action);
-    else if (files[0]) replacePhoto(target, files[0]);
-  };
+  function choosePagePhoto(input: HTMLInputElement) {
+    const request = askedRequest; askedRequest = null; photoDialog.close();
+    if (!request || !nav.isCurrent(request.navigation) || book?.id !== request.bookId) return;
+    photoRequest = request;
+    // The camera takes one photo; saved photos can be several, except for a replacement.
+    input.value = ""; if (input === pagePhotoFile) input.multiple = request.action !== "replace";
+    input.click();
+  }
+  $("takePagePhotoBtn").onclick = () => choosePagePhoto(pageCameraFile);
+  $("choosePagePhotoBtn").onclick = () => choosePagePhoto(pagePhotoFile);
+  for (const input of [pagePhotoFile, pageCameraFile]) {
+    input.oncancel = () => { photoRequest = null; };
+    input.onchange = () => {
+      const request = photoRequest; photoRequest = null;
+      const files = [...(input.files || [])]; input.value = "";
+      if (!request || !nav.isCurrent(request.navigation) || book?.id !== request.bookId) return;
+      if (request.action === "end") { addFiles(files); return; }
+      const target = pages.find(pg => pg.id === request.pageId);
+      if (!target) return;
+      if (request.action !== "replace") addFiles(files, target, request.action);
+      else if (files[0]) replacePhoto(target, files[0]);
+    };
+  }
 
   /** Add photos as new pages: at the end, or before or after a page. A batch stays together and in order. */
   async function addFiles(files: FileList | File[] | null, target: Page | null = null, placement: Placement = "end") {
@@ -2359,9 +2379,15 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   $("home").onclick = () => goHome();
   $("home").onkeydown = e => { if (e.key === "Enter") goHome(); };
 
+  // "Photograph a page" opens the camera; saved photos, several at once, are their own choice (#270).
+  // Laptops ignore `capture`: there the photo action opens the saved photos, several at once.
   const drop = $("drop");
-  drop.onclick = () => $("file").click();
-  $<HTMLInputElement>("file").onchange = e => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
+  drop.onclick = () => $(camera ? "camera" : "file").click();
+  $("savedPhotosBtn").hidden = !camera;
+  $("savedPhotosBtn").onclick = () => $("file").click();
+  const startWithPhotos = (e: Event) => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
+  $in("camera").onchange = startWithPhotos;
+  $in("file").onchange = startWithPhotos;
   ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
