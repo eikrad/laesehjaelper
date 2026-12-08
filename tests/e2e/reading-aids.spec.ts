@@ -67,7 +67,7 @@ test("With two named readers, Reading aids names the active reader and a change 
   await page.locator("#profileName").fill("Emma");
   await page.locator("#profileAdd").click();
   await expect(scope(page)).toContainText("Læser: Emma");
-  await expect(scope(page)).toContainText("Læseindstillinger gælder kun for Emma, i alle bøger.");
+  await expect(scope(page)).toContainText("Alt andet gælder kun for Emma, i alle bøger.");
   await expect(syllables(page, "aus"), "a new reader starts without syllable colours").toHaveClass(/\bon\b/);
   await syllables(page, "farbe").click();
   await page.locator("#setClose").click();
@@ -125,8 +125,8 @@ test("The adult entry keeps reading setup and groups the book's own actions apar
 
 test("Reading aids, its note on who a change affects and the book group are translated", async ({ page }) => {
   const languages = [
-    { ui: "da", aids: "Læsehjælp", book: "Denne bog", shared: "Ændringer gælder også for andre bøger", reader: "Læser: Emma", only: "Læseindstillinger gælder kun for Emma, i alle bøger. Visning, originalsiden, læs sammen, forældresikring og appens sprog er fælles for alle læsere." },
-    { ui: "de", aids: "Lesehilfen", book: "Dieses Buch", shared: "Änderungen gelten auch für andere Bücher", reader: "Leser: Emma", only: "Leseeinstellungen gelten nur für Emma, in allen Büchern. Ansicht, Originalseite, gemeinsames Lesen, Elternschutz und App-Sprache sind für alle Leser gleich." },
+    { ui: "da", aids: "Læsehjælp", book: "Denne bog", shared: "Ændringer gælder også for andre bøger", reader: "Læser: Emma", only: "Visning, originalsiden, læs sammen, forældresikring og appens sprog er fælles for alle læsere. Alt andet gælder kun for Emma, i alle bøger." },
+    { ui: "de", aids: "Lesehilfen", book: "Dieses Buch", shared: "Änderungen gelten auch für andere Bücher", reader: "Leser: Emma", only: "Ansicht, Originalseite, gemeinsames Lesen, Elternschutz und App-Sprache sind für alle Leser gleich. Alles andere gilt nur für Emma, in allen Büchern." },
     { ui: "en", aids: "Reading aids", book: "This book", shared: "Changes also apply to other books", reader: "Reader: Emma", only: "Reading settings apply only to Emma, in every book. View, the original page, reading together, the parent gate and the app language are shared by all readers." },
   ];
   for (const { ui, aids, book, shared } of languages) {
@@ -160,7 +160,7 @@ test("With two readers, the note says which settings all readers share, and a sh
     await page.locator("#profileAdd").click();
   }
   await expect(scope(page)).toContainText("Læser: Emma");
-  await expect(scope(page)).toContainText("Læseindstillinger gælder kun for Emma, i alle bøger.");
+  await expect(scope(page)).toContainText("Alt andet gælder kun for Emma, i alle bøger.");
   await expect(scope(page)).toContainText("Visning, originalsiden, læs sammen, forældresikring og appens sprog er fælles for alle læsere.");
 
   // View is not a reading setting of Emma's: Liam gets it too.
