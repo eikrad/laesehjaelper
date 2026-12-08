@@ -380,6 +380,37 @@ test("Reading aids from the reader's adult entry shows the syllable aid and who 
   }
 });
 
+test("With a named reader, the longer note on who a change affects stays on screen above the controls, in every language (#267)", async ({ page }) => {
+  await seedBooks(page, [{ id: "aids-reader-layout", title: "En prøvebog", texts: ["Den lille mus løber hjem."] }]);
+  await page.locator(".book").click();
+  const viewport = page.viewportSize()!;
+  await page.click("#editBookBtn");
+  await page.locator("#editEntry").getByRole("menuitem", { name: "Læsehjælp", exact: true }).click();
+  const readers = page.locator("#setup-readers");
+  if (!await readers.evaluate(el => (el as HTMLDetailsElement).open)) await readers.locator(":scope > summary").click();
+  await page.locator("#profileName").fill("Emma");
+  await page.locator("#profileAdd").click();
+  await page.click("#setClose");
+  for (const [lang, name, reader] of [["da", "Læsehjælp", "Læser: Emma"], ["de", "Lesehilfen", "Leser: Emma"], ["en", "Reading aids", "Reader: Emma"]]) {
+    await setUiLanguage(page, lang);
+    await page.click("#editBookBtn");
+    await page.locator("#editEntry").getByRole("menuitem", { name, exact: true }).click();
+    const scope = page.locator("#setupScope");
+    await expect(scope).toContainText(reader);
+    for (const id of ["#setupScope", "#setup-aids > summary", '#mode button[data-v="farbe"]']) {
+      await expect(page.locator(id), `${lang} ${id}`).toBeInViewport({ ratio: 1 });
+      const b = (await page.locator(id).boundingBox())!;
+      expect(b.x, `${lang} ${id}`).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, `${lang} ${id}`).toBeLessThanOrEqual(viewport.width);
+    }
+    // The note sits above the scrolling controls and covers none of them.
+    const note = (await scope.boundingBox())!, controls = (await page.locator(".settings-content").boundingBox())!;
+    expect(note.y + note.height, lang).toBeLessThanOrEqual(controls.y + 0.5);
+    expect(await sidewaysScroll(page)).toBe(0);
+    await page.click("#setClose");
+  }
+});
+
 /**
  * Visible controls under `scope` that are smaller than `min` px in either direction.
  * Links inside running text are exempt, as in WCAG 2.5.5; a colour picker's label is its target.
