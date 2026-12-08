@@ -170,6 +170,8 @@ body.workshop .thumb { display: flex; flex-direction: column; align-items: cente
 .book-menu { position: relative; flex: none; }
 #bookMenuBtn { gap: 6px; }
 .entry-menu [role="separator"] { height: 1px; margin: 6px 8px; background: var(--line); }
+.entry-group { display: grid; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.entry-group-label { padding: 4px 14px 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .entry-menu .danger { color: #c9372c; }
 .entry-menu .danger.armed { background: #c9372c; color: #fff; }
 .batch-notice { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
@@ -391,6 +393,8 @@ body.workshop .workshop-grid > * { min-width: 0; }
 .sethead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 4px 20px; }
 .sethead strong { font-size: 18px; }
 .sethead button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--sky); display: grid; place-items: center; padding: 0; }
+.setup-scope { margin: 0; padding: 0 20px 8px; font-size: 15px; color: var(--muted); }
+.setup-scope strong { color: var(--ink); }
 .settings-content { overflow-y: auto; min-height: 0; padding: 8px 20px 20px; }
 .setup-section { border-top: 1px solid var(--line); margin-top: 12px; }
 .setup-section > summary { min-height: 48px; padding: 12px 0; font-weight: 700; cursor: pointer; }
@@ -720,9 +724,14 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       <div class="reading-entry reading-only">
         <button class="btn-ghost small" id="editBookBtn" data-t="forAdults" aria-haspopup="menu" aria-expanded="false" aria-controls="editEntry"></button>
         <div class="entry-menu" id="editEntry" role="menu" hidden>
+          <!-- The reader's aids first, then the whole setup, then what changes the book itself (#267). -->
+          <button role="menuitem" id="readingAidsBtn" data-t="setupAids"></button>
           <button role="menuitem" id="readingSetupBtn" data-t="readingSetup"></button>
-          <button role="menuitem" id="correctPageBtn" data-t="correctPage"></button>
-          <button role="menuitem" id="openWorkshopBtn" data-t="editBook"></button>
+          <div role="group" class="entry-group" aria-labelledby="entryBookLabel">
+            <div class="entry-group-label" id="entryBookLabel" role="presentation" data-t="thisBook"></div>
+            <button role="menuitem" id="correctPageBtn" data-t="correctPage"></button>
+            <button role="menuitem" id="openWorkshopBtn" data-t="editBook"></button>
+          </div>
         </div>
       </div>
       <button class="btn-ghost small workshop-only" id="readBookBtn"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg><span data-t="readBook"></span></button>
@@ -881,6 +890,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
 
 <div class="settings" id="settings" role="dialog" aria-labelledby="setTitle" inert>
   <div class="sethead"><strong id="setTitle" data-t="adjust"></strong><button id="setClose" data-ta="closeSettings"><svg class="i"><use href="#i-close"/></svg></button></div>
+  <!-- Who a change in reading setup affects (#267). -->
+  <p class="setup-scope" id="setupScope" hidden></p>
   <div class="settings-content">
     <div id="quickSettingsHome"><div class="grid" id="quickSettings">
         <div class="field wide">
