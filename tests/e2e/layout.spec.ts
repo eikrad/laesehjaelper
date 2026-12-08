@@ -356,6 +356,30 @@ test("Reading has one quiet editing entry in every language and fits the screen"
   }
 });
 
+test("Reading aids from the reader's adult entry shows the syllable aid and who it affects on screen, in every language (#267)", async ({ page }) => {
+  await seedBooks(page, [{ id: "aids-layout", title: "En prøvebog", texts: ["Den lille mus løber hjem."] }]);
+  await page.locator(".book").click();
+  const viewport = page.viewportSize()!;
+  for (const [lang, name] of [["da", "Læsehjælp"], ["de", "Lesehilfen"], ["en", "Reading aids"]]) {
+    await setUiLanguage(page, lang);
+    await page.click("#editBookBtn");
+    const entry = (await page.locator("#editEntry").boundingBox())!;
+    expect(entry.x).toBeGreaterThanOrEqual(0);
+    expect(entry.x + entry.width).toBeLessThanOrEqual(viewport.width);
+    await expect.poll(() => smallControls(page, 44, ".reading-entry")).toEqual([]);
+    await page.locator("#editEntry").getByRole("menuitem", { name, exact: true }).click();
+    for (const id of ["#setupScope", "#setup-aids > summary", '#mode button[data-v="farbe"]']) {
+      await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
+      const b = (await page.locator(id).boundingBox())!;
+      expect(b.x, id).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, id).toBeLessThanOrEqual(viewport.width);
+    }
+    await expect.poll(() => smallControls(page, 44, "#mode")).toEqual([]);
+    expect(await sidewaysScroll(page)).toBe(0);
+    await page.click("#setClose");
+  }
+});
+
 /**
  * Visible controls under `scope` that are smaller than `min` px in either direction.
  * Links inside running text are exempt, as in WCAG 2.5.5; a colour picker's label is its target.
