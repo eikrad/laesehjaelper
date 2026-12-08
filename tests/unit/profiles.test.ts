@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROFILE_KEYS, addProfile, fromEarlier, initProfiles, removeProfile, switchProfile, syncActive } from "../../src/profiles";
+import { PROFILE_KEYS, activeReaderName, addProfile, fromEarlier, initProfiles, removeProfile, switchProfile, syncActive } from "../../src/profiles";
 
 const base = { font: "A", size: 32, ls: 0.04, lh: 1.9, mode: "farbe", sylWords: "alle", highlight: "an", guide: "aus", guideLast: "ruler", practice: "aus", phrases: "aus", wordPlayback: "word", colors: "#00f,#f00", bg: "#fff", lines: "normal", rate: "normal", turn: "an", ui: "da", lang: "da", view: "side" };
 
@@ -108,5 +108,26 @@ describe("profiles", () => {
     expect(S.sylWords).toBe("alle");
     switchProfile(st, "ida", S);
     expect(S.sylWords).toBe("lange");
+  });
+  describe("the reader that reading setup names", () => {
+    const defaults = ["Læser 1", "Leser 1", "Reader 1"];
+    it("names nobody while the only reader is the one the app created", () => {
+      expect(activeReaderName(initProfiles(null, base, "Læser 1"), defaults)).toBeNull();
+      // Created in another app language, still the app's own reader.
+      expect(activeReaderName(initProfiles(null, base, "Reader 1"), defaults)).toBeNull();
+    });
+    it("names the active reader once there are several, including the app's first reader", () => {
+      const S = { ...base };
+      const first = initProfiles(null, S, "Læser 1");
+      const both = addProfile(first, "Emma", S);
+      expect(activeReaderName(both, defaults)).toBe("Emma");
+      expect(activeReaderName(switchProfile(both, first.active, S), defaults)).toBe("Læser 1");
+    });
+    it("names a reader the adult added, even when that reader is the only one left", () => {
+      const S = { ...base };
+      const first = initProfiles(null, S, "Læser 1");
+      const both = addProfile(first, "Emma", S);
+      expect(activeReaderName(removeProfile(both, first.active, S), defaults)).toBe("Emma");
+    });
   });
 });
