@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, fixture, fresh, storedPages, waitForText } from "./helpers";
+import { pageAction, checkText, cropFrame, expectCropFrame, fixture, fresh, storedPages, waitForText } from "./helpers";
 
 test("Curved page: drag an edge point and flatten the page", async ({ page }) => {
   await fresh(page);
@@ -38,7 +38,7 @@ test("A curved page is suggested and straightened without dragging, and its fram
     return { sag: (y(6) - (y(2) + y(3)) / 2) / scale };
   });
   expect(geometry.sag).toBeGreaterThan(40);
-  const suggested = await page.locator("#cropPoly").getAttribute("d");
+  const suggested = await cropFrame(page);
   await page.click("#cropOk");
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Søren");
@@ -48,14 +48,15 @@ test("A curved page is suggested and straightened without dragging, and its fram
   await checkText(page);
   await pageAction(page, "recropBtn");
   await expect(page.locator("#crop")).toBeVisible();
-  await expect(page.locator("#cropPoly")).toHaveAttribute("d", suggested!);
+  await expectCropFrame(page, suggested);
+  const shown = await page.locator("#cropPoly").getAttribute("d");
   // The automatic proposal is still editable, including its curved edges.
   const handle = (await page.locator("#cropStage .h").nth(6).boundingBox())!;
   const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
   await page.mouse.move(x, y); await page.mouse.down();
   await page.mouse.move(x, y - 12, { steps: 4 }); await page.mouse.up();
   const adjusted = await page.locator("#cropPoly").getAttribute("d");
-  expect(adjusted).not.toBe(suggested);
+  expect(adjusted).not.toBe(shown);
   await page.click("#cropOk");
   await waitForText(page);
   await expect.poll(async () => (await storedPages(page))[0]?.status).toBe("done");

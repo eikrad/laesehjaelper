@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, chooseAddedPages, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText } from "./helpers";
+import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -70,6 +70,7 @@ test("A corrected automatic frame and its curved edge survive cropping and reloa
   }
   const corrected = await page.locator("#cropPoly").getAttribute("d");
   expect(corrected).not.toBe(detected);
+  const frame = await cropFrame(page);
   await page.click("#cropOk");
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Pindsvinet");
@@ -80,7 +81,7 @@ test("A corrected automatic frame and its curved edge survive cropping and reloa
   await pageAction(page, "recropBtn");
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
-  await expect(page.locator("#cropPoly")).toHaveAttribute("d", corrected!);
+  await expectCropFrame(page, frame);
   await page.click("#cropOk");
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Pindsvinet");

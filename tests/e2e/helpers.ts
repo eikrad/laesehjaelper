@@ -4,8 +4,11 @@ import path from "node:path";
 
 export const fixture = (name: string) => path.resolve("tests/fixtures", name);
 
-/** Original stored text pages, without depending on OCR for shelf and navigation checks. */
-export async function seedBooks(page: Page, books: { id: string; title: string; texts: string[]; lang?: string; lastPage?: number; readyPages?: number }[]) {
+/**
+ * Original stored text pages, without depending on OCR for shelf and navigation checks. `langs` gives
+ * each page its own language. The books are stored as before #266, without a language of their own.
+ */
+export async function seedBooks(page: Page, books: { id: string; title: string; texts: string[]; lang?: string; langs?: string[]; lastPage?: number; readyPages?: number }[]) {
   await page.evaluate(async books => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("laesehjaelper", 1);
@@ -15,7 +18,7 @@ export async function seedBooks(page: Page, books: { id: string; title: string; 
     for (const book of books) {
       const pageIds = book.texts.map((_, i) => `${book.id}-${i}`);
       tx.objectStore("books").put({ id: book.id, title: book.title, pageIds, lastPage: book.lastPage ?? 0, created: 1, cover: null });
-      book.texts.forEach((text, i) => tx.objectStore("pages").put({ id: pageIds[i], bookId: book.id, lang: book.lang || "da", status: i < (book.readyPages ?? book.texts.length) ? "done" : "wait", text, rawText: text }));
+      book.texts.forEach((text, i) => tx.objectStore("pages").put({ id: pageIds[i], bookId: book.id, lang: book.langs?.[i] || book.lang || "da", status: i < (book.readyPages ?? book.texts.length) ? "done" : "wait", text, rawText: text }));
     }
     await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
     db.close();
@@ -66,8 +69,24 @@ export async function storedPages(page: Page, bookId?: string) {
     const book = bookId ? books.result.find(b => b.id === bookId) : books.result[0];
     return ((book?.pageIds || []) as string[]).map(id => {
       const p = pages.result.find(p => p.id === id);
-      return { id, text: p?.text as string, status: p?.status as string, corners: !!p?.corners, photo: !!p?.photoBlob };
+      return { id, text: p?.text as string, status: p?.status as string, lang: p?.lang as string, corners: !!p?.corners, photo: !!p?.photoBlob };
     });
+  }, bookId);
+}
+
+/** The language stored on the book record itself (#266); undefined for a book saved before books had one. */
+export async function storedBookLanguage(page: Page, bookId?: string) {
+  return page.evaluate(async bookId => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("laesehjaelper", 1);
+      r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    });
+    const tx = db.transaction(["books"]);
+    const books = tx.objectStore("books").getAll();
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
+    db.close();
+    const book = bookId ? books.result.find(b => b.id === bookId) : books.result[0];
+    return book?.lang as string | undefined;
   }, bookId);
 }
 
@@ -155,6 +174,29 @@ export async function addPhotos(page: Page, files: string[], input = "#file") {
     await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
     await page.click("#cropOk");
   }
+}
+
+/**
+ * The crop frame shown, as fractions of the photo: the same frame drawn at another screen scale (a
+ * crop screen with or without the new book's language row, #266) gives the same numbers.
+ */
+export async function cropFrame(page: Page): Promise<number[]> {
+  return page.locator("#cropStage").evaluate(stage => {
+    const canvas = stage.querySelector("canvas")!;
+    const [left, top, width, height] = ["left", "top", "width", "height"].map(k => parseFloat(canvas.style.getPropertyValue(k)));
+    return [...stage.querySelectorAll<HTMLElement>(".h")].flatMap(h => [(parseFloat(h.style.left) - left) / width, (parseFloat(h.style.top) - top) / height]);
+  });
+}
+
+/**
+ * The crop screen shows `expected` (from cropFrame) again. Each value may differ by 0.2 % of the photo:
+ * handles are placed in whole screen pixels, and rounding both sides could split a value at a rounding
+ * boundary at one screen scale. A frame moved by 0.5 % of the photo still fails.
+ */
+export async function expectCropFrame(page: Page, expected: number[]) {
+  const tolerance = 0.002;
+  // Values within the tolerance are shown as expected, so a failure lists only the ones that moved.
+  await expect.poll(async () => (await cropFrame(page)).map((v, i) => (Math.abs(v - expected[i]) <= tolerance ? expected[i] : v))).toEqual(expected);
 }
 
 /** Choose saved photos through the workshop's add-pages tile after the thumbnails, without cropping them yet. */
