@@ -88,3 +88,14 @@ export function removeProfile(st: ProfileStore, id: string, S: object): ProfileS
   Object.assign(S, next.settings);
   return { active: next.id, list };
 }
+
+/**
+ * The name reading setup shows for the active reader, so an adult knows who a change affects (#267),
+ * or null while the only reader is the one the app created (`defaultNames`: its name in each app
+ * language). That reader's settings are simply the settings for every book read on this device.
+ */
+export function activeReaderName(st: ProfileStore, defaultNames: readonly string[]): string | null {
+  const active = st.list.find(p => p.id === st.active);
+  if (!active) return null;
+  return st.list.length > 1 || !defaultNames.includes(active.name) ? active.name : null;
+}
