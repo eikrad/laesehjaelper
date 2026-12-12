@@ -1492,6 +1492,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   let editT = 0;
   $<HTMLTextAreaElement>("text").oninput = e => {
     const pg = pages[cur]; if (!pg) return;
+    // Only the open editor changes the page: a browser restoring form fields may report input while it is closed.
+    if (!$<HTMLDetailsElement>("edit").open) return;
     // Capture the page and value immediately: render() replaces the textarea when turning pages.
     pg.manualEdits = true; touchPage(pg);
     // New manual text is usable now; an older queued or running OCR attempt must not replace it.
