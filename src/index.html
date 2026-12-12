@@ -737,7 +737,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       <div class="reader" id="reader"></div>
       <details class="edit" id="edit" aria-labelledby="checkTextBtn" hidden>
         <summary hidden></summary>
-        <textarea id="text" spellcheck="true"></textarea>
+        <!-- No autocomplete: Chrome would put the text from when the tab was left back into the editor after the app shows the page. -->
+        <textarea id="text" spellcheck="true" autocomplete="off"></textarea>
         <p class="hint" data-th="editHint"></p>
       </details>
     </article>
