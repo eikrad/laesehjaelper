@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { pageAction, bookAction, checkText, fixture, fresh, openRecognisedBook } from "./helpers";
+import { pageAction, bookAction, checkText, fixture, fresh, openRecognisedBook, leaveCheck, waitForEditor } from "./helpers";
 import type { Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
@@ -39,7 +39,8 @@ test("an adult excludes a footer, keeps the photo and can restore recognition", 
   await page.fill("#regionTop", "85"); await page.click("#regionAdd");
   await expect(page.locator("#regionList button")).toHaveCount(1);
   await page.click("#regionsSave");
-  await expect(page.locator("#reader")).toContainText("Tara builds a kite.", { timeout: 90000 });
+  await waitForEditor(page); await leaveCheck(page);   // From the check view, the new text comes back to it.
+  await expect(page.locator("#reader")).toContainText("Tara builds a kite.");
   await expect(page.locator("#reader")).not.toContainText("Original test footer");
   expect(await sourceDigest(page)).toBe(original);
   const darkPixels = await page.locator("#reader .pageview img").evaluate(async (el: HTMLImageElement) => {
@@ -60,5 +61,6 @@ test("an adult excludes a footer, keeps the photo and can restore recognition", 
   await checkText(page); await pageAction(page, "ocrRegionsBtn");
   await expect(page.locator("#regionList button")).toHaveCount(1);
   await page.click("#regionsClear"); await page.click("#regionsSave");
-  await expect(page.locator("#reader")).toContainText("Original test footer", { timeout: 90000 });
+  await waitForEditor(page);
+  await expect(page.locator("#text")).toHaveValue(/Original test footer/);
 });

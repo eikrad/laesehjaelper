@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, bookAction, checkText, fixture, fresh, goShelf, openRecognisedBook, openWorkshop, readBook, storedPages, toggleReadingSetup, waitForText } from "./helpers";
+import { pageAction, addPhotos, bookAction, checkText, fixture, fresh, goShelf, openRecognisedBook, openWorkshop, readBook, storedPages, toggleReadingSetup, waitForText, leaveCheck } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -124,10 +124,12 @@ test("Saves text corrections", async ({ page }) => {
   await checkText(page);
   const t = await page.locator("#text").inputValue();
   await page.fill("#text", t.replace("Pindsvinet", "Pind·svi·net"));
+  await leaveCheck(page);
   await expect(page.locator('.w[data-word="Pindsvinet"] .s')).toHaveCount(3);
   await page.waitForTimeout(600);
   await page.reload();
-  await waitForText(page);
+  await expect(page.locator('.w[data-word="Pindsvinet"] .s')).toHaveCount(3);
+  await checkText(page);
   await expect(page.locator("#text")).toHaveValue(/Pind·svi·net/);
 });
 

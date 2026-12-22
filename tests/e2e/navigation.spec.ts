@@ -147,9 +147,9 @@ test("Correcting text does not rewrite the browser history while the page stays 
   for (const letter of "abc") {
     await page.locator("#text").press("End");
     await page.locator("#text").pressSequentially(letter);
-    await page.waitForTimeout(350);   // Longer than the 250 ms pause after which the page is drawn again.
+    await page.waitForTimeout(350);   // Longer than the 250 ms pause after which a page can be drawn again.
   }
-  await expect(page.locator("#reader")).toContainText("side.abc");
+  await expect(page.locator("#text")).toHaveValue("En original side.abc");
   expect(await page.evaluate(() => (window as unknown as { historyWrites: number }).historyWrites)).toBe(0);
 });
 

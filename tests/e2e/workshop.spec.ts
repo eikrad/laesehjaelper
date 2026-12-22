@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, bookAction, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages } from "./helpers";
+import { pageAction, addPhotos, bookAction, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, checkText } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -8,13 +8,14 @@ test("The workshop exposes book and selected-page tools, with recognition status
   await seedBooks(page, [{ id: "tools", title: "En værkstedsbog", texts: ["Første originale side.", "Anden originale side."] }]);
   await page.locator(".book").click();
   await openWorkshop(page);
-  await expect(page.locator("#text")).toBeVisible({ timeout: 1500 });
+  await expect(page.locator("#reader")).toContainText("Første originale side.");
   await expect(page.locator("#bookMenuBtn")).toBeVisible();
   await expect(page.locator(".thumb .recognition")).toHaveText(["Klar", "Klar"]);
   await page.locator(".thumb > button").nth(1).click();
   await expect(page.locator("#text")).toHaveValue("Anden originale side.");
   await pageAction(page, "pageEarlierBtn", 1);
   await expect(page.locator("#count")).toHaveText("1 / 2");
+  await checkText(page);
   await page.fill("#text", "En rettet original side.");
   await page.click("#readBookBtn");
   await expect(page.locator("#reader")).toContainText("En rettet original side.");
@@ -84,7 +85,7 @@ test("Book settings open from the book menu in a dialog and return to the menu b
   await expect(button).toBeFocused();
 });
 
-test("\"Check text\" appears once, as the selected page's own action that opens and closes the editor", async ({ page }) => {
+test("\"Check text\" appears once, as the selected page's own action that opens the check view and leads back", async ({ page }) => {
   await seedBooks(page, [{ id: "check", title: "En bog at rette", texts: ["Første side.", "Anden side."] }]);
   await page.locator(".book").click();
   await openWorkshop(page);
@@ -92,10 +93,14 @@ test("\"Check text\" appears once, as the selected page's own action that opens 
   await expect(action).toHaveCount(1);
   await expect(page.locator("#checkTextBtn")).toHaveText("Tjek teksten");
   expect((await page.locator("#checkTextBtn").boundingBox())!.height).toBeGreaterThanOrEqual(48);
-  await expect(page.locator("#text")).toBeVisible();   // The workshop opens with the editor.
+  await expect(page.locator("#text"), "the workshop opens with the finished page").toBeHidden();
+  await page.locator("#checkTextBtn").click();
+  await expect(page.locator("#text")).toHaveValue("Første side.");
+  await expect(action, "while checking, the same button leads back").toHaveCount(0);
+  await expect(page.locator("#checkTextBtn")).toHaveText("Tilbage til bogen");
   await page.locator("#checkTextBtn").click();
   await expect(page.locator("#text")).toBeHidden();
-  await expect(action, "closed, the action stays to open the editor again").toHaveCount(1);
+  await expect(action).toHaveCount(1);
   await page.locator(".thumb > button").nth(1).click();
   await expect(action, "on every page").toHaveCount(1);
   await page.locator("#checkTextBtn").click();
@@ -376,9 +381,9 @@ test("The selected page has one Check text action and one page menu, with no thu
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
   await page.click("#checkTextBtn");
-  await expect(page.locator("#text")).toBeHidden();
+  await expect(page.locator("#text")).toBeVisible();
   await page.click("#checkTextBtn");
-  await expect(page.locator("#text")).toBeFocused();
+  await expect(page.locator("#text")).toBeHidden();
 });
 
 test("The page menu supports keyboard navigation, skips unavailable actions and closes when the page changes", async ({ page }) => {

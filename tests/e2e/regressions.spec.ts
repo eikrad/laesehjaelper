@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 import type { Para } from "../../src/types";
-import { pageAction, checkText, fresh, goShelf, openBookOptions, toggleReadingSetup } from "./helpers";
+import { pageAction, checkText, fresh, goShelf, openBookOptions, toggleReadingSetup, leaveCheck } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -34,12 +34,14 @@ test.beforeEach(async ({ page }) => { await fresh(page); });
 
 test("Preserves corrections when immediately turning the page", async ({ page }) => {
   await openStoredBook(page, [{ text: "Første side" }, { text: "Anden side" }]);
+  const step = page.locator("#thumbs .thumb > button");
   await page.locator("#text").evaluate((el: HTMLTextAreaElement) => {
     el.value = "Rettet første side"; el.dispatchEvent(new Event("input", { bubbles: true }));
-    document.getElementById("next")!.click();
+    document.querySelectorAll<HTMLElement>("#thumbs .thumb > button")[1].click();
   });
+  await expect(page.locator("#text")).toHaveValue("Anden side");
   await page.waitForTimeout(300);
-  await page.click("#prev");
+  await step.first().click();
   await expect(page.locator("#text")).toHaveValue("Rettet første side", { timeout: 1500 });
   await page.reload();
   await expect(page.locator("#text")).toHaveValue("Rettet første side");
@@ -48,6 +50,7 @@ test("Preserves corrections when immediately turning the page", async ({ page })
 test("Additional paragraphs survive hyphen-setting changes and reopening", async ({ page }) => {
   await openStoredBook(page, [{ text: "Første side", paras: [para("Første side")] }]);
   await page.fill("#text", "Første side\n\nNy ekstra tekst");
+  await leaveCheck(page);
   await expect(page.locator('#reader .w[data-word="ekstra"]')).toHaveCount(1);
   await openBookOptions(page); await page.click('#hyphSet button[data-v="bog"]');
   await expect(page.locator("#text")).toHaveValue("Første side\n\nNy ekstra tekst", { timeout: 1500 });
@@ -66,12 +69,14 @@ test("The hyphen setting remains effective after reopening", async ({ page }) =>
 
 test("Preserves additional paragraphs in older saved books", async ({ page }) => {
   await openStoredBook(page, [{ text: "Første side\n\nNy ekstra tekst", paras: [para("Første side")] }]);
+  await leaveCheck(page);
   await expect(page.locator('#reader .w[data-word="ekstra"]')).toHaveCount(1);
 });
 
 test("Preserves manually entered numeric paragraphs after reopening", async ({ page }) => {
   await openStoredBook(page, [{ text: "En side" }]);
   await page.fill("#text", "En side\n\n42");
+  await leaveCheck(page);
   await expect(page.locator("#reader")).toContainText("42");
   await page.reload();
   await expect(page.locator("#text")).toHaveValue("En side\n\n42", { timeout: 1500 });
@@ -102,14 +107,18 @@ test("Speech highlighting stays aligned after hyphenated words", async ({ page }
   await page.evaluate(() => localStorage.setItem("lesehelfer", JSON.stringify({ highlight: "an" })));
   await page.reload();
   await openStoredBook(page, [{ text: "rot-blau ist schön" }]);
+  await leaveCheck(page);
   await page.click("#readBtn");
   await expect(page.locator("#reader .w.speaking")).toHaveAttribute("data-word", "ist", { timeout: 1500 });
 });
 
 test("Manually entered text can be read aloud after an empty OCR result", async ({ page }) => {
   await openStoredBook(page, [{ text: "" }]);
+  await leaveCheck(page);
   await expect(page.locator("#readBtn")).toBeDisabled();
+  await checkText(page);
   await page.fill("#text", "Nu har siden tekst");
+  await leaveCheck(page);
   await expect(page.locator('#reader .w[data-word="tekst"]')).toHaveCount(1);
   await expect(page.locator("#readBtn")).toBeEnabled({ timeout: 1500 });
 });

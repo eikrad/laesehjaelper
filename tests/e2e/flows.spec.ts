@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText } from "./helpers";
+import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText, leaveCheck, waitForEditor } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -24,7 +24,7 @@ test("Crops the page again and reruns text recognition", async ({ page }) => {
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
   await page.click("#cropWhole");
-  await waitForText(page);
+  await waitForEditor(page);
   expect(await page.locator("#text").inputValue()).toContain("Pindsvinet");
   await page.locator("#text").fill("Falsk tekst");
   await pageAction(page, "reocrBtn");
@@ -66,6 +66,7 @@ test("Font, syllable hyphens in the book and reading mode", async ({ page }) => 
   await toggleReadingSetup(page);
   await checkText(page);
   await page.locator("#text").fill("Vi går i sko-le.");
+  await leaveCheck(page);
   await expect(page.locator('#reader .w[data-word="sko-le"]')).toHaveCount(1);
   await openBookOptions(page);
   await page.click("#hyphSet button[data-v=bog]");
@@ -83,7 +84,8 @@ test("Workshop tools remain available behind the quiet reading entry", async ({ 
   await expect(page.locator("#bookMenuBtn")).toBeHidden();
   await expect(page.locator("#thumbs")).toBeHidden();
   await openWorkshop(page);
-  for (const id of ["#reader", "#dock", "#thumbs", "#edit", "#bookMenuBtn", "#text"]) await expect(page.locator(id), id).toBeVisible();
+  for (const id of ["#reader", "#dock", "#thumbs", "#bookMenuBtn", "#checkTextBtn"]) await expect(page.locator(id), id).toBeVisible();
+  await checkText(page);
   await page.click("#readBookBtn");
   for (const id of ["#bookTitle", "#thumbs", "#bookMenuBtn", "#edit"]) await expect(page.locator(id), id).toBeHidden();
 });
@@ -100,14 +102,15 @@ test("Opening another book resets its editing tools", async ({ page }) => {
   await expect(page.locator("#edit")).toBeHidden();
 });
 
-test("Closing the text editor also ends moving text boxes", async ({ page }) => {
+test("Checking the text ends moving text boxes", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg"]);
   await checkText(page);
+  // The boxes are on the finished page, so moving them leaves the check view.
   await pageAction(page, "moveBtn");
-  await expect(page.locator("#reader .grip").first()).toBeVisible();
-  await page.locator("#checkTextBtn").click();
   await expect(page.locator("#text")).toBeHidden();
-  await expect(page.locator("#checkTextBtn"), "the action stays to open the editor again").toBeVisible();
+  await expect(page.locator("#reader .grip").first()).toBeVisible();
+  await checkText(page);
+  await leaveCheck(page);
   await expect(page.locator("#reader .grip")).toHaveCount(0);
   await expect(page.locator("#reader")).not.toHaveClass(/moving/);
 });
@@ -172,6 +175,7 @@ test("Preserves corrections when switching the syllable-hyphen setting", async (
   await checkText(page);
   const t = await page.locator("#text").inputValue();
   await page.locator("#text").fill(t.replace("Pindsvinet", "Pindsvinet Bob-by"));
+  await leaveCheck(page);
   await expect(page.locator('#reader .w[data-word="Bob-by"]')).toHaveCount(1);
   await openBookOptions(page);
   await page.click("#hyphSet button[data-v=bog]");

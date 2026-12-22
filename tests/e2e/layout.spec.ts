@@ -1052,3 +1052,32 @@ test("The compact page list leaves the page and Check text visible on a portrait
   }
   expect(await sidewaysScroll(page)).toBe(0);
 });
+
+/** The photo and the text of the page being checked, and the bar below them. */
+const checkBoxes = async (page: Page) => ({
+  photo: (await page.locator("#origImg").boundingBox())!, text: (await page.locator("#text").boundingBox())!, bar: (await page.locator("#dock").boundingBox())!,
+});
+
+// Checking a page (#208) compares the photo with its text, so both must be on screen at once.
+test("While checking, the photo and its text are on screen together: one above the other, or side by side from 840 px", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await checkText(page);
+  const { width, height } = page.viewportSize()!;
+  await expect.poll(() => page.locator("#origImg").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(async () => {
+    const { photo, text, bar } = await checkBoxes(page);
+    for (const [name, b] of Object.entries({ photo, text })) {
+      expect(b.x, name).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, name).toBeLessThanOrEqual(width);
+      expect(b.y, name).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.height, name).toBeLessThanOrEqual(bar.y);
+    }
+    if (width >= 840) expect(photo.x + photo.width, "photo beside the text").toBeLessThanOrEqual(text.x);
+    else expect(photo.y + photo.height, "photo above the text").toBeLessThanOrEqual(text.y);
+    expect(photo.height, "a photo large enough to compare").toBeGreaterThanOrEqual(height * (width >= 840 ? 0.6 : width < 600 ? 0.28 : 0.4));
+    expect(text.height, "several lines of text").toBeGreaterThanOrEqual(width < 600 ? 90 : 200);
+  }).toPass({ timeout: 5000 });
+  expect(await sidewaysScroll(page)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), "no scrolling").toBeLessThanOrEqual(1);
+  await expect.poll(() => smallControls(page), { message: "check view controls" }).toEqual([]);
+});
