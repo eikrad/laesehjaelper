@@ -72,3 +72,15 @@ test("An exported book keeps syllable colours only on long words when chosen", a
   expect(xhtml).toMatch(/class="w"[^>]*data-word="blomsterne"/);       // blom·ster·ne
   expect(strFromU8(files["OEBPS/style.css"])).toContain(".w.plain .s { color: inherit; }");
 });
+
+test("An exported book keeps which pages an adult has checked when it is opened on an empty device (#208)", async ({ page }, info) => {
+  await fresh(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"], [{ checked: true }]);
+  const [download] = await Promise.all([page.waitForEvent("download"), bookAction(page, "exportBtn")]);
+  const file = info.outputPath("checked.epub");
+  await download.saveAs(file);
+  await fresh(page);
+  await page.setInputFiles("#importFile", file);
+  await openWorkshop(page);
+  await expect(page.locator(".thumb .recognition")).toHaveText(["Tjekket", "Klar"]);
+});

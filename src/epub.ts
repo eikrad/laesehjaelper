@@ -36,6 +36,8 @@ export interface DataPage {
   question?: string;
   phraseCues?: PhraseCues;
   ocrRegions?: OcrRegion[];
+  /** An adult has checked the text against the photo; missing in older files. */
+  checked?: boolean;
   input?: Uint8Array | null;
   /** Uncropped photo for later changes to the page frame. */
   photo?: Uint8Array | null;
@@ -114,7 +116,7 @@ ${pages.map((_, i) => `<li><a href="page${i + 1}.xhtml">${esc(opts.pageLabel)} $
       const pageImg = pages[i]?.image ? `../images/page${n}.jpg` : null;
       if (p.clean && !pageImg) add(`laesehjaelper/clean${n}.jpg`, p.clean, "image/jpeg", `dcl${n}`);
       return {
-        lang: p.lang, text: p.text, rawText: p.rawText, paras: p.paras, workW: p.workW, workH: p.workH, corners: p.corners, question: p.question || "", phraseCues: p.phraseCues, ocrRegions: p.ocrRegions,
+        lang: p.lang, text: p.text, rawText: p.rawText, paras: p.paras, workW: p.workW, workH: p.workH, corners: p.corners, question: p.question || "", phraseCues: p.phraseCues, ocrRegions: p.ocrRegions, checked: p.checked,
         input: p.input ? `input${n}.jpg` : null, photo: p.photo ? `photo${n}.jpg` : null, clean: pageImg || (p.clean ? `clean${n}.jpg` : null),
       };
     }),
@@ -171,6 +173,7 @@ export function readEpub(bytes: Uint8Array): DataBook | null {
       question: typeof p.question === "string" ? p.question : "",
       phraseCues: p.phraseCues ? phraseCues(String(p.text || ""), phraseBoundaries(String(p.text || ""), p.phraseCues)) : undefined,
       ocrRegions: p.ocrRegions ? normaliseRegions(p.ocrRegions) : undefined,
+      checked: p.checked === true || undefined,   // The file may come from anywhere: only a clear mark counts.
       input: file(p.input as string | null),
       photo: file(p.photo as string | null),
       clean: file(p.clean as string | null),

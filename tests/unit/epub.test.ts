@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { buildEpub, readEpub } from "../../src/epub";
 
 const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
@@ -35,6 +35,16 @@ describe("EPUB", () => {
     expect(readEpub(bytes)!.pages[0].phraseCues).toEqual(phraseCues);
     expect(readEpub(bytes)!.pages[0].text).toBe(text);
   });
+  it("Stores which pages an adult has checked, in the app's own data only", () => {
+    const bytes = buildEpub({ id: "checked", title: "Prøvebog", lang: "da", css: "", fonts: [], pages: [], pageLabel: "Side", data: { title: "Prøvebog", pages: [{ lang: "da", text: "Første side.", checked: true }, { lang: "da", text: "Anden side." }] } });
+    expect(JSON.parse(strFromU8(unzipSync(bytes)["OEBPS/laesehjaelper/book.json"])).pages.map((p: { checked?: unknown }) => p.checked)).toEqual([true, undefined]);
+    expect(readEpub(bytes)!.pages.map(p => p.checked)).toEqual([true, undefined]);
+  });
+  it("Reads a page as checked only from a clear mark: older books and other values are not checked", () => {
+    const pages = [{ text: "Uden mærke" }, { text: "Med mærke", checked: true }, { text: "Med tekst", checked: "false" }, { text: "Med tal", checked: 1 }];
+    const bytes = zipSync({ "OEBPS/laesehjaelper/book.json": strToU8(JSON.stringify({ format: "laesehjaelper", version: 1, title: "Prøvebog", pages })) });
+    expect(readEpub(bytes)!.pages.map(p => p.checked)).toEqual([undefined, true, undefined, undefined]);
+  });
   it("Has a valid basic structure", () => {
     const bytes = sample();
     // The first file must be an uncompressed mimetype entry.
@@ -69,8 +79,7 @@ describe("EPUB", () => {
     expect(d?.pages[1].input).toBeNull();
   });
 
-  it("Recognizes unrelated EPUB files", async () => {
-    const { zipSync, strToU8 } = await import("fflate");
+  it("Recognizes unrelated EPUB files", () => {
     const foreign = zipSync({ mimetype: strToU8("application/epub+zip"), "OEBPS/content.opf": strToU8("<package/>") });
     expect(readEpub(foreign)).toBeNull();
   });
