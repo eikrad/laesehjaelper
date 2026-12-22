@@ -1468,12 +1468,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** The state of a page in words, as the workshop's page list shows it. */
   const PAGE_STATES: Record<PageState, string> = { waiting: "waiting", recognising: "recognizing", ready: "pageReady", checked: "pageChecked", failed: "ocrFailed" };
   const pageStatus = (pg: Page) => t(PAGE_STATES[pageState(pg)]);
+  /** What the page list last brought into view: the page, its place in the book and the view with its own layout. */
+  let revealed: { pg?: Page; at?: number; checking?: boolean } = {};
+  /** Bring the selected page to the middle of the page list, which scrolls sideways or, beside the page, down (#208). */
+  function revealSelected() {
+    const box = $("thumbs"), step = box.querySelector("[aria-current]");
+    if (!step) return;
+    const list = box.getBoundingClientRect(), item = step.getBoundingClientRect();
+    box.scrollLeft += item.left + item.width / 2 - (list.left + list.width / 2);
+    box.scrollTop += item.top + item.height / 2 - (list.top + list.height / 2);
+  }
+  window.addEventListener("resize", revealSelected);
   function renderThumbs() {
-    const box = $("thumbs");
-    // The list is built again: a step opened with the keyboard keeps its focus.
+    const box = $("thumbs"), { scrollLeft, scrollTop } = box;
+    // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
     const focused = [...box.querySelectorAll(".thumb > button:first-child")].indexOf(document.activeElement as Element);
     box.innerHTML = "";
-    if (view !== "workshop") return;   // Only the workshop shows the page list; thumbnails can be large photos.
+    if (view !== "workshop") { revealed = {}; return; }   // Only the workshop shows the page list; thumbnails can be large photos.
     pages.forEach((pg, i) => {
       const wrap = document.createElement("div"); wrap.className = "thumb";
       const b = document.createElement("button");
@@ -1502,6 +1513,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     add.onclick = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
     box.append(add);
     if (focused >= 0) box.querySelectorAll<HTMLElement>(".thumb > button:first-child")[focused]?.focus({ preventScroll: true });
+    box.scrollTo(scrollLeft, scrollTop);
+    if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking) return;
+    revealed = { pg: pages[cur], at: cur, checking };
+    revealSelected();
   }
   function setThumbStatus(b: HTMLElement, pg: Page) {
     const status = pageStatus(pg);

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, fixture, fresh, goShelf, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
 
 // Layout checks. Unlike the other specs, these run at every screen size the app is
 // designed for: phone, tablet portrait, tablet landscape and laptop (see playwright.config.ts).
@@ -1080,4 +1080,70 @@ test("While checking, the photo and its text are on screen together: one above t
   expect(await sidewaysScroll(page)).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), "no scrolling").toBeLessThanOrEqual(1);
   await expect.poll(() => smallControls(page), { message: "check view controls" }).toEqual([]);
+});
+
+test("The page being checked stays in view in the list of a long book, also after turning the device", async ({ page }) => {
+  await openRecognisedBook(page, Array.from({ length: 24 }, () => "side-da.jpg"));
+  await checkText(page);
+  const current = page.locator('#thumbs [aria-current="step"]');
+  /** The whole step is inside the list and above the bottom bar; nothing here scrolls to it. */
+  const expectStepInView = (name: string) => expect(async () => {
+    const step = (await current.boundingBox())!, list = (await page.locator("#thumbs").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+    expect(step.x, name).toBeGreaterThanOrEqual(list.x);
+    expect(step.x + step.width, name).toBeLessThanOrEqual(list.x + list.width);
+    expect(step.y, name).toBeGreaterThanOrEqual(list.y);
+    expect(step.y + step.height, name).toBeLessThanOrEqual(Math.min(list.y + list.height, bar.y));
+    expect(list.x + list.width, name).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }).toPass({ timeout: 3000 });
+  for (let n = 2; n <= 16; n++) {
+    await page.waitForTimeout(550);   // Taps right after a page appears do not count.
+    await page.evaluate(() => document.getElementById("checkNext")!.click());
+    await expect(page.locator("#checkPage")).toHaveText(`Side ${n} / 24`);
+    await expectStepInView(`page ${n}`);
+  }
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: height, height: width });
+  await expectStepInView("turned");
+  await page.setViewportSize({ width, height });
+  await expectStepInView("turned back");
+  await expect(page.locator("#origImg")).toBeVisible();
+  await expect(page.locator("#text")).toBeEnabled();
+  // Looking through the list is not interrupted when it is drawn again without another page being chosen.
+  await page.locator("#thumbs").evaluate(list => list.scrollTo(0, 0));
+  await setUiLanguage(page, "en");
+  await expect(page.locator("#checkPage")).toHaveText("Page 16 / 24");
+  expect(await page.locator("#thumbs").evaluate(list => [list.scrollLeft, list.scrollTop])).toEqual([0, 0]);
+  await pageAction(page, "pageLaterBtn");
+  await expect(page.locator("#checkPage")).toHaveText("Page 17 / 24");
+  await expectStepInView("moved");
+  await leaveCheck(page); await checkText(page);
+  await expectStepInView("opened on a late page");
+});
+
+test("The actions for checking fit the bottom bar in every language", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await openWorkshop(page);
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    if (await page.locator("#text").isHidden()) await page.click("#checkTextBtn");
+    const { width, height } = page.viewportSize()!, buttons = await page.locator("#checkActions button:visible").all();
+    expect(buttons).toHaveLength(2);
+    const boxes = await Promise.all(buttons.map(async b => (await b.boundingBox())!));
+    for (const b of boxes) {
+      expect(b.height, lang).toBeGreaterThanOrEqual(48);
+      expect(b.x, lang).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, lang).toBeLessThanOrEqual(width);
+      expect(b.y + b.height, lang).toBeLessThanOrEqual(height);
+    }
+    expect(boxes[1].y, `${lang}: in one row`).toBe(boxes[0].y);
+    for (const b of buttons) expect(await b.evaluate(el => el.scrollWidth - el.clientWidth), lang).toBeLessThanOrEqual(0);
+    const label = await page.locator("#checkNext").evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const text = range.getBoundingClientRect(), button = el.getBoundingClientRect();
+      return Math.abs(text.left + text.width / 2 - (button.left + button.width / 2));
+    });
+    expect(label, `${lang}: the label is centred`).toBeLessThanOrEqual(2);
+    expect(await sidewaysScroll(page), lang).toBe(0);
+    await expect.poll(() => smallControls(page), { message: lang }).toEqual([]);
+  }
 });

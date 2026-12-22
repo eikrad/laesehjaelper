@@ -224,7 +224,7 @@ body.checking .reader { overflow-y: auto; }
 body.checking #checkTextBtn { background: #fff; border-color: var(--ink); color: var(--ink); }
 body.checking .dock > :not(.check-actions), body.checking .edgenav { display: none !important; }
 .check-actions { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 8px; padding: 2px 4px; }
-.check-actions button { min-height: 52px; }
+.check-actions button { min-height: 52px; justify-content: center; text-align: center; }
 .check-actions #checkNext { background: var(--blue); border-color: var(--blue); color: #fff; }
 .check-actions :is(#checkNext, #checkSkip) { flex: 1; max-width: 420px; }
 /* Below 840 px the page list shrinks to steps: number and state, without the pictures. */
@@ -242,6 +242,7 @@ body.checking #thumbs .add { display: none; }
 @media (min-width: 840px) {
   body.checking.workshop:not(.focus) .wrap { max-width: 1440px; }
   body.checking.workshop:not(.focus) .workshop-grid { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  body.checking.workshop:not(.focus) #thumbs { min-height: 0; overflow-y: auto; align-content: start; overscroll-behavior: contain; }
   body.checking .pagecard { flex-direction: row; }
   body.checking :is(.orig, .edit, .reader) { flex: 1 1 0; }
   body.checking .edit { border-top: 0; border-left: 1.5px solid var(--line); }
