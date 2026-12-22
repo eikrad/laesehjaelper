@@ -20,3 +20,6 @@ export function pageState(page: CheckedPage): PageState {
     case "done": return page.checked === true ? "checked" : "ready";
   }
 }
+
+/** Where every new recognition of a page starts: its text will be another one, so nobody has checked it yet. */
+export const RESTARTED = { status: "wait", progress: 0, checked: undefined } as const;

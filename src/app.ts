@@ -18,7 +18,7 @@ import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
 import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
 import { pageActions } from "./page-actions";
-import { type PageState, pageState } from "./page-check";
+import { type PageState, pageState, RESTARTED } from "./page-check";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
 import { insertIndex, selectedIndex, type Placement } from "./pagelist";
@@ -2039,7 +2039,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartPage(pg: Page, { canvas, corners }: CropResult, change: Partial<Page> = {}) {
     touchPage(pg);
     releasePageImages(pg);
-    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), status: "wait", progress: 0, paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
+    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), ...RESTARTED, paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
     if (pg === pages[0] && book) book.cover = null;
     savePage(pg); saveBook();
     recognition.enqueue(pg); render(); recognition.run();
@@ -2063,7 +2063,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartOcr(pg: Page) {
     touchPage(pg);
     releaseImage(pg.clean);
-    Object.assign(pg, { status: "wait", progress: 0, paras: null, clean: null, cleanBlob: null });
+    Object.assign(pg, { ...RESTARTED, paras: null, clean: null, cleanBlob: null });
     savePage(pg);
     recognition.enqueue(pg); render(); recognition.run();
   }
@@ -2114,7 +2114,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           await recognise(draft, valid);
           if (!valid()) return "changed";
           if (draft.status !== "done") return "failed";
-          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", error: undefined, revision: uid() };
+          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, error: undefined, revision: uid() };
           if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, img: draft.img, ocrRegions: draft.ocrRegions });
           if (!replacement.inputBlob && replacement.canvas) replacement.inputBlob = await canvasBlob(replacement.canvas);
           if (!replacement.photoBlob && replacement.photo) replacement.photoBlob = await canvasBlob(replacement.photo, 0.8);
@@ -2313,8 +2313,12 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     }
     touchPage(pg);
     pg.lang = S.lang;
-    if (pg.canvas || pg.inputBlob) { pg.status = "wait"; pg.progress = 0; pg.cleanBlob = null; recognition.enqueue(pg); render(); recognition.run(); }
-    else { savePage(pg); render(); }
+    if (pg.canvas || pg.inputBlob) {
+      Object.assign(pg, { ...RESTARTED, cleanBlob: null });
+      // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check.
+      savePage(pg);
+      recognition.enqueue(pg); render(); recognition.run();
+    } else { savePage(pg); render(); }
   }
 
   // ---------- Start ----------
