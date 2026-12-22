@@ -21,6 +21,7 @@ for (const [name, index] of [["corner", 0], ["edge midpoint", 6]] as const) {
       await expect(page.locator("#crop")).toBeVisible();
       await expect(page.locator("#cropMsg")).toContainText("…");
       const handle = page.locator("#cropStage .h").nth(index);
+      await handle.hover();   // Waits until it stands still: the dialog is laid out twice while it opens.
       const box = (await handle.boundingBox())!;
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       await page.mouse.move(x, y);
