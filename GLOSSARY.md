@@ -16,6 +16,16 @@ _Avoid_: Lost page, draft page
 A group of photos selected together for preparation in one book. A batch can contain accepted photos and photos that have not yet been accepted.
 
 
+## Checking a book
+
+**Check view**:
+The part of the workshop where an adult compares a page's photo with its recognised text, page by page. It is a view of the selected page, not a place of its own: links and Back lead to the workshop.
+_Avoid_: Editor, review mode
+
+**Checked page**:
+A recognised page whose text an adult has confirmed against its photo. Recognising the page again takes the check back; correcting the text does not. A check is not a manual correction and does not protect the page when the whole book is recognised again.
+_Avoid_: Approved page, finished page
+
 ## Storage
 
 **Library**:
