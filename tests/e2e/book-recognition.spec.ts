@@ -237,6 +237,21 @@ test("Single-page recognition waits for a book job's two passes before using the
     .toEqual(["dan", "dan", "eng", "eng"]);
 });
 
+test("A book job cannot replace a page that an adult confirmed while it was being recognised", async ({ page }) => {
+  await fakeRecognition(page, 0, true);
+  await seedBatch(page);
+  const before = (await storedPages(page))[0].text;
+  await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+  await page.waitForFunction(() => "batchRelease" in window);
+  await page.click("#batchClose");
+  await checkText(page);
+  await page.waitForTimeout(600);   // Taps right after a page appears do not count.
+  await page.click("#checkNext");
+  await page.evaluate(() => (window as unknown as { batchRelease: () => void }).batchRelease());
+  await expect(page.locator("#batchNotice")).toContainText("1 changed or deleted");
+  await expect.poll(async () => (await storedPages(page)).slice(0, 1).map(p => [p.text, p.checked])).toEqual([[before, true]]);
+});
+
 test("A single-page job cannot overwrite a correction entered while recognition is pending", async ({ page }) => {
   await fakeRecognition(page, 0, true);
   await seedBatch(page);

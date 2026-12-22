@@ -299,3 +299,233 @@ test("A page without a photo and a page without recognised text can both be chec
   await page.fill("#text", "Skrevet af en voksen.");
   await expect.poll(async () => (await storedPages(page))[1].text).toBe("Skrevet af en voksen.");
 });
+
+
+/** An adult looks at the page before tapping; taps in the first half second after a page appears do nothing. */
+const look = (page: Page) => page.waitForTimeout(600);
+const confirm = async (page: Page) => { await look(page); await page.locator("#checkNext").click(); };
+
+test("\"Looks right – next\" saves the page as checked and opens the next one", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await checkText(page);
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await expect(page.locator("#text")).toBeVisible();
+  await expectPhoto(page);
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false]);
+  await page.reload();
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+  await expect(page.locator("#text"), "a reload shows the same page in the workshop").toBeHidden();
+  await expect(page).toHaveURL(/#edit\/recognised\/recognised-1$/);
+});
+
+test("The actions for checking are named in every interface language and belong to the check view only", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }]);
+  for (const [lang, next, skip, crop] of [
+    ["da", "Ser rigtigt ud – næste", "Spring over", "Beskær igen"],
+    ["de", "Stimmt – weiter", "Überspringen", "Neu zuschneiden"],
+    ["en", "Looks right – next", "Skip for now", "Crop again"],
+  ]) {
+    await openWorkshop(page);
+    await expect(page.locator("#checkActions")).toBeHidden();
+    await setUiLanguage(page, lang);
+    await step(page, 1).click(); await page.click("#checkTextBtn");
+    const names = () => page.locator("#dock button:visible").allTextContents();
+    expect(await names()).toEqual([crop, next]);
+    await step(page, 2).click();
+    expect(await names()).toEqual([crop, skip]);
+    await page.click("#checkTextBtn");
+    await expect(page.locator("#checkActions")).toBeHidden();
+  }
+  await page.click("#readBookBtn");
+  await expect(page.locator("#checkActions")).toBeHidden();
+});
+
+test("Checking goes through the book in order, also over checked pages, and ends on the book's overview", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { checked: true }, {}]);
+  await checkText(page);
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 3");
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+  await confirm(page);
+  await expect(page.locator("#text")).toBeHidden();
+  await expect(page.locator("#reader .pageview")).toBeVisible();
+  await expect(page.locator("#toast")).toHaveText("Alle sider er tjekket.");
+  await expect(page.locator("#checkTextBtn"), "the keyboard goes on from the page's main action").toBeFocused();
+  await expect(states(page)).toHaveText(["Tjekket", "Tjekket", "Tjekket"]);
+});
+
+test("Pages still being recognised can be skipped one after another; skipping checks nothing", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, { status: "wait" }]);
+  await checkText(page);
+  await confirm(page);
+  for (const n of [2, 3]) {
+    await expect(page.locator("#checkPage")).toHaveText(`Side ${n} / 3`);
+    await expect(page.locator("#checkNext")).toBeHidden();
+    await look(page); await page.locator("#checkSkip").click();
+  }
+  await expect(page.locator("#checkPage")).toBeHidden();
+  await expect(step(page, 3), "a page without text has no main action to go on from").toBeFocused();
+  await expect(page.locator("#toast"), "not every page is checked").not.toHaveClass(/show/);
+  await expect(states(page)).toHaveText(["Tjekket", "Teksten genkendes …", "Venter på genkendelse …"]);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+});
+
+test("Starting in the middle, the end of the book does not claim that every page is checked", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await openWorkshop(page); await step(page, 2).click(); await page.click("#checkTextBtn");
+  await confirm(page);
+  await expect(page.locator("#reader .pageview")).toBeVisible();
+  await expect(states(page)).toHaveText(["Klar", "Tjekket"]);
+  await expect(page.locator("#toast")).not.toHaveClass(/show/);
+});
+
+test("The message that all pages are checked does not take Undo away", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await pageAction(page, "deletePageBtn", 1);
+  await expect(page.locator("#text"), "deleting a page stays in the check view").toBeVisible();
+  await confirm(page);
+  await expect(states(page)).toHaveText(["Tjekket"]);
+  await expect(page.locator("#toastAction")).toHaveText("Fortryd");
+  await page.click("#toastAction");
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+});
+
+test("A correction confirmed at once is saved with its check, and Back leads to reading the next page, then to the shelf", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await checkText(page);
+  await look(page);
+  await page.evaluate(() => {
+    const text = document.getElementById("text") as HTMLTextAreaElement;
+    text.value = "Rettet og godkendt."; text.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("checkNext")!.click();
+  });
+  await expect(page).toHaveURL(/#edit\/recognised\/recognised-1$/);
+  await expect(page.locator("#text")).not.toHaveValue("Rettet og godkendt.");
+  await page.goBack();
+  await expect(page).toHaveURL(/#read\/recognised\/recognised-1$/);
+  for (const id of ["#checkActions", "#text", "#checkTextBtn", "#thumbs"]) await expect(page.locator(id), id).toBeHidden();
+  await expect(page.locator("#reader .pageview")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#start")).toBeVisible();
+  await expect(page).toHaveURL(/#shelf$/);
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "Rettet og godkendt.", !!p.checked])).toEqual([[true, true], [false, false]]);
+  await expect(page.locator(".book .resume"), "the book reopens where checking stopped").toHaveText("Fortsæt på side 2 af 2");
+  await page.reload();
+  await page.locator(".book").click();
+  await expect(page).toHaveURL(/#read\/recognised\/recognised-1$/);
+  await openWorkshop(page);
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+});
+
+test("Confirming a page does not protect it from recognising the whole book again", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"], [{ manualEdits: false }, { manualEdits: false }]);
+  await checkText(page);
+  await confirm(page);
+  await bookAction(page, "reprocessBookBtn");
+  await expect(page.locator("#batchPlan")).toContainText("2 behandles · 0 beskyttede");
+});
+
+test("\"Crop again\" opens the crop screen for this page and returns to checking it", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"], [{}, { photo: null }]);
+  await openWorkshop(page); await page.click("#checkTextBtn");
+  await page.click("#checkCrop");
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.click("#cropWhole");
+  await recognising(page);
+  await expect(page.locator("#checkSkip")).toBeVisible();
+  await finishRecognition(page, "En ny original tekst.");
+  await expect(page.locator("#text")).toHaveValue("En ny original tekst.");
+  await step(page, 2).click();
+  await expect(page.locator("#checkCrop"), "no uncropped photo of this page").toBeDisabled();
+});
+
+test("The keyboard confirms, skips and never runs through the book while a key is held", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, {}, { status: "wait" }, {}]);
+  await checkText(page);
+  await look(page);
+  await page.locator("#checkNext").focus();
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(100); await page.keyboard.down("Enter"); }   // A held key repeats.
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 4");
+  await look(page); await page.keyboard.press("Space");
+  await expect(page.locator("#checkPage")).toHaveText("Side 3 / 4");
+  await expect(page.locator("#checkSkip"), "the focus follows the button that took its place").toBeFocused();
+  await look(page); await page.keyboard.press("Enter");
+  await expect(page.locator("#checkPage")).toHaveText("Side 4 / 4");
+  await expect(page.locator("#checkNext")).toBeFocused();
+  await expect.poll(() => storedChecks(page)).toEqual([true, true, false, false]);
+  await look(page);
+  await page.keyboard.down("Enter");
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(100); await page.keyboard.down("Enter"); }
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#text"), "holding the key at the end does not open the check view again").toBeHidden();
+  await expect(states(page)).toHaveText(["Tjekket", "Tjekket", "Teksten genkendes …", "Tjekket"]);
+});
+
+// A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.
+test.describe("Taps that arrive late or twice", () => {
+  test.use({ hasTouch: true });
+
+  /** Put a finger on a control; the returned function lifts it again. */
+  async function touch(page: Page, selector: string) {
+    const b = (await page.locator(selector).boundingBox())!, cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] });
+    return async () => { await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await cdp.detach(); };
+  }
+
+  test("A finger put on Skip does not confirm the text that appears before it is lifted", async ({ page }) => {
+    await heldRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, {}]);
+    await checkText(page); await step(page, 2).tap();
+    await recognising(page); await look(page);
+    const lift = await touch(page, "#checkSkip");
+    await finishRecognition(page, "En ny original tekst.");
+    await expect(page.locator("#checkNext")).toBeVisible();
+    await lift();
+    await page.waitForTimeout(400);
+    await expect(page.locator("#checkPage")).toHaveText("Side 2 / 3");
+    await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+    await look(page); await page.locator("#checkNext").tap();   // Having seen the text, the adult confirms it.
+    await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+    await expect.poll(() => storedChecks(page)).toEqual([false, true, false]);
+  });
+
+  test("A finger put on \"Looks right\" does not confirm a text that was replaced meanwhile", async ({ page }) => {
+    await heldRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"], [{ manualEdits: false }, {}]);
+    await checkText(page);
+    await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+    await recognising(page); await page.click("#batchClose");
+    await look(page);
+    const lift = await touch(page, "#checkNext");
+    await finishRecognition(page, "En ny original tekst.");
+    await expect(page.locator("#text")).toHaveValue("En ny original tekst.");
+    await lift();
+    await page.waitForTimeout(400);
+    await expect(page.locator("#checkPage")).toHaveText("Side 1 / 2");
+    await expect(states(page)).toHaveText(["Klar", "Klar"]);
+  });
+
+  test("Two quick taps confirm one page only; a later tap confirms the next", async ({ page }) => {
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+    await checkText(page);
+    await look(page);
+    const b = (await page.locator("#checkNext").boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y);
+    await expect(page.locator("#checkPage")).toHaveText("Side 2 / 3");
+    await look(page);
+    await expect(states(page)).toHaveText(["Tjekket", "Klar", "Klar"]);
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+    await expect.poll(() => storedChecks(page)).toEqual([true, true, false]);
+  });
+});
