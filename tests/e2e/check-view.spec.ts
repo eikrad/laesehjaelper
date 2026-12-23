@@ -694,4 +694,25 @@ test.describe("Taps that arrive late or twice", () => {
     await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
     await expect.poll(() => storedChecks(page)).toEqual([true, true, false]);
   });
+
+  for (const [name, width, height] of [["phone", 360, 780], ["tablet", 820, 1180]] as const) {
+    test(`On a ${name}, a second quick tap on the last page does not press what the bottom bar shows next`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openRecognisedBook(page, ["side-da.jpg"]);
+      await checkText(page);
+      await look(page);
+      const b = (await page.locator("#checkNext").boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y);
+      await expect(states(page)).toHaveText(["Tjekket"]);
+      await page.waitForTimeout(400);
+      await expect(page.locator("#reader .pageview"), "the finished page").toBeVisible();
+      await expect(page.locator("#compareBtn")).not.toHaveClass(/on/);
+      await expect(page.locator("#checkTextBtn")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#text"), "the keyboard goes on at once").toBeVisible();
+      await confirm(page); await look(page);
+      await page.locator("#compareBtn").tap();
+      await expect(page.locator("#reader .origfull"), "a later tap counts").toBeVisible();
+    });
+  }
 });

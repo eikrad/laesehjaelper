@@ -477,6 +477,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   let swallowClick = false;
   document.addEventListener("pointerdown", e => {
     swallowClick = false;
+    // The second of two quick taps on the last page to check: the bar has other buttons in this place now (#208).
+    if (taps.repeats() && Math.hypot(e.clientX - lastCheckTap.x, e.clientY - lastCheckTap.y) < 48) {
+      e.preventDefault(); e.stopPropagation(); swallowClick = true;
+      return;
+    }
     if (!settingsOpen() || sidePanel() || (e.target as Element).closest("#settings, #dock, #setBtn, #focusBtn")) return;
     e.preventDefault(); e.stopPropagation();
     showSettings(false); swallowClick = true;
@@ -865,7 +870,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
-  $("checkActions").addEventListener("pointerdown", () => taps.press());
+  /** Where the check view's buttons were last tapped, in screen pixels. */
+  let lastCheckTap = { x: 0, y: 0 };
+  $("checkActions").addEventListener("pointerdown", e => { taps.press(); lastCheckTap = { x: e.clientX, y: e.clientY }; });
   $("checkActions").addEventListener("keydown", e => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) taps.press(); });
   $("checkActions").addEventListener("click", () => taps.release());   // "Crop again" uses its press up as well.
   // A finger lifted elsewhere, or that began to scroll, has given its tap up.
