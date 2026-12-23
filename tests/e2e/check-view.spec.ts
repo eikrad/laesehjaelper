@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storedPages } from "./helpers";
+import { bookAction, checkText, failPageWrites, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // Checking a book (#208): the page photo and its recognised text together, page by page.
 // The fake text recognition must not come from the service worker's cache.
@@ -369,7 +369,7 @@ test("Pages still being recognised can be skipped one after another; skipping ch
     await look(page); await page.locator("#checkSkip").click();
   }
   await expect(page.locator("#checkPage")).toBeHidden();
-  await expect(step(page, 3), "a page without text has no main action to go on from").toBeFocused();
+  await expect(page.locator("#pageMenuBtn"), "a page without text has no main action to go on from").toBeFocused();
   await expect(page.locator("#toast"), "not every page is checked").not.toHaveClass(/show/);
   await expect(states(page)).toHaveText(["Tjekket", "Teksten genkendes …", "Venter på genkendelse …"]);
   await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
@@ -471,6 +471,172 @@ test("The keyboard confirms, skips and never runs through the book while a key i
   await expect(states(page)).toHaveText(["Tjekket", "Tjekket", "Teksten genkendes …", "Tjekket"]);
 });
 
+// The same book open in two tabs: a tab left behind must not put its older copy over newer work (#208).
+/** Open the page shown in `page` in a second tab. */
+async function secondTab(page: Page) {
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  return other;
+}
+/** The stored book record and the IDs of all stored pages, also of pages that are in no book. */
+const storedBook = (page: Page) => page.evaluate(async () => {
+  const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+  const tx = db.transaction(["books", "pages"]), books = tx.objectStore("books").getAll(), keys = tx.objectStore("pages").getAllKeys();
+  await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); });
+  db.close();
+  return { title: books.result[0].title as string, pageIds: books.result[0].pageIds as string[], lastPage: books.result[0].lastPage as number, pages: keys.result as string[] };
+});
+
+test("Confirming a page that was corrected in another tab keeps the correction and asks to check it again", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await checkText(other); await other.fill("#text", "Rettet i en anden fane.");
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane.");
+  await confirm(page);
+  await expect(page.locator("#checkPage"), "going on does not wait for the device").toHaveText("Side 2 / 2");
+  await page.waitForTimeout(400);   // Time enough to save.
+  expect((await storedPages(page)).map(p => [p.text === "Rettet i en anden fane.", !!p.checked])).toEqual([[true, false], [false, false]]);
+  await expect(page.locator("#toast")).toHaveText("Side 1 er blevet ændret i en anden fane. Tjek den igen.");
+  await expect(states(page)).toHaveText(["Klar", "Klar"]);
+  // The adult now sees the newer text, and can confirm that one.
+  await step(page, 1).click();
+  await expect(page.locator("#text")).toHaveValue("Rettet i en anden fane.");
+  await confirm(page);
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "Rettet i en anden fane.", !!p.checked])).toEqual([[true, true], [false, false]]);
+});
+
+test("Confirming a page that was deleted in another tab does not bring it back", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await pageAction(other, "deletePageBtn", 0);
+  await pageAction(other, "deletePageBtn", 0);   // Only the latest deletion can be undone; the first is final now.
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-2"], pages: ["recognised-1", "recognised-2"] });
+  await confirm(page);   // Gone from the device.
+  await page.waitForTimeout(400);   // Time enough to save.
+  expect(await storedBook(page)).toMatchObject({ pageIds: ["recognised-2"], pages: ["recognised-1", "recognised-2"] });
+  await expect(page.locator("#toast")).toHaveText("Side 1 er blevet slettet i en anden fane.");
+  await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+  await confirm(page);   // Still there for Undo, but no page of the book.
+  await expect(page.locator("#toast")).toHaveText("Side 2 er blevet slettet i en anden fane.");
+  expect(await storedBook(page)).toMatchObject({ pageIds: ["recognised-2"], lastPage: 0, pages: ["recognised-1", "recognised-2"] });
+});
+
+test("Confirming and skipping keep the title and the page order from another tab", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, {}]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await other.route("**/tesseract.min.js", route => route.abort());
+  await openWorkshop(other); await other.fill("#bookTitle", "Ny titel");
+  await pageAction(other, "pageLaterBtn", 0);
+  const newer = { title: "Ny titel", pageIds: ["recognised-1", "recognised-0", "recognised-2"] };
+  await expect.poll(() => storedBook(page)).toMatchObject(newer);
+  await confirm(page);
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.id, !!p.checked])).toEqual([["recognised-1", false], ["recognised-0", true], ["recognised-2", false]]);
+  expect(await storedBook(page), "the book opens where checking stopped, wherever that page is now").toMatchObject({ ...newer, lastPage: 0 });
+  await look(page); await page.locator("#checkSkip").click();
+  await expect.poll(() => storedBook(page)).toMatchObject({ ...newer, lastPage: 2 });
+});
+
+test("Undo in the text field changes only the page it was typed on, also when the next page has the same text", async ({ page }) => {
+  await seedBooks(page, [{ id: "undo", title: "Fortryd", texts: ["abc", "abcd"] }]);
+  await page.locator(".book").click();
+  await checkText(page);
+  const text = page.locator("#text"), texts = async () => (await storedPages(page)).map(p => p.text);
+  await text.focus(); await page.keyboard.press("End"); await page.keyboard.type("d");
+  await expect.poll(texts).toEqual(["abcd", "abcd"]);
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await text.focus(); await page.keyboard.press("Control+z");
+  await expect(text).toHaveValue("abcd");
+  await page.keyboard.press("End"); await page.keyboard.type("e");
+  await expect.poll(texts).toEqual(["abcd", "abcde"]);
+  // Drawing the same page again, here for another interface language, keeps what can be undone.
+  await setUiLanguage(page, "en");
+  await expect(page.getByRole("textbox", { name: "Page text", exact: true })).toHaveValue("abcde");
+  await text.focus(); await page.keyboard.press("Control+z");
+  await expect.poll(texts).toEqual(["abcd", "abcd"]);
+});
+
+test("A page that could not be saved keeps its \"Save again\" button when another page's recognition ends", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, {}]);
+  await checkText(page);
+  await recognising(page);
+  await failPageWrites(page);
+  await confirm(page);
+  const thumb = (n: number) => page.locator(".thumb").nth(n - 1).getByRole("button");
+  await expect(thumb(1)).toHaveCount(2);
+  await look(page); await page.locator("#checkSkip").click();
+  await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+  await finishRecognition(page, null);
+  await expect(thumb(2)).toHaveAccessibleName("Side 2, Genkendelsen mislykkedes.");
+  await expect(states(page)).toHaveText(["Tjekket", "Genkendelsen mislykkedes.", "Klar"]);
+  await expect(thumb(1).first()).toHaveAccessibleName("Side 1, Tjekket, Ikke gemt");
+  await expect(thumb(1).last()).toHaveAccessibleName("Gem igen");
+  await storageWorks(page);
+  await thumb(1).last().click();
+  await expect(thumb(1)).toHaveCount(1);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+});
+
+test("Skipping the last page of a long book leaves the keyboard on a control that can be seen", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });   // A tablet in landscape: the list is beside the page, and longer than the screen.
+  await heldRecognition(page);
+  await openRecognisedBook(page, Array.from({ length: 18 }, () => "side-da.jpg"), Array.from({ length: 18 }, (_, i) => (i === 17 ? { status: "wait" } : {})));
+  await checkText(page);
+  await step(page, 18).click();
+  await look(page);
+  await page.locator("#checkSkip").focus();
+  await page.keyboard.down("Enter"); await page.keyboard.down("Enter");   // Held a little too long.
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#checkPage")).toBeHidden();
+  await expect(page.locator("#pageMenuBtn")).toBeFocused();
+  await expect(page.locator("#pageMenu"), "a held key does not open the menu").toBeHidden();
+  const focused = (await page.locator(":focus").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+  expect(focused.y).toBeGreaterThanOrEqual(0);
+  expect(focused.y + focused.height).toBeLessThanOrEqual(bar.y);
+});
+
+for (const [name, width, height] of [["phone", 360, 780], ["tablet", 820, 1180]] as const) {
+  test(`On a ${name}, a page hidden by the reading setup cannot be confirmed: the button first uncovers it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+    await checkText(page);
+    const settings = page.locator("#settings");
+    for (const activate of [
+      () => page.locator("#checkNext").click(),
+      async () => { await page.locator("#checkNext").focus(); await page.keyboard.press("Enter"); },
+      // A second activation right away finds a page that has only just been uncovered.
+      () => page.evaluate(() => { const next = document.getElementById("checkNext")!; next.click(); next.click(); }),
+    ]) {
+      await bookAction(page, "bookReadingSetupBtn");
+      await expect(settings).toHaveClass(/open/);
+      await look(page);
+      await activate();
+      await expect(settings).not.toHaveClass(/open/);
+      await expect(page.locator("#checkPage")).toHaveText("Side 1 / 3");
+      await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+    }
+    await confirm(page);
+    await expect(page.locator("#checkPage")).toHaveText("Side 2 / 3");
+    await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+  });
+}
+
+test("The reading setup beside the page, on a wide screen, does not stand in the way of checking", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await bookAction(page, "bookReadingSetupBtn");
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await expect(page.locator("#settings")).toHaveClass(/open/);
+});
+
 // A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.
 test.describe("Taps that arrive late or twice", () => {
   test.use({ hasTouch: true });
@@ -528,4 +694,25 @@ test.describe("Taps that arrive late or twice", () => {
     await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
     await expect.poll(() => storedChecks(page)).toEqual([true, true, false]);
   });
+
+  for (const [name, width, height] of [["phone", 360, 780], ["tablet", 820, 1180]] as const) {
+    test(`On a ${name}, a second quick tap on the last page does not press what the bottom bar shows next`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openRecognisedBook(page, ["side-da.jpg"]);
+      await checkText(page);
+      await look(page);
+      const b = (await page.locator("#checkNext").boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y);
+      await expect(states(page)).toHaveText(["Tjekket"]);
+      await page.waitForTimeout(400);
+      await expect(page.locator("#reader .pageview"), "the finished page").toBeVisible();
+      await expect(page.locator("#compareBtn")).not.toHaveClass(/on/);
+      await expect(page.locator("#checkTextBtn")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#text"), "the keyboard goes on at once").toBeVisible();
+      await confirm(page); await look(page);
+      await page.locator("#compareBtn").tap();
+      await expect(page.locator("#reader .origfull"), "a later tap counts").toBeVisible();
+    });
+  }
 });

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { fixture, fresh, goShelf, openWorkshop, storedPages } from "./helpers";
+import { failPageWrites, fixture, fresh, goShelf, openWorkshop, storageWorks, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -10,20 +10,6 @@ async function withoutRecognition(page: Page) {
     "window.Tesseract = { createWorker: async () => new Promise(() => {}) };",
   }));
 }
-
-/** Device storage refuses page writes until `storageWorks()` is called, as when the device is full. */
-async function failPageWrites(page: Page) {
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    const state = { failing: true };
-    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
-      if (state.failing && this.name === "pages") throw new DOMException("The device is full.", "QuotaExceededError");
-      return put.apply(this, args);
-    };
-    Object.assign(window, { storageWorks: () => { state.failing = false; } });
-  });
-}
-const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());
 
 async function choosePhotos(page: Page, count: number) {
   await page.setInputFiles("#file", Array.from({ length: count }, () => fixture("side-da.jpg")));

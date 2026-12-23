@@ -76,7 +76,7 @@ Das Projekt ist in TypeScript geschrieben (strict).
 - `src/layout.ts`: macht aus dem rohen OCR-Ergebnis saubere Textzeilen und Absätze mit Position (filtert Bildrauschen)
 - `src/pagedetect.ts`: findet die Seite auf dem Foto und entzerrt sie (OpenCV), auch gewölbte Seiten
 - `src/pagecurve.ts`: passt glatte Kantenkurven an den erkannten Seitenumriss an
-- `src/page-check.ts`: Status der Seiten, der Weg durch ein Buch beim Prüfen und welche Tipps zählen
+- `src/page-check.ts`: Status der Seiten, der Weg durch ein Buch beim Prüfen und welche Berührungen als Bestätigung zählen
 - `src/silben.ts`: Silbentrennung (Dänisch, Deutsch, Englisch)
 - `src/syllable-words.ts`: geprüfte Wortkorrekturen für Lesesilben
 - `src/guide.ts`, `src/guide-view.ts`: sichtbare Textzeilen und die optionale Zeilenhilfe

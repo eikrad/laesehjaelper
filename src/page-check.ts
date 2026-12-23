@@ -47,7 +47,7 @@ const SETTLE_MS = 500;
  */
 export function createTapGuard<P>(now: () => number) {
   interface Shown { page: P; version: number; action: string; since: number }
-  let shown: Shown | null = null, pressed: { on: Shown | null; settled: boolean } | null = null;
+  let shown: Shown | null = null, pressed: { on: Shown | null; settled: boolean } | null = null, acceptedAt = -Infinity;
   const settled = () => !!shown && now() - shown.since >= SETTLE_MS;
   return {
     /** The page, the version of its text and the action now on screen; drawing the same again changes nothing. */
@@ -64,7 +64,11 @@ export function createTapGuard<P>(now: () => number) {
     accepts(page: P, version: number, action: string): boolean {
       const press = pressed ?? { on: shown, settled: settled() };
       pressed = null;
-      return press.settled && press.on === shown && shown?.page === page && shown.version === version && shown.action === action;
+      const accepted = press.settled && press.on === shown && shown?.page === page && shown.version === version && shown.action === action;
+      if (accepted) acceptedAt = now();
+      return accepted;
     },
+    /** Whether an accepted tap has only just closed the check view, so that a second one was still meant for its buttons. */
+    repeats: () => !shown && now() - acceptedAt < SETTLE_MS,
   };
 }

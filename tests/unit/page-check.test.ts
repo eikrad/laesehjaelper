@@ -105,4 +105,17 @@ describe("A tap counts only for what the adult has seen", () => {
     taps.show(first, 1, "confirm"); taps.press();
     expect(taps.accepts(first, 1, "confirm")).toBe(false);
   });
+  it("Knows the second of two quick taps after the first one closed the check view", () => {
+    const { taps, wait } = guard();
+    taps.show(first, 1, "confirm"); wait(600);
+    expect(taps.repeats(), "nothing accepted yet").toBe(false);
+    taps.press(); taps.accepts(first, 1, "confirm");
+    taps.show(second, 1, "confirm"); wait(150);
+    expect(taps.repeats(), "the next page refuses it by itself").toBe(false);
+    wait(500); taps.press(); taps.accepts(second, 1, "confirm"); taps.hide();
+    wait(150);
+    expect(taps.repeats()).toBe(true);
+    wait(400);
+    expect(taps.repeats()).toBe(false);
+  });
 });

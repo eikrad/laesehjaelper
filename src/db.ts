@@ -31,6 +31,9 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
   });
 }
 
+/** A stored record's revision; "" for one stored before pages had revisions, undefined when nothing is stored. */
+const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
+
 export const DB = {
   /** Compare and replace in one transaction: another tab's edits and deletions always win. */
   replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined): Promise<boolean> => {
@@ -40,7 +43,7 @@ export const DB = {
       let replaced = false;
       const r = store.get(page.id);
       r.onsuccess = () => {
-        if (!r.result || r.result.revision !== expectedRevision) return;
+        if (!r.result || revisionOf(r.result) !== (expectedRevision ?? "")) return;
         store.put(page); replaced = true;
       };
       tx.oncomplete = () => resolve(replaced);
@@ -61,6 +64,36 @@ export const DB = {
       } catch (e) {
         failure = e; tx.abort();
       }
+    });
+  },
+  /**
+   * Go on in a book that another tab may have changed: in one transaction, put its position on the stored
+   * book record (or on `held`, a record not stored yet) and store pages of that book whose stored revision
+   * still is the `known` one (as from revisionOf). Every other page is left alone: returns, by ID, what is
+   * stored instead, or null for a page that was deleted.
+   */
+  resumeBook: async <T extends { id?: string; revision?: string }>(
+    bookId: string, held: { pageIds: string[] } | null, position: { pageId: string; updated: number }, pages: readonly { record: T; known: string | undefined }[],
+  ): Promise<Map<string, T | null>> => {
+    const d = await open();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(["books", "pages"], "readwrite"), books = tx.objectStore("books"), store = tx.objectStore("pages");
+      const newer = new Map<string, T | null>();
+      const b = books.get(bookId);
+      b.onsuccess = () => {
+        const book = held ?? b.result, ids: string[] = book?.pageIds ?? [], at = ids.indexOf(position.pageId);
+        if (book) books.put({ ...book, ...(at < 0 ? {} : { lastPage: at }), updated: position.updated });
+        for (const { record, known } of pages) {
+          const id = record.id!, r = store.get(id);
+          r.onsuccess = () => {
+            if (!ids.includes(id)) newer.set(id, null);
+            else if (revisionOf(r.result) !== known) newer.set(id, r.result ?? null);
+            else store.put(record);
+          };
+        }
+      };
+      tx.oncomplete = () => resolve(newer);
+      tx.onabort = () => reject(tx.error);
     });
   },
   put: <T>(store: StoreName, value: T) => run(store, "readwrite", (o) => o.put(value)),

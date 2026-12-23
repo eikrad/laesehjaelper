@@ -6,23 +6,36 @@
 // another, in the order they were asked for. Deletion wins: a deleted page or book is never written
 // again, not even by a save that was already waiting.
 //
+// Going on in a book while checking it (`resume`) changes no content, so it never replaces what another
+// tab has stored since: it keeps the stored page list and title, and leaves newer or deleted pages alone.
+//
 // A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
 
 export type SaveResult = "saved" | "unsaved" | "skipped";
 
+/** Where a book was left. */
+export interface Position { pageId: string; updated: number }
+
 /** Device storage, as the library uses it. */
-export interface LibraryStore<B, R> {
+export interface LibraryStore<P, B, R> {
   /** Store the page records and, if given, the book record, all in one transaction. */
   write(book: B | null, pages: readonly R[]): Promise<void>;
+  /**
+   * Put the position on the stored book, or on the given record, and store the pages this tab knows the
+   * latest version of. Returns what is stored instead of the others, by page ID; null when it was deleted.
+   */
+  resume(bookId: string, book: B | null, position: Position, pages: readonly { pg: P; rec: R }[]): Promise<Map<string, R | null>>;
   /** Delete page records and, if given, the book record. */
   remove(pageIds: readonly string[], bookId?: string): Promise<void>;
 }
 
 export interface LibraryDeps<P, B, R> {
-  store: LibraryStore<B, R>;
+  store: LibraryStore<P, B, R>;
   /** The record to store for a page; null when the page changed meanwhile and a newer save follows. */
   encode(pg: P, bookId: string): Promise<R | null>;
+  /** A page's record is stored now. */
+  saved(pg: P, rec: R): void;
   /** A write or deletion failed. */
   failed(error: unknown): void;
   /** The unsaved state of a book changed. */
@@ -36,11 +49,16 @@ export interface Unsaved<P, B> {
   pages: P[];
 }
 
-export interface Library<P, B> {
+export interface Library<P, B, R> {
   /** Save a page of its book (`bookId`). */
   save(pg: P): Promise<SaveResult>;
   /** Save the book record as it is now, together with the given pages. */
   saveBook(book: B, pages?: readonly P[]): Promise<SaveResult>;
+  /**
+   * Save where a book was left and, if given, a page confirmed there, on top of what another tab may have
+   * stored since. Returns the newer record that kept the page from being saved, or null if it was deleted.
+   */
+  resume(bookId: string, position: Position, confirmed?: P): Promise<R | null | undefined>;
   /** Try once more to save a book's unsaved pages and record. */
   retry(bookId: string): Promise<SaveResult>;
   remove(pg: P): Promise<void>;
@@ -56,7 +74,7 @@ export interface Library<P, B> {
 interface PageLike { id?: string; bookId?: string | null }
 interface BookLike { id: string; pageIds: string[] }
 
-export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B> {
+export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B, R> {
   const unsaved = new Map<string, Unsaved<P, B>>();
   const removedPages = new Set<string>();
   const removedBooks = new Set<string>();
@@ -90,7 +108,11 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return before !== e.pages.length + (e.book ? 1 : 0);
   }
 
-  async function write(bookId: string, book: B | null, asked: readonly P[]): Promise<SaveResult> {
+  /** Save a book's record and pages with what is still unsaved of it. `put` returns the pages it did not store, by ID. */
+  async function write(
+    bookId: string, book: B | null, asked: readonly P[],
+    put?: (record: B | null, pages: { pg: P; rec: R }[]) => Promise<ReadonlyMap<string, unknown>>,
+  ): Promise<SaveResult> {
     if (removedBooks.has(bookId)) return "skipped";
     const e = unsaved.get(bookId);
     // A newer book record replaces an unsaved older one.
@@ -104,20 +126,27 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     // Pages or the book may have been deleted while their records were being made.
     if (removedBooks.has(bookId)) return "skipped";
     const written = encoded.filter(({ pg }) => !isRemoved(pg));
-    if (!record && !written.length) return "skipped";
+    if (!put && !record && !written.length) return "skipped";
+    let stored = written;
     try {
-      await deps.store.write(record, written.map(w => w.rec));
+      if (put) {
+        const left = await put(record, written);
+        stored = written.filter(({ pg }) => !left.has(pg.id!));
+      } else await deps.store.write(record, written.map(w => w.rec));
     } catch (err) {
       if (removedBooks.has(bookId)) return "skipped";
-      const u = entry(bookId);
-      for (const { pg } of written) if (!u.pages.includes(pg) && !isRemoved(pg)) u.pages.push(pg);
-      if (record) u.book = record;
+      if (record || written.length) {
+        const u = entry(bookId);
+        for (const { pg } of written) if (!u.pages.includes(pg) && !isRemoved(pg)) u.pages.push(pg);
+        if (record) u.book = record;
+      }
       deps.failed(err);
       deps.changed(bookId);
       return "unsaved";
     }
+    for (const { pg, rec } of stored) deps.saved(pg, rec);
     // Writes for a book run in order, so a stored record is never older than an unsaved one.
-    if (forget(bookId, written.map(w => w.pg), !!record)) deps.changed(bookId);
+    if (forget(bookId, stored.map(w => w.pg), !!record)) deps.changed(bookId);
     return "saved";
   }
 
@@ -131,6 +160,12 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
       if (removedBooks.has(book.id)) return Promise.resolve("skipped");
       const snapshot = { ...book, pageIds: [...book.pageIds] };
       return queued(book.id, () => write(book.id, snapshot, pages));
+    },
+    async resume(bookId, position, confirmed) {
+      let newer: ReadonlyMap<string, R | null> = new Map();
+      await queued(bookId, () => write(bookId, null, confirmed ? [confirmed] : [],
+        async (record, pages) => newer = await deps.store.resume(bookId, record, position, pages)));
+      return confirmed && newer.get(confirmed.id!);
     },
     retry(bookId) {
       return queued(bookId, () => write(bookId, null, []));

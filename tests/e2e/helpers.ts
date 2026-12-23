@@ -282,3 +282,18 @@ export async function pageAction(page: Page, id: string, index?: number) {
   if (await page.locator("#pageMenu").isHidden()) await page.click("#pageMenuBtn");
   await page.click(`#${id}`);
 }
+
+/** Device storage refuses page writes until `storageWorks()` is called, as when the device is full. */
+export async function failPageWrites(page: Page) {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    const state = { failing: true };
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+      if (state.failing && this.name === "pages") throw new DOMException("The device is full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+    Object.assign(window, { storageWorks: () => { state.failing = false; } });
+  });
+}
+/** Let page writes succeed again after failPageWrites(). */
+export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());
