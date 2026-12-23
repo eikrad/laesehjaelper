@@ -1522,10 +1522,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
     box.scrollTop += item.top + item.height / 2 - (list.top + list.height / 2);
   }
   window.addEventListener("resize", revealSelected);
+  /** The buttons that open the pages, in book order; an unsaved page also has a "Save again" button. */
+  const steps = () => [...$("thumbs").querySelectorAll<HTMLElement>(".thumb > button:first-child")];
   function renderThumbs() {
     const box = $("thumbs"), { scrollLeft, scrollTop } = box;
     // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
-    const focused = [...box.querySelectorAll(".thumb > button:first-child")].indexOf(document.activeElement as Element);
+    const focused = steps().indexOf(document.activeElement as HTMLElement);
     box.innerHTML = "";
     if (view !== "workshop") { revealed = {}; return; }   // Only the workshop shows the page list; thumbnails can be large photos.
     pages.forEach((pg, i) => {
@@ -1555,7 +1557,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     add.querySelector("svg")!.setAttribute("aria-hidden", "true");
     add.onclick = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
     box.append(add);
-    if (focused >= 0) box.querySelectorAll<HTMLElement>(".thumb > button:first-child")[focused]?.focus({ preventScroll: true });
+    if (focused >= 0) steps()[focused]?.focus({ preventScroll: true });
     box.scrollTo(scrollLeft, scrollTop);
     if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking) return;
     revealed = { pg: pages[cur], at: cur, checking };
@@ -1568,7 +1570,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Show a page's new recognition status without redrawing every thumbnail. */
   function renderThumbStatus(pg: Page) {
-    const b = $("thumbs").querySelectorAll<HTMLElement>(".thumb > button")[pages.indexOf(pg)];
+    const b = steps()[pages.indexOf(pg)];
     if (b) setThumbStatus(b, pg);
   }
 

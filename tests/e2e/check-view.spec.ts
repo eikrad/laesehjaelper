@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storedPages } from "./helpers";
+import { bookAction, checkText, failPageWrites, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // Checking a book (#208): the page photo and its recognised text together, page by page.
 // The fake text recognition must not come from the service worker's cache.
@@ -559,6 +559,28 @@ test("Undo in the text field changes only the page it was typed on, also when th
   await expect(page.getByRole("textbox", { name: "Page text", exact: true })).toHaveValue("abcde");
   await text.focus(); await page.keyboard.press("Control+z");
   await expect.poll(texts).toEqual(["abcd", "abcd"]);
+});
+
+test("A page that could not be saved keeps its \"Save again\" button when another page's recognition ends", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, {}]);
+  await checkText(page);
+  await recognising(page);
+  await failPageWrites(page);
+  await confirm(page);
+  const thumb = (n: number) => page.locator(".thumb").nth(n - 1).getByRole("button");
+  await expect(thumb(1)).toHaveCount(2);
+  await look(page); await page.locator("#checkSkip").click();
+  await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+  await finishRecognition(page, null);
+  await expect(thumb(2)).toHaveAccessibleName("Side 2, Genkendelsen mislykkedes.");
+  await expect(states(page)).toHaveText(["Tjekket", "Genkendelsen mislykkedes.", "Klar"]);
+  await expect(thumb(1).first()).toHaveAccessibleName("Side 1, Tjekket, Ikke gemt");
+  await expect(thumb(1).last()).toHaveAccessibleName("Gem igen");
+  await storageWorks(page);
+  await thumb(1).last().click();
+  await expect(thumb(1)).toHaveCount(1);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
 });
 
 // A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.
