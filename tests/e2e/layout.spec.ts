@@ -408,6 +408,70 @@ test("The reading header shows a readable page position and more than one line's
   }
 });
 
+test("My practice words is an icon in the reading bar and takes no room above the book page", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg"]);
+  const paper = page.locator("#reader .pageview"), practice = page.locator("#dock").getByRole("button", { name: "Mine øveord", exact: true });
+  await expectPageOnScreen(page);
+  const before = (await paper.boundingBox())!;
+  await expect(practice).toHaveCount(0);
+  await toggleReadingSetup(page); await page.click('#practiceSet button[data-v="an"]'); await toggleReadingSetup(page);
+  await expect(practice).toBeVisible();
+  await expect(practice).toHaveText("");
+  await expect(practice.locator("svg")).toBeVisible();
+  await expectPageOnScreen(page);
+  expect((await paper.boundingBox())!.y, "the page starts where it did").toBeCloseTo(before.y, 0);
+  await practice.click();
+  await expect(page.locator("#practiceReview")).toBeVisible();
+});
+
+test("The optional tools in the reading bar never overlap, in every language, alone, together and with line help", async ({ page }, info) => {
+  await seedBooks(page, [{ id: "bar", title: "Prøvebog", texts: ["En lille mus bor her. Solen skinner.", "En ny side."] }]);
+  await page.locator(".book").click();
+  await openWorkshop(page); await pageAction(page, "phraseEdit");
+  await page.locator('#phraseEditor button[data-after="2"]').click();
+  await page.click("#phraseSave"); await page.click("#readBookBtn");
+  const size = page.viewportSize()!;
+  // The narrowest tablet in portrait (744 px) sits between the phone and the tablet project.
+  const widths = info.project.name === "tablet-portrait" ? [size.width, 744] : [size.width];
+  const set = (id: string, on: boolean) => page.evaluate(([id, v]) => document.querySelector<HTMLElement>(`#${id} [data-v="${v}"]`)!.click(), [id, on ? "an" : "aus"]);
+  async function check(ids: string[], name: string) {
+    for (const id of ids) await expect(page.locator(id), `${name}: ${id}`).toBeVisible();
+    await expect(async () => {
+      const boxes = await page.locator("#dock button:visible").evaluateAll(bs => bs.map(b => ({ id: b.id || b.className, ...b.getBoundingClientRect().toJSON() as DOMRect })));
+      const viewport = page.viewportSize()!;
+      const problems = boxes.flatMap((a, i) => [
+        ...(a.x < 0 || a.x + a.width > viewport.width || a.y + a.height > viewport.height ? [`${a.id} leaves the screen`] : []),
+        ...(a.width < 48 || a.height < 48 ? [`${a.id} is small`] : []),
+        ...boxes.slice(i + 1).filter(b => overlap(a, b)).map(b => `${a.id} covers ${b.id}`),
+      ]);
+      expect(problems, name).toEqual([]);
+      const texts = await page.locator("#dock button:visible").evaluateAll(bs => bs.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id));
+      expect(texts, `${name}: labels fit their buttons`).toEqual([]);
+    }).toPass({ timeout: 3000 });
+    expect(await sidewaysScroll(page), name).toBe(0);
+  }
+  const names = { da: ["Mine øveord", "Vis læsegrupper", "Snak om siden"], de: ["Meine Übungswörter", "Sinngruppen zeigen", "Sprecht über die Seite"], en: ["My practice words", "Show phrase cues", "Talk about the page"] };
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: size.height });
+    for (const [ui, [practice, phrases, together]] of Object.entries(names)) {
+      await setUiLanguage(page, ui);
+      const main = ["#readBtn", "#guideBtn"];
+      await set("practiceSet", false); await set("togetherSet", false);
+      await check([...main, "#phraseToggle"], `${ui} ${width}: one extra`);
+      expect((await page.locator("#dock").boundingBox())!.height, `${ui} ${width}: one extra still fits in one row`).toBeLessThanOrEqual(76);
+      await set("practiceSet", true); await set("togetherSet", true);
+      const all = [...main, "#practiceOpen", "#phraseToggle", "#togetherBtn"];
+      await check(all, `${ui} ${width}: three extras`);
+      const dock = page.locator("#dock");
+      for (const name of [practice, phrases, together]) await expect(dock.getByRole("button", { name, exact: true })).toHaveText("");
+      await page.click("#guideBtn");
+      await check([...all, "#guideTools"], `${ui} ${width}: three extras and line help`);
+      if (ui === "de") await dock.screenshot({ path: info.outputPath(`bar-${width}.png`) });
+      await page.click("#guideBtn");
+    }
+  }
+});
+
 test("Reading aids from the reader's adult entry shows the syllable aid and who it affects on screen, in every language (#267)", async ({ page }) => {
   await seedBooks(page, [{ id: "aids-layout", title: "En prøvebog", texts: ["Den lille mus løber hjem."] }]);
   await page.locator(".book").click();

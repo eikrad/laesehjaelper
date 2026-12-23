@@ -410,7 +410,7 @@ body.checking #thumbs .add { display: none; }
 .dock > button, .reading-tools button { border: 0; background: none; color: inherit; min-height: 48px; min-width: 48px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 4px 10px; font-size: 14px; font-weight: 700; }
 .dock > button:disabled, .reading-tools button:disabled { opacity: .35; cursor: default; }
 .dock > button.on, .reading-tools button.on, #togetherBtn[aria-expanded="true"] { background: #dfe6ff; box-shadow: inset 0 0 0 2px var(--blue); }
-.reading-tools { display: flex; align-items: center; justify-content: center; gap: 12px; flex: 1; min-width: 0; }
+.reading-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; flex: 1; min-width: 0; }
 .reading-helpers { display: flex; align-items: center; gap: 8px; }
 .dock .reading-helpers button { background: white; min-height: 56px; min-width: 132px; box-shadow: inset 0 0 0 1px var(--line); }
 .dock .reading-helpers button.on { background: #dfe6ff; box-shadow: inset 0 0 0 2px var(--blue); }
@@ -422,11 +422,14 @@ body.checking #thumbs .add { display: none; }
 .dock .guide-tools { position: static; transform: none; padding: 0; gap: 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; max-width: none; }
 .dock .guide-tools span { font-size: 13px; }
 @media (max-width: 700px) {
-  .reading-tools { flex-wrap: wrap; gap: 4px; }
+  .reading-tools { gap: 4px; }
   .reading-helpers { gap: 6px; }
   .dock .reading-helpers button { min-width: 94px; min-height: 58px; flex-direction: column; gap: 2px; padding: 3px 5px; font-size: 11px; }
   #guideControls:has(.guide-tools:not([hidden])) { flex-basis: 100%; display: flex; justify-content: center; }
 }
+
+/* On a small phone, one optional activity still fits beside the helpers. */
+@media (max-width: 400px) { .dock .reading-helpers button { min-width: 84px; } }
 
 /* Settings sheet above the toolbar */
 .settings {
@@ -620,7 +623,7 @@ body.reading .bookbar { min-height: 48px; margin: 0 0 4px; gap: 4px; flex-wrap: 
   body.reading #reader.comparing { background: #e9ebef; }
   body.reading #reader.comparing .origfull { width: auto; max-width: 100%; max-height: var(--available-page-height, calc(100dvh - 128px)); margin: 0 auto; }
 }
-.reading-activities { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
+.reading-activities { display: flex; gap: 4px; }
 .reading-activities:not(:has(button:not([hidden]))) { display: none; }
 .bookbar > button { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; padding: 0; border: 0; background: none; border-radius: 10px; }
 /* Where the child is in the book, readable at arm's length; a long title uses two lines and gives way first (#203). */
@@ -683,6 +686,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></symbol>
   <symbol id="i-talk" viewBox="0 0 24 24"><path d="M5 4.5h14a2 2 0 0 1 2 2V15a2 2 0 0 1-2 2h-6.5L8 20.5V17H5a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01"/></symbol>
   <symbol id="i-adult" viewBox="0 0 24 24"><circle cx="8.5" cy="6" r="3"/><path d="M3 20v-4.5a5.5 5.5 0 0 1 9.5-3.8"/><circle cx="17" cy="12.5" r="2.2"/><path d="M12.8 20v-.6a4.2 4.2 0 0 1 8.4 0v.6"/></symbol>
+  <symbol id="i-practice" viewBox="0 0 24 24"><path d="M7.5 7V5.5A1.5 1.5 0 0 1 9 4h10.5A1.5 1.5 0 0 1 21 5.5V13a1.5 1.5 0 0 1-1.5 1.5H18"/><rect x="3" y="8.5" width="13.5" height="11" rx="1.5"/><path d="M6.5 14h6.5"/></symbol>
+  <symbol id="i-phrase" viewBox="0 0 24 24"><path d="M2.5 12h6M15.5 12h6M10 18l4-12"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
   <!-- Self-made picture for the start example: an apple tree with a hedgehog underneath. -->
   <symbol id="ex-picture" viewBox="0 0 120 64"><rect width="120" height="64" fill="#e8f1fb"/><path d="M0 50q60-12 120 0v14H0z" fill="#b9dba0"/><rect x="74" y="26" width="7" height="26" rx="2" fill="#9a6b45"/><circle cx="77" cy="20" r="17" fill="#6fae5c"/><circle cx="70" cy="16" r="2.6" fill="#d9473b"/><circle cx="84" cy="22" r="2.6" fill="#d9473b"/><circle cx="76" cy="27" r="2.6" fill="#d9473b"/><path d="M30 54q2-14 16-14t16 14z" fill="#8a6a50"/><path d="M34 46l-3-5M40 42l-1-6M47 41l1-6M54 44l3-5" stroke="#5e4736" stroke-width="2" stroke-linecap="round"/><path d="M60 54q6-1 7-5-5-3-9 1z" fill="#d9b48f"/><circle cx="63" cy="50" r="1" fill="#1d2131"/></symbol>
@@ -834,10 +839,6 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       </div>
     </section>
     <p class="workshop-only batch-notice" id="batchNotice" role="status"></p>
-    <div class="reading-activities reading-only">
-      <button id="phraseToggle" class="btn-ghost small" hidden aria-pressed="false"></button>
-      <button id="practiceOpen" class="btn-ghost small" data-t="practiceTitle" hidden></button>
-    </div>
     <div class="workshop-grid">
     <div class="thumbs" id="thumbs"></div>
     <section class="selected-page">
@@ -948,9 +949,14 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       <button class="read" id="readBtn"></button>
       <button class="reading-only" id="guideBtn" aria-pressed="false" aria-controls="reader"><span class="guide-picture" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span id="guideBtnLabel" data-t="guideQuick"></span></button>
     </div>
+    <!-- Optional activities, each off until an adult turns it on: icons here, not a row above the page (#203). -->
+    <div class="reading-activities">
+      <button id="practiceOpen" data-ta="practiceTitle" hidden><svg class="i" aria-hidden="true"><use href="#i-practice"/></svg></button>
+      <button id="phraseToggle" data-ta="phraseShow" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-phrase"/></svg></button>
+      <button id="togetherBtn" data-ta="togetherTitle" aria-expanded="false" aria-controls="together" hidden><svg class="i" aria-hidden="true"><use href="#i-talk"/></svg></button>
+    </div>
     <div id="guideControls"></div>
   </div>
-  <button id="togetherBtn" data-ta="togetherTitle" aria-expanded="false" aria-controls="together" hidden><svg class="i"><use href="#i-talk"/></svg></button>
   <button id="compareBtn"><svg class="i"><use href="#i-eye"/></svg></button>
   <button class="keep" id="next" data-ta="nextPage"><svg class="i"><use href="#i-next"/></svg></button>
   <!-- Checking a page (#208). Confirm and Skip are two buttons in one place: which one shows depends on the page. -->
