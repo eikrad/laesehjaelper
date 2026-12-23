@@ -35,15 +35,15 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
 const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
 
 export const DB = {
-  /** Compare and replace in one transaction: another tab's edits and deletions always win. */
-  replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined): Promise<boolean> => {
+  /** Compare and replace in one transaction: another tab's edits, checks and deletions always win. */
+  replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined, wasChecked = false): Promise<boolean> => {
     const d = await open();
     return new Promise((resolve, reject) => {
       const tx = d.transaction("pages", "readwrite"), store = tx.objectStore("pages");
       let replaced = false;
       const r = store.get(page.id);
       r.onsuccess = () => {
-        if (!r.result || revisionOf(r.result) !== (expectedRevision ?? "")) return;
+        if (!r.result || revisionOf(r.result) !== (expectedRevision ?? "") || !!r.result.checked !== wasChecked) return;
         store.put(page); replaced = true;
       };
       tx.oncomplete = () => resolve(replaced);
@@ -66,31 +66,34 @@ export const DB = {
       }
     });
   },
+  /** One stored page. */
+  page: <T>(id: string) => run("pages", "readonly", (o) => o.get(id) as IDBRequest<T | undefined>),
   /**
-   * Go on in a book that another tab may have changed: in one transaction, put its position on the stored
-   * book record (or on `held`, a record not stored yet) and store pages of that book whose stored revision
-   * still is the `known` one (as from revisionOf). Every other page is left alone: returns, by ID, what is
-   * stored instead, or null for a page that was deleted.
+   * Save where a book was left and, if given, that a page was checked, on the records as they are stored now:
+   * nothing else in them changes, and nothing is created. A page counts as checked only if its stored revision
+   * is still the given one. Otherwise returns what is stored instead, or null if the page was deleted.
    */
-  resumeBook: async <T extends { id?: string; revision?: string }>(
-    bookId: string, held: { pageIds: string[] } | null, position: { pageId: string; updated: number }, pages: readonly { record: T; known: string | undefined }[],
-  ): Promise<Map<string, T | null>> => {
+  keepPlace: async <T>(
+    bookId: string, place: { pageId: string; updated: number }, check?: { id: string; revision: string | undefined },
+  ): Promise<T | null | undefined> => {
     const d = await open();
     return new Promise((resolve, reject) => {
-      const tx = d.transaction(["books", "pages"], "readwrite"), books = tx.objectStore("books"), store = tx.objectStore("pages");
-      const newer = new Map<string, T | null>();
-      const b = books.get(bookId);
-      b.onsuccess = () => {
-        const book = held ?? b.result, ids: string[] = book?.pageIds ?? [], at = ids.indexOf(position.pageId);
-        if (book) books.put({ ...book, ...(at < 0 ? {} : { lastPage: at }), updated: position.updated });
-        for (const { record, known } of pages) {
-          const id = record.id!, r = store.get(id);
-          r.onsuccess = () => {
-            if (!ids.includes(id)) newer.set(id, null);
-            else if (revisionOf(r.result) !== known) newer.set(id, r.result ?? null);
-            else store.put(record);
-          };
+      const tx = d.transaction(["books", "pages"], "readwrite"), books = tx.objectStore("books"), pages = tx.objectStore("pages");
+      const b = books.get(bookId), left = pages.get(place.pageId), checked = pages.get(check?.id ?? place.pageId);
+      let newer: T | null | undefined;
+      // Requests finish in order, so the last one finds the others done.
+      checked.onsuccess = () => {
+        const book = b.result, isPage = (r: typeof left) => !!book && r.result?.bookId === bookId && !r.result.deleted;
+        if (book) {
+          // A page the list has lost is a page of the book all the same (openBook shows it at the end).
+          const pageIds: string[] = book.pageIds.includes(place.pageId) || !isPage(left) ? book.pageIds : [...book.pageIds, place.pageId];
+          const at = pageIds.indexOf(place.pageId);
+          books.put({ ...book, pageIds, lastPage: at < 0 ? book.lastPage : at, updated: place.updated });
         }
+        if (!check) return;
+        if (!isPage(checked)) newer = null;
+        else if (revisionOf(checked.result) !== check.revision) newer = checked.result;
+        else pages.put({ ...checked.result, checked: true });
       };
       tx.oncomplete = () => resolve(newer);
       tx.onabort = () => reject(tx.error);

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { failPageWrites, fixture, fresh, goShelf, openWorkshop, storageWorks, storedPages } from "./helpers";
+import { failWrites, fixture, fresh, goShelf, openWorkshop, storageWorks, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -22,7 +22,7 @@ test("A page whose save failed is stored by the next successful save of its book
   await withoutRecognition(page);
   await page.reload();
   await choosePhotos(page, 2);
-  await failPageWrites(page);
+  await failWrites(page);
   await page.click("#cropWhole");
   await expect(page.locator("#thumbs .thumb")).toHaveCount(1);
   await storageWorks(page);
@@ -38,7 +38,7 @@ test("An unsaved page is marked in the workshop page list, and Retry saves it", 
   await withoutRecognition(page);
   await page.reload();
   await choosePhotos(page, 1);
-  await failPageWrites(page);
+  await failWrites(page);
   await page.click("#cropWhole");
   const thumb = page.locator("#thumbs .thumb").first();
   await expect(thumb.locator(".unsaved")).toHaveText("Ikke gemt");
@@ -54,7 +54,7 @@ test("An unsaved page stays with its book after leaving it, and the shelf marks 
   await withoutRecognition(page);
   await page.reload();
   await choosePhotos(page, 1);
-  await failPageWrites(page);
+  await failWrites(page);
   await page.click("#cropWhole");
   await expect(page.locator("#thumbs .unsaved")).toHaveCount(1);
   await goShelf(page);
@@ -76,7 +76,7 @@ test("Leaving the app asks first while a page is unsaved", async ({ page }) => {
   await withoutRecognition(page);
   await page.reload();
   await choosePhotos(page, 1);
-  await failPageWrites(page);
+  await failWrites(page);
   await page.click("#cropWhole");
   await expect(page.locator("#thumbs .unsaved")).toHaveCount(1);
   // The browser asks before leaving when the page cancels "beforeunload".

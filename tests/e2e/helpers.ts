@@ -278,17 +278,17 @@ export async function pageAction(page: Page, id: string, index?: number) {
   await page.click(`#${id}`);
 }
 
-/** Device storage refuses page writes until `storageWorks()` is called, as when the device is full. */
-export async function failPageWrites(page: Page) {
-  await page.evaluate(() => {
+/** Device storage refuses writes of pages, or of books, until `storageWorks()` is called, as when the device is full. */
+export async function failWrites(page: Page, store: "pages" | "books" = "pages") {
+  await page.evaluate(store => {
     const put = IDBObjectStore.prototype.put;
     const state = { failing: true };
     IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
-      if (state.failing && this.name === "pages") throw new DOMException("The device is full.", "QuotaExceededError");
+      if (state.failing && this.name === store) throw new DOMException("The device is full.", "QuotaExceededError");
       return put.apply(this, args);
     };
     Object.assign(window, { storageWorks: () => { state.failing = false; } });
-  });
+  }, store);
 }
-/** Let page writes succeed again after failPageWrites(). */
+/** Let writes succeed again after failWrites(). */
 export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());

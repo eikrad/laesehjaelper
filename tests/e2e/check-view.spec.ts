@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, failPageWrites, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { bookAction, checkText, failWrites, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // Checking a book (#208): the page photo and its recognised text together, page by page.
 // The fake text recognition must not come from the service worker's cache.
@@ -31,6 +31,11 @@ const finishRecognition = (page: Page, text: string | null) => page.evaluate(tex
   delete held.finishRecognition; finish(text);
 }, text);
 const states = (page: Page) => page.locator(".thumb .recognition");
+/** No message appears. Looks once: waiting for it to be gone would also accept one that was shown and left. */
+async function expectNoMessage(page: Page) {
+  await page.waitForTimeout(400);
+  expect(await page.locator("#toast").evaluate(el => el.classList.contains("show") && el.textContent)).toBe(false);
+}
 /** Whether each stored page counts as checked on the device. */
 const storedChecks = async (page: Page) => (await storedPages(page)).map(p => !!p.checked);
 
@@ -370,7 +375,7 @@ test("Pages still being recognised can be skipped one after another; skipping ch
   }
   await expect(page.locator("#checkPage")).toBeHidden();
   await expect(page.locator("#pageMenuBtn"), "a page without text has no main action to go on from").toBeFocused();
-  await expect(page.locator("#toast"), "not every page is checked").not.toHaveClass(/show/);
+  await expectNoMessage(page);
   await expect(states(page)).toHaveText(["Tjekket", "Teksten genkendes …", "Venter på genkendelse …"]);
   await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
 });
@@ -381,7 +386,7 @@ test("Starting in the middle, the end of the book does not claim that every page
   await confirm(page);
   await expect(page.locator("#reader .pageview")).toBeVisible();
   await expect(states(page)).toHaveText(["Klar", "Tjekket"]);
-  await expect(page.locator("#toast")).not.toHaveClass(/show/);
+  await expectNoMessage(page);
 });
 
 test("The message that all pages are checked does not take Undo away", async ({ page }) => {
@@ -541,6 +546,154 @@ test("Confirming and skipping keep the title and the page order from another tab
   await expect.poll(() => storedBook(page)).toMatchObject({ ...newer, lastPage: 2 });
 });
 
+test("A check that could not be saved is not shown, and never comes back over a newer correction", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await failWrites(page);
+  await confirm(page);
+  await expect(page.locator("#checkPage"), "going on does not wait for the device").toHaveText("Side 2 / 3");
+  await expect(page.locator("#toast")).toHaveText("Side 1 kunne ikke gemmes som tjekket. Prøv igen.");
+  await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+  await expect(page.locator(".thumb .unsaved"), "nothing to save again: the text is as it was").toHaveCount(0);
+  await storageWorks(page);
+  const other = await secondTab(page);
+  await checkText(other); await step(other, 1).click(); await other.fill("#text", "Rettet i en anden fane.");
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane.");
+  await confirm(page);
+  await expect.poll(() => storedChecks(page)).toEqual([false, true, false]);
+  await page.fill("#text", "Rettet på side 3.");
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text.startsWith("Rettet") ? p.text : "", !!p.checked]))
+    .toEqual([["Rettet i en anden fane.", false], ["", true], ["Rettet på side 3.", false]]);
+});
+
+for (const change of ["renamed", "deleted"] as const) {
+  test(`A page choice that could not be saved does not undo that the book was ${change} in another tab`, async ({ page }) => {
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+    await checkText(page);
+    await failWrites(page, "books");
+    await step(page, 2).click();
+    await expect(page.locator("#toast")).toHaveClass(/show/);   // The device refused it.
+    await storageWorks(page);
+    const other = await secondTab(page);
+    if (change === "renamed") {
+      await openWorkshop(other); await other.fill("#bookTitle", "Ny titel");
+      await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
+    } else {
+      await bookAction(other, "delBookBtn"); await other.click("#delBookBtn");
+      await expect(other.locator("#start")).toBeVisible();
+    }
+    await confirm(page);
+    if (change === "renamed") {
+      await expect.poll(() => storedChecks(page)).toEqual([false, true, false]);
+      expect(await storedBook(page)).toMatchObject({ title: "Ny titel", lastPage: 2 });
+    } else {
+      await expect(page.locator("#toast")).toHaveText("Side 2 er blevet slettet i en anden fane.");
+      expect(await storedPages(page)).toEqual([]);
+      await other.reload();
+      await expect(other.locator("#start")).toBeVisible();
+      await expect(other.locator(".book")).toHaveCount(0);
+    }
+  });
+}
+
+test("A deletion that could not be saved is saved whole when checking goes on, so Undo works after a reload", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await look(page);
+  await failWrites(page);
+  await pageAction(page, "deletePageBtn", 0);
+  await expect(states(page)).toHaveCount(2);
+  await page.waitForTimeout(200);   // Time enough for the save to fail.
+  await storageWorks(page);
+  await confirm(page);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false]);
+  await page.reload();
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+  await page.click("#toastAction");
+  await expect(states(page)).toHaveText(["Klar", "Tjekket", "Klar"]);
+});
+
+test("The message about a page changed in another tab waits until Undo is used", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await checkText(other); await other.fill("#text", "Rettet i en anden fane.");
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane.");
+  await pageAction(page, "deletePageBtn", 2);
+  await step(page, 1).click();
+  await confirm(page);
+  await page.waitForTimeout(400);
+  await expect(page.locator("#toastAction")).toHaveText("Fortryd");
+  await page.click("#toastAction");
+  await expect(page.locator("#toast")).toHaveText("Side 1 er blevet ændret i en anden fane. Tjek den igen.");
+  await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+  await expect.poll(async () => (await storedPages(page)).map(p => p.text === "Rettet i en anden fane.")).toEqual([true, false, false]);
+});
+
+test("A page missing from the book's page list can be checked and is in the list again", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+    const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), r = store.get("recognised");
+    r.onsuccess = () => store.put({ ...r.result, pageIds: ["recognised-0"] });
+    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); }); db.close();
+  });
+  await page.reload();
+  await checkText(page);
+  await confirm(page);
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-0", "recognised-1"], lastPage: 1 });
+  await confirm(page);
+  await expect(page.locator("#toast")).toHaveText("Alle sider er tjekket.");
+  await expect.poll(() => storedChecks(page)).toEqual([true, true]);
+});
+
+test("A page being recognised again in another tab cannot be checked until its new text is there", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg"]);
+  await checkText(page);
+  const other = await page.context().newPage();
+  await heldRecognition(other);
+  await other.goto(page.url());
+  await pageAction(other, "reocrBtn"); await recognising(other);
+  await expect.poll(async () => (await storedPages(page))[0].status).toBe("wait");
+  await confirm(page);
+  await expect(page.locator("#toast")).toHaveText("Side 1 er blevet ændret i en anden fane. Tjek den igen.");
+  await expect(states(page)).toHaveText(["Venter på genkendelse …"]);
+  await expect(page.locator("#checkTextBtn"), "the old text is no longer offered").toBeDisabled();
+  await finishRecognition(other, "En ny original tekst.");
+  await expect(states(page), "without recognising it here as well").toHaveText(["Klar"]);
+  await checkText(page);
+  await expect(page.locator("#text")).toHaveValue("En ny original tekst.");
+  await confirm(page);
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text, !!p.checked])).toEqual([["En ny original tekst.", true]]);
+});
+
+test("Two tabs can confirm the same text; a text that was corrected and checked elsewhere is not to be checked again", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await checkText(other); await confirm(other);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false]);
+  await confirm(page);
+  await expect(states(page)).toHaveText(["Tjekket", "Klar"]);
+  await expectNoMessage(page);
+  await other.fill("#text", "Rettet i en anden fane."); await confirm(other);
+  await expect.poll(() => storedChecks(page)).toEqual([true, true]);
+  await confirm(page);
+  await expect(page.locator("#toast")).toHaveText("Side 2 er blevet ændret i en anden fane.");
+  await expect(states(page)).toHaveText(["Tjekket", "Tjekket"]);
+});
+
+test("Where checking stopped is saved with the next change if the device refused it before", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await failWrites(page);
+  await confirm(page);
+  await expect(page.locator("#toast")).toHaveClass(/show/);
+  await storageWorks(page);
+  await page.fill("#text", "Rettet på side 2.");
+  await expect.poll(async () => [(await storedPages(page))[1].text, (await storedBook(page)).lastPage]).toEqual(["Rettet på side 2.", 1]);
+});
+
 test("Undo in the text field changes only the page it was typed on, also when the next page has the same text", async ({ page }) => {
   await seedBooks(page, [{ id: "undo", title: "Fortryd", texts: ["abc", "abcd"] }]);
   await page.locator(".book").click();
@@ -562,25 +715,27 @@ test("Undo in the text field changes only the page it was typed on, also when th
 });
 
 test("A page that could not be saved keeps its \"Save again\" button when another page's recognition ends", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
   await heldRecognition(page);
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"], [{}, { status: "wait" }, {}]);
   await checkText(page);
   await recognising(page);
-  await failPageWrites(page);
-  await confirm(page);
+  await failWrites(page);
+  await page.fill("#text", "Min egen rettelse.");
   const thumb = (n: number) => page.locator(".thumb").nth(n - 1).getByRole("button");
   await expect(thumb(1)).toHaveCount(2);
-  await look(page); await page.locator("#checkSkip").click();
-  await expect(page.locator("#checkPage")).toHaveText("Side 3 / 3");
+  // Nothing else is saved from here on: another failure would draw the whole list again and hide a wrong step.
   await finishRecognition(page, null);
   await expect(thumb(2)).toHaveAccessibleName("Side 2, Genkendelsen mislykkedes.");
-  await expect(states(page)).toHaveText(["Tjekket", "Genkendelsen mislykkedes.", "Klar"]);
-  await expect(thumb(1).first()).toHaveAccessibleName("Side 1, Tjekket, Ikke gemt");
+  await expect(states(page)).toHaveText(["Klar", "Genkendelsen mislykkedes.", "Klar"]);
+  await expect(thumb(1).first()).toHaveAccessibleName("Side 1, Klar, Ikke gemt");
   await expect(thumb(1).last()).toHaveAccessibleName("Gem igen");
+  expect(errors).toEqual([]);
   await storageWorks(page);
   await thumb(1).last().click();
   await expect(thumb(1)).toHaveCount(1);
-  await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Min egen rettelse.");
 });
 
 test("Skipping the last page of a long book leaves the keyboard on a control that can be seen", async ({ page }) => {
