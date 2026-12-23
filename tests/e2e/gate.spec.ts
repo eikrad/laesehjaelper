@@ -18,9 +18,10 @@ test("The parent gate requires a deliberate mouse hold and cancels a short hold"
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(400);
-  expect(await button.evaluate(el => parseFloat(el.style.getPropertyValue("--hold-progress")))).toBeGreaterThan(0);
-  expect(await button.evaluate(el => getComputedStyle(el).backgroundImage)).toContain("linear-gradient");
+  await expect(page.locator("#holdBar")).toBeVisible();
+  expect((await page.locator("#holdBar span").boundingBox())!.width).toBeGreaterThan(0);
   await page.mouse.up();
+  await expect(page.locator("#holdBar")).toBeHidden();
   await page.waitForTimeout(2100);
   await expect(page.locator("#editEntry")).toBeHidden();
   await page.mouse.down();
@@ -125,6 +126,20 @@ for (const [device, settings, opens] of [
     await expect(page.locator("#size")).toHaveValue("40");
   });
 }
+
+test("The adult entry's icon announces the hold only while the gate is on, in every language", async ({ page }) => {
+  const entry = page.locator("#editBookBtn");
+  for (const [ui, name, hint] of [["da", "Til voksne", "Hold knappen nede"], ["de", "Für Erwachsene", "zwei Sekunden"], ["en", "For adults", "Hold for two seconds"]]) {
+    await setUiLanguage(page, ui);
+    await expect(entry).toHaveAccessibleName(name);
+    await expect(entry).toHaveAccessibleDescription(new RegExp(hint));
+  }
+  await toggleReadingSetup(page);
+  await page.click('#gateSet button[data-v="aus"]');
+  await page.click("#setClose");
+  await expect(entry).toHaveAccessibleName("For adults");
+  await expect(entry).not.toHaveAccessibleDescription(/Hold/);
+});
 
 test("Switching the gate off, and on again, each survives a reload", async ({ page }) => {
   for (const [value, answer] of [["aus", "#editEntry"], ["an", "#gateAskText"]]) {

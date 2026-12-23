@@ -412,6 +412,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const value = id === "langSet" && book && !book.demo ? bookLanguage(book, pages, S.lang) : S[key];
       $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === value));
     }
+    // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
+    if (S.gate === "an") $("editBookBtn").setAttribute("aria-describedby", "gateHold"); else $("editBookBtn").removeAttribute("aria-describedby");
     // Checking compares the text with the photo, so the photo is always there (#208).
     $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
@@ -2478,8 +2480,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     clock: { now: () => performance.now(), frame: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id) },
     progress: value => {
       editEntryButton.classList.toggle("holding", value !== null);
-      if (value === null) editEntryButton.style.removeProperty("--hold-progress");
-      else editEntryButton.style.setProperty("--hold-progress", `${value * 100}%`);
+      const bar = $("holdBar"); bar.hidden = value === null;
+      bar.querySelector("span")!.style.width = `${(value ?? 0) * 100}%`;
     },
     openChanged: renderEditEntry,
     // Shown beside the entry, not as a message at the top: that could replace the Undo of a deleted page.

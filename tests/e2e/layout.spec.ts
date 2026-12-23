@@ -342,17 +342,69 @@ test("Reading has one quiet editing entry in every language and fits the screen"
   await page.click("#demoBtn");
   for (const [lang, name] of [["da", "Til voksne"], ["de", "Für Erwachsene"], ["en", "For adults"]]) {
     await setUiLanguage(page, lang);
-    await expect(page.locator("#editBookBtn")).toHaveAccessibleName(name);
+    const entry = page.locator(".bookbar").getByRole("button", { name, exact: true });
+    await expect(entry).toHaveAttribute("id", "editBookBtn");
+    // A small icon in the header's corner, after the child's controls, without words to tap (#203).
+    await expect(entry).toHaveText("");
+    await expect(entry.locator("svg")).toBeVisible();
+    const icon = (await entry.boundingBox())!, others = await page.locator(".bookbar button:visible:not(#editBookBtn)").all();
+    for (const size of [icon.width, icon.height]) { expect(size).toBeGreaterThanOrEqual(48); expect(size).toBeLessThanOrEqual(52); }
+    expect(others.length).toBeGreaterThan(2);
+    for (const other of others) { const o = (await other.boundingBox())!; expect(o.x + o.width, "the adult entry is last").toBeLessThanOrEqual(icon.x + .5); }
+    await page.locator("#focusBtn").focus();
+    await page.keyboard.press("Tab");
+    await expect(entry).toBeFocused();
+    await expect(entry).not.toHaveCSS("outline-style", "none");
     await expect(page.locator("#bookTitle")).toBeHidden();
     await expect(page.locator("#thumbs")).toBeHidden();
     await page.click("#editBookBtn");
-    const entry = (await page.locator("#editEntry").boundingBox())!;
-    expect(entry.x).toBeGreaterThanOrEqual(0);
-    expect(entry.x + entry.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const menu = (await page.locator("#editEntry").boundingBox())!;
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     await expect.poll(() => smallControls(page, 44, ".reading-entry")).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(page.locator("#editEntry")).toBeHidden();
     expect(await sidewaysScroll(page)).toBe(0);
+  }
+});
+
+/** How many characters from the start of `text` are painted inside its box, before any "…". */
+const shownCharacters = (page: Page, selector: string) => page.locator(selector).evaluate(el => {
+  const node = el.firstChild as Text, box = el.getBoundingClientRect(), range = document.createRange();
+  for (let i = 0; i < node.length; i++) {
+    range.setStart(node, i); range.setEnd(node, i + 1);
+    const r = range.getBoundingClientRect();
+    if (r.width && (r.right > box.right + .5 || r.bottom > box.bottom + 3)) return i;
+  }
+  return node.length;
+});
+
+test("The reading header shows a readable page position and more than one line's worth of a long title", async ({ page }) => {
+  await seedBooks(page, [
+    { id: "long", title: "Søren og den store røde ballon", texts: Array.from({ length: 24 }, (_, i) => `Side ${i + 1}.`), lastPage: 11 },
+    { id: "thick", title: "En tyk bog", texts: Array.from({ length: 120 }, (_, i) => `Side ${i + 1}.`), lastPage: 104 },
+  ]);
+  const count = page.locator("#count");
+  for (const [title, position] of [["Søren og den store røde ballon", "12 / 24"], ["En tyk bog", "105 / 120"]]) {
+    await page.locator(".book", { hasText: title }).click();
+    await expect(count).toHaveText(position);
+    await page.evaluate(() => document.fonts.ready);
+    if (title.startsWith("Søren")) {
+      const shown = await shownCharacters(page, "#readingTitle");
+      // Before #203 a phone cut the title after 12 characters. The last few may make room for the "…".
+      expect(title.slice(0, Math.max(0, shown === title.length ? shown : shown - 2))).toContain("Søren og den st");
+      expect(await page.locator("#readingTitle").evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(15);
+    }
+    const text = await count.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+      return { size: parseFloat(getComputedStyle(el).fontSize), lines, clipped: el.scrollWidth > el.clientWidth + 1 };
+    });
+    expect(text.size, position).toBeGreaterThanOrEqual(15);
+    expect(text, position).toMatchObject({ lines: 1, clipped: false });
+    expect((await page.locator(".bookbar").boundingBox())!.height, "the header stays compact").toBeLessThanOrEqual(64);
+    expect(await sidewaysScroll(page)).toBe(0);
+    await page.click("#homeBtn");
   }
 });
 
@@ -1007,21 +1059,44 @@ test("The workshop puts the page list beside its editor on wide screens and abov
   await expect(page).toHaveURL(/#read\/workshop\/workshop-1$/);
 });
 
-test("The parent gate supports a deliberate touch hold with visible progress", async ({ page }, info) => {
+test("Holding the adult entry with a finger shows its progress beside the finger, also after a short tap", async ({ page }, info) => {
   test.skip(!info.project.use.hasTouch, "Touch input needs a touch screen.");
   await seedBooks(page, [{ id: "touch-gate", title: "En original prøvebog", texts: ["En original prøveside."] }]);
   await page.locator(".book").click();
   await toggleReadingSetup(page);
   await page.click('#gateSet button[data-v="an"]');
   await page.click("#setClose");
-  const button = page.locator("#editBookBtn"), r = (await button.boundingBox())!;
+  const button = page.locator("#editBookBtn"), bar = page.locator("#holdBar"), fill = bar.locator("span");
+  const r = (await button.boundingBox())!;
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] });
-  await page.waitForTimeout(400);
-  expect(await button.evaluate(el => parseFloat(el.style.getPropertyValue("--hold-progress")))).toBeGreaterThan(0);
-  expect(await button.evaluate(el => getComputedStyle(el).backgroundImage)).toContain("linear-gradient");
-  await page.waitForTimeout(1800);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const down = () => cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] });
+  const up = () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await button.tap();
+  await expect(page.locator("#gateAskText")).toBeVisible();
+  await expect(bar).toBeHidden();
+  await down();
+  await expect(bar).toBeVisible();
+  await expect(page.locator("#gateAskText")).toBeHidden();
+  const box = (await bar.boundingBox())!, early = (await fill.boundingBox())!.width;
+  // The finger hides the icon and a little around it.
+  expect(box.y, "below the finger").toBeGreaterThanOrEqual(r.y + r.height);
+  expect(box.width, "wider than a finger").toBeGreaterThanOrEqual(150);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const covered = await bar.evaluate(el => {
+    el.style.pointerEvents = "auto";   // Only so that elementFromPoint can find it.
+    const b = el.getBoundingClientRect();
+    return [.05, .5, .95].filter(x => !el.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height / 2)));
+  });
+  expect(covered, "nothing lies over the bar").toEqual([]);
+  await expect.poll(async () => (await fill.boundingBox())!.width, { intervals: [50] }).toBeGreaterThan(early + 20);
+  await up();
+  await expect(bar, "gone when the hold is cancelled").toBeHidden();
+  await expect(page.locator("#editEntry")).toBeHidden();
+  await down();
+  await expect(page.locator("#editEntry")).toBeVisible();
+  await expect(bar, "gone once the menu is open").toBeHidden();
+  await up();
   await cdp.detach();
   await expect(page.locator("#editEntry")).toBeVisible();
   await page.click("#correctPageBtn");
