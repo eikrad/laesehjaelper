@@ -872,6 +872,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   // The focus stays on the button: in the text field, the on-screen keyboard would cover the photo.
   $("checkTextBtn").onclick = () => { showCheck(!checking); render(); window.scrollTo(0, 0); };
+  /** The page whose new text is being stored right now: the text on screen is out of date (see reprocessBook). */
+  let replacing: Page | null = null;
   const taps = createTapGuard<Page>(() => performance.now());
   /** The check view's actions in the bottom bar: a recognised page is confirmed, any other one skipped. */
   function renderCheckActions(pg: Page | undefined, canCrop: boolean) {
@@ -888,7 +890,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // The settings sheet covers the photo and the text: uncover them first, and check nothing.
     if (settingsOpen() && !sidePanel()) { showSettings(false); return; }
     const pg = pages[cur];
-    if (!checking || !pg || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
+    if (!checking || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
     // A job that is already running must not replace the text the adult has just checked, though.
     if (confirm) touchPage(pg);
@@ -2288,7 +2290,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           if (!valid()) return "changed";
           if (pg.id && pg.bookId) {
             const record = pageRecord(replacement, pg.bookId);
-            if (!await DB.replacePage({ ...record, id: pg.id }, job.revision, job.checked) || !valid()) return "changed";
+            replacing = pg;
+            const replaced = await DB.replacePage({ ...record, id: pg.id }, job.revision, job.checked).finally(() => { replacing = null; });
+            if (!replaced || !valid()) return "changed";
           }
           releaseImage(pg.clean);
           if (replaceInput) releaseImage(pg.img);

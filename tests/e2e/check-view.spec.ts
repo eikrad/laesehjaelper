@@ -630,6 +630,34 @@ test("The message about a page changed in another tab waits until Undo is used",
   await expect.poll(async () => (await storedPages(page)).map(p => p.text === "Rettet i en anden fane.")).toEqual([true, false, false]);
 });
 
+test("A tap while a new text of the page is being stored confirms nothing", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"], [{ manualEdits: false }, {}]);
+  await checkText(page);
+  await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+  await recognising(page); await page.click("#batchClose");
+  await look(page);
+  // The tap comes after the new text is written and before the device has finished with it.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+      const request = put.apply(this, args);
+      if (args[0].text === "En ny original tekst.") request.addEventListener("success", () => {
+        IDBObjectStore.prototype.put = put; document.getElementById("checkNext")!.click();
+      });
+      return request;
+    };
+  });
+  await finishRecognition(page, "En ny original tekst.");
+  await expect(page.locator("#text")).toHaveValue("En ny original tekst.");
+  await expect(page.locator("#checkPage")).toHaveText("Side 1 / 2");
+  await expect(states(page)).toHaveText(["Klar", "Klar"]);
+  await expect(page.locator("#batchNotice")).toContainText("1 lykkedes");
+  await expectNoMessage(page);
+  await confirm(page);
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "En ny original tekst.", !!p.checked])).toEqual([[true, true], [false, false]]);
+});
+
 test("A page missing from the book's page list can be checked and is in the list again", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
   await page.evaluate(async () => {
