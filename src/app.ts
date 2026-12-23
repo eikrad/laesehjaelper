@@ -18,7 +18,7 @@ import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
 import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
 import { pageActions } from "./page-actions";
-import { allChecked, createTapGuard, nextToCheck, pageState, RESTARTED, type PageState } from "./page-check";
+import { allChecked, createTapGuard, nextToCheck, pageState, restarted, type PageState } from "./page-check";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
 import { insertIndex, selectedIndex, type Placement } from "./pagelist";
@@ -99,6 +99,8 @@ interface Page {
   error?: string;
   /** An adult has checked the text against the photo (src/page-check.ts); missing in older books. */
   checked?: boolean;
+  /** Which recognition the text comes from: a new one each time recognition starts again. Missing in older books. */
+  recognition?: string;
   text: string;
   rawText?: string;
   paras?: Para[] | null;
@@ -564,7 +566,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // The library saves pages with their book record and keeps unsaved pages (src/library.ts).
   const library = createLibrary<Page, Book, PageRecord>({
     store: {
-      write: (b, records) => DB.putBook(b, records),
+      write: (b, changes) => DB.saveBook(b, changes),
       keepPlace: (bookId, place, pg) => DB.keepPlace<PageRecord>(bookId, place, pg && { id: pg.id!, revision: pg.revision }),
       async remove(pageIds, bookId) {
         for (const id of pageIds) await DB.del("pages", id);
@@ -580,7 +582,21 @@ const Lib = { detectFrame, warpPage, orderCorners };
       pg.inputBlob = inputBlob; pg.photoBlob = photoBlob;
       return { ...pageRecord(pg, bookId), revision: uid() };
     },
-    saved: (pg, rec) => { pg.revision = rec.revision; },
+    saved: (pg, rec) => {
+      pg.revision = rec.revision;
+      // Another tab had checked this text. Meanwhile it may be recognised again here: that takes the check back.
+      if (rec.checked && !pg.checked && pg.recognition === rec.recognition) { pg.checked = true; renderThumbStatus(pg); }
+    },
+    superseded: (pg, newer) => {
+      touchPage(pg);   // A recognition that waits for this save, or is running, is out of date.
+      if (!pages.includes(pg)) return;
+      if (newer) showNewer(pg, newer);
+      else if (pg.status !== "done") {   // No text will come for it any more.
+        pg.status = "error"; pg.error = t("pageDeletedElsewhere", { n: pages.indexOf(pg) + 1 });
+        if (pages[cur] === pg) render(); else renderThumbStatus(pg);
+      }
+      tellAboutPage(pg, newer ? "pageChangedElsewhere" : "pageDeletedElsewhere");
+    },
     failed: e => storageFail(e),
     // Show the unsaved state where an adult can act on it: the open book's page list and the shelf.
     changed: bookId => {
@@ -673,7 +689,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Show a page as another tab has stored it. While that tab recognises it, wait for its result instead of recognising it twice. */
   function showNewer(pg: Page, r: PageRecord) {
     releasePageImages(pg);
-    Object.assign(pg, { canvas: undefined, photo: undefined, checked: undefined }, pageFromRecord(r));
+    Object.assign(pg, { canvas: undefined, photo: undefined, checked: undefined, recognition: undefined }, pageFromRecord(r));
     touchPage(pg);
     if (pages[cur] === pg) render(); else renderThumbs();
     if (r.status !== "done") awaitNewer(pg);
@@ -690,7 +706,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
 
   /** Stored page record, without canvases or display URLs. */
-  type PageRecord = Pick<Page, "deleted" | "revision" | "manualEdits" | "id" | "bookId" | "lang" | "status" | "checked" | "text" | "rawText" | "paras" | "workW" | "workH" | "corners" | "question" | "phraseCues" | "ocrRegions" | "inputBlob" | "photoBlob" | "cleanBlob">;
+  type PageRecord = Pick<Page, "deleted" | "revision" | "manualEdits" | "id" | "bookId" | "lang" | "status" | "checked" | "recognition" | "text" | "rawText" | "paras" | "workW" | "workH" | "corners" | "question" | "phraseCues" | "ocrRegions" | "inputBlob" | "photoBlob" | "cleanBlob">;
 
   function pageRecord(pg: Page, bookId: string): PageRecord {
     return {
@@ -699,18 +715,20 @@ const Lib = { detectFrame, warpPage, orderCorners };
       corners: pg.corners || null, question: pg.question || "", phraseCues: pg.phraseCues, ocrRegions: pg.ocrRegions,
       inputBlob: pg.inputBlob || null, photoBlob: pg.photoBlob || null, cleanBlob: pg.cleanBlob || null,
       ...(pageState(pg) === "checked" ? { checked: true } : {}),
+      ...(pg.recognition ? { recognition: pg.recognition } : {}),
       ...(pg.deleted ? { deleted: pg.deleted } : {}),
     };
   }
 
-  async function savePage(pg: Page | undefined) {
+  /** Save an adult's change to a page, or with `library.saveResult` what recognition made of it. */
+  async function savePage(pg: Page | undefined, save = library.save) {
     if (!pg || isRemoved(pg)) return;
     if (!pg.bookId) {
       if (!book || book.demo) return;
       pg.bookId = book.id;
     }
     pg.id = pg.id || uid();
-    await library.save(pg);
+    await save(pg);
   }
 
   function pageFromRecord(r: PageRecord): Page {
@@ -1710,9 +1728,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
     });
   }
 
+  /** Pages to be read in another language, until that is stored. */
+  const restarts = new WeakMap<Page, Promise<void>>();
   const recognition = createRecognitionScheduler<Page>({
     ready: pg => !isRemoved(pg) && pg.status === "wait",
-    process: pg => recognise(pg),
+    async process(pg) {
+      const version = pg.changeVersion;
+      await restarts.get(pg);
+      // Changed again meanwhile, here or in another tab: whatever has to be read now is queued on its own.
+      if (pg.changeVersion === version) await recognise(pg);
+    },
     released: pg => {
       // No attempt remains in the scheduler. An open book, an unsaved page or Undo may still own it.
       if (!pages.includes(pg) && !library.isUnsaved(pg) && pg !== undoable?.pg) releasePageImages(pg);
@@ -2210,7 +2235,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartPage(pg: Page, { canvas, corners }: CropResult, change: Partial<Page> = {}) {
     touchPage(pg);
     releasePageImages(pg);
-    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), ...RESTARTED, paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
+    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
     if (pg === pages[0] && book) book.cover = null;
     savePage(pg); saveBook();
     recognition.enqueue(pg); render(); recognition.run();
@@ -2234,7 +2259,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartOcr(pg: Page) {
     touchPage(pg);
     releaseImage(pg.clean);
-    Object.assign(pg, { ...RESTARTED, paras: null, clean: null, cleanBlob: null });
+    Object.assign(pg, { ...restarted(uid()), paras: null, clean: null, cleanBlob: null });
     savePage(pg);
     recognition.enqueue(pg); render(); recognition.run();
   }
@@ -2285,7 +2310,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           await recognise(draft, valid);
           if (!valid()) return "changed";
           if (draft.status !== "done") return "failed";
-          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, error: undefined, revision: uid() };
+          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, recognition: uid(), error: undefined, revision: uid() };
           if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, img: draft.img, ocrRegions: draft.ocrRegions });
           if (!replacement.inputBlob && replacement.canvas) replacement.inputBlob = await canvasBlob(replacement.canvas);
           if (!replacement.photoBlob && replacement.photo) replacement.photoBlob = await canvasBlob(replacement.photo, 0.8);
@@ -2391,7 +2416,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       pg.clean = cleanCanvas ? cleanCanvas.toDataURL("image/jpeg", 0.9) : null;
       pg.cleanBlob = cleanBlob;
       pg.status = "done"; pg.manualEdits = !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length;
-      if (!pg.batchDraft) savePage(pg);
+      if (!pg.batchDraft) savePage(pg, library.saveResult);
     } catch (e) {
       console.error(e);
       if (stale()) return;
@@ -2487,9 +2512,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     touchPage(pg);
     pg.lang = S.lang;
     if (pg.canvas || pg.inputBlob) {
-      Object.assign(pg, { ...RESTARTED, cleanBlob: null });
-      // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check.
-      savePage(pg);
+      Object.assign(pg, { ...restarted(uid()), cleanBlob: null });
+      // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
+      // and a page that another tab has changed or deleted is not read again at all.
+      restarts.set(pg, savePage(pg, library.saveResult));
       recognition.enqueue(pg); render(); recognition.run();
     } else { savePage(pg); render(); }
   }

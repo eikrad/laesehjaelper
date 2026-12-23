@@ -34,6 +34,23 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
 /** A stored record's revision; "" for one stored before pages had revisions, undefined when nothing is stored. */
 const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
 
+/** What the storage rules look at in a page record. */
+export interface StoredPage {
+  id?: string;
+  revision?: string;
+  /** Which recognition the text comes from; missing in older books. Corrections keep it. */
+  recognition?: string;
+  checked?: boolean;
+  deleted?: object;
+}
+/**
+ * A page record to store, and the revision this tab made it from (undefined if it knows of none stored).
+ * `ifCurrent`: store it only if that is still the stored revision.
+ */
+export interface PageChange<R> { page: R; base: string | undefined; ifCurrent?: boolean }
+/** The page record as it is stored now, or what kept it from being stored: a newer one, or null if the page was deleted. */
+export type PageOutcome<R> = { page: R } | { newer: R | null };
+
 export const DB = {
   /** Compare and replace in one transaction: another tab's edits, checks and deletions always win. */
   replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined, wasChecked = false): Promise<boolean> => {
@@ -50,7 +67,7 @@ export const DB = {
       tx.onabort = () => reject(tx.error);
     });
   },
-  /** Store pages and, if given, their book record in one transaction: all of them or none. */
+  /** Store a new book and its pages in one transaction: all of them or none. */
   putBook: async (book: object | null, pages: readonly object[]): Promise<void> => {
     const d = await open();
     return new Promise((resolve, reject) => {
@@ -64,6 +81,35 @@ export const DB = {
       } catch (e) {
         failure = e; tx.abort();
       }
+    });
+  },
+  /**
+   * Store changed pages and, if given, their book record in one transaction: all of them or none. A page
+   * keeps the check another tab has put on the very text that was changed: the same stored revision, from the
+   * same recognition. Returns for each page what became of it.
+   */
+  saveBook: async <R extends StoredPage>(book: object | null, changes: readonly PageChange<R>[]): Promise<PageOutcome<R>[]> => {
+    const d = await open();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(["books", "pages"], "readwrite"), pages = tx.objectStore("pages");
+      const outcomes: PageOutcome<R>[] = [];
+      let failure: unknown;
+      const attempt = (step: () => void) => { try { step(); } catch (e) { failure ??= e; tx.abort(); } };
+      tx.oncomplete = () => resolve(outcomes);
+      tx.onabort = () => reject(failure || tx.error);
+      attempt(() => {
+        if (book) tx.objectStore("books").put(book);
+        changes.forEach(({ page, base, ifCurrent }, i) => {
+          const r = pages.get(page.id!) as IDBRequest<R | undefined>;
+          r.onsuccess = () => attempt(() => {
+            const stored = r.result, current = revisionOf(stored) === base;
+            if (ifCurrent && !current) { outcomes[i] = { newer: stored && !stored.deleted ? stored : null }; return; }
+            const checked = current && stored?.checked && stored.recognition === page.recognition;
+            const saved = checked ? { ...page, checked: true } : page;
+            pages.put(saved); outcomes[i] = { page: saved };
+          });
+        });
+      });
     });
   },
   /** One stored page. */
