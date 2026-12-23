@@ -369,7 +369,7 @@ test("Pages still being recognised can be skipped one after another; skipping ch
     await look(page); await page.locator("#checkSkip").click();
   }
   await expect(page.locator("#checkPage")).toBeHidden();
-  await expect(step(page, 3), "a page without text has no main action to go on from").toBeFocused();
+  await expect(page.locator("#pageMenuBtn"), "a page without text has no main action to go on from").toBeFocused();
   await expect(page.locator("#toast"), "not every page is checked").not.toHaveClass(/show/);
   await expect(states(page)).toHaveText(["Tjekket", "Teksten genkendes …", "Venter på genkendelse …"]);
   await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
@@ -581,6 +581,24 @@ test("A page that could not be saved keeps its \"Save again\" button when anothe
   await thumb(1).last().click();
   await expect(thumb(1)).toHaveCount(1);
   await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+});
+
+test("Skipping the last page of a long book leaves the keyboard on a control that can be seen", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });   // A tablet in landscape: the list is beside the page, and longer than the screen.
+  await heldRecognition(page);
+  await openRecognisedBook(page, Array.from({ length: 18 }, () => "side-da.jpg"), Array.from({ length: 18 }, (_, i) => (i === 17 ? { status: "wait" } : {})));
+  await checkText(page);
+  await step(page, 18).click();
+  await look(page);
+  await page.locator("#checkSkip").focus();
+  await page.keyboard.down("Enter"); await page.keyboard.down("Enter");   // Held a little too long.
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#checkPage")).toBeHidden();
+  await expect(page.locator("#pageMenuBtn")).toBeFocused();
+  await expect(page.locator("#pageMenu"), "a held key does not open the menu").toBeHidden();
+  const focused = (await page.locator(":focus").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+  expect(focused.y).toBeGreaterThanOrEqual(0);
+  expect(focused.y + focused.height).toBeLessThanOrEqual(bar.y);
 });
 
 // A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.

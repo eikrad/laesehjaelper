@@ -853,7 +853,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     render(); window.scrollTo(0, 0);
     if (next !== null) return;
     const toggle = $<HTMLButtonElement>("checkTextBtn");
-    (toggle.disabled ? $("thumbs").querySelector<HTMLElement>("[aria-current]") : toggle)?.focus({ preventScroll: true });
+    // Both are at the top of the page; the page's step can be far down a long list.
+    (toggle.disabled ? pageMenuButton : toggle).focus({ preventScroll: true });
     // A message on screen is worth more than this one: Undo after deleting a page, or a full device.
     if (allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
   }
@@ -866,7 +867,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   document.addEventListener("pointerup", e => { if (!$("checkActions").contains(document.elementFromPoint(e.clientX, e.clientY))) taps.release(); });
   document.addEventListener("pointercancel", () => taps.release());
   // A held Enter key repeats its click: only the first one counts, also on the button the focus moves to at the end.
-  for (const id of ["checkActions", "checkTextBtn"]) $(id).addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
+  for (const id of ["checkActions", "checkTextBtn", "pageMenuBtn"]) $(id).addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
   const pageMenuButton = $<HTMLButtonElement>("pageMenuBtn");
   const fitPageMenu = () => $("pageMenu").style.setProperty("--page-menu-height", Math.max(48, window.innerHeight - pageMenuButton.getBoundingClientRect().bottom - 20) + "px");
   pageMenuButton.addEventListener("click", fitPageMenu, true);
