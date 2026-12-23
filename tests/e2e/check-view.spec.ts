@@ -601,6 +601,42 @@ test("Skipping the last page of a long book leaves the keyboard on a control tha
   expect(focused.y + focused.height).toBeLessThanOrEqual(bar.y);
 });
 
+for (const [name, width, height] of [["phone", 360, 780], ["tablet", 820, 1180]] as const) {
+  test(`On a ${name}, a page hidden by the reading setup cannot be confirmed: the button first uncovers it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+    await checkText(page);
+    const settings = page.locator("#settings");
+    for (const activate of [
+      () => page.locator("#checkNext").click(),
+      async () => { await page.locator("#checkNext").focus(); await page.keyboard.press("Enter"); },
+      // A second activation right away finds a page that has only just been uncovered.
+      () => page.evaluate(() => { const next = document.getElementById("checkNext")!; next.click(); next.click(); }),
+    ]) {
+      await bookAction(page, "bookReadingSetupBtn");
+      await expect(settings).toHaveClass(/open/);
+      await look(page);
+      await activate();
+      await expect(settings).not.toHaveClass(/open/);
+      await expect(page.locator("#checkPage")).toHaveText("Side 1 / 3");
+      await expect(states(page)).toHaveText(["Klar", "Klar", "Klar"]);
+    }
+    await confirm(page);
+    await expect(page.locator("#checkPage")).toHaveText("Side 2 / 3");
+    await expect.poll(() => storedChecks(page)).toEqual([true, false, false]);
+  });
+}
+
+test("The reading setup beside the page, on a wide screen, does not stand in the way of checking", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  await bookAction(page, "bookReadingSetupBtn");
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await expect(page.locator("#settings")).toHaveClass(/open/);
+});
+
 // A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.
 test.describe("Taps that arrive late or twice", () => {
   test.use({ hasTouch: true });

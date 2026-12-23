@@ -462,7 +462,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("setBtn").setAttribute("aria-expanded", String(on));
     document.body.classList.toggle("settings-open", on);   // Wide screens move the page beside the panel.
     if (on) { closeEditEntry(); $("setClose").focus(); }
-    else if (wasOpen) $(returnAdult ? (view === "read" ? "editBookBtn" : "bookMenuBtn") : "setBtn").focus();
+    else if (wasOpen) {
+      $(returnAdult ? (view === "read" ? "editBookBtn" : "bookMenuBtn") : "setBtn").focus();
+      if (checking) { taps.hide(); renderPageTools(); }   // The page is in view again: it must be seen before a tap counts.
+    }
   }
   // From 840 px the settings are a panel beside the page (CSS), not a sheet over it.
   const sidePanel = () => matchMedia("(min-width: 840px)").matches;
@@ -843,6 +846,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Go on from the page being checked: to the next one, or after the last to the book's overview. */
   function passPage(confirm: boolean) {
+    // The settings sheet covers the photo and the text: uncover them first, and check nothing.
+    if (settingsOpen() && !sidePanel()) { showSettings(false); return; }
     const pg = pages[cur];
     if (!checking || !pg || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
