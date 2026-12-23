@@ -29,6 +29,15 @@ export function fromEarlier(saved: Values): Values {
   return { ...EARLIER_BEHAVIOUR, ...saved };
 }
 
+/**
+ * The settings a device starts with: the app's defaults on a new install (`saved` is null), otherwise
+ * what the device saved. A device that used the app before the parent gate existed keeps the gate off
+ * (#203). The gate belongs to the device, not to a reader, so `fromEarlier` leaves it out.
+ */
+export function startSettings<T extends object>(defaults: T, saved: Values | null): T {
+  return saved ? { ...defaults, gate: "aus", ...fromEarlier(saved) } : { ...defaults };
+}
+
 function pick(S: object): Values {
   const src = S as Values, out: Values = {};
   for (const k of PROFILE_KEYS) if (k in src) out[k] = src[k];

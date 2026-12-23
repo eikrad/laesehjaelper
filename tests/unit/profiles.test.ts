@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROFILE_KEYS, activeReaderName, addProfile, fromEarlier, initProfiles, removeProfile, switchProfile, syncActive } from "../../src/profiles";
+import { PROFILE_KEYS, activeReaderName, addProfile, fromEarlier, initProfiles, removeProfile, startSettings, switchProfile, syncActive } from "../../src/profiles";
 
 const base = { font: "A", size: 32, ls: 0.04, lh: 1.9, mode: "farbe", sylWords: "alle", highlight: "an", guide: "aus", guideLast: "ruler", practice: "aus", phrases: "aus", wordPlayback: "word", colors: "#00f,#f00", bg: "#fff", lines: "normal", rate: "normal", turn: "an", ui: "da", lang: "da", view: "side" };
 
@@ -108,6 +108,31 @@ describe("profiles", () => {
     expect(S.sylWords).toBe("alle");
     switchProfile(st, "ida", S);
     expect(S.sylWords).toBe("lange");
+  });
+  describe("the parent gate, one setting for the whole device (#203)", () => {
+    const defaults = { ...base, gate: "an", orig: "an" };
+    it("starts with the app's default on a device without saved settings", () => {
+      expect(startSettings(defaults, null)).toEqual(defaults);
+    });
+    it("stays off on a device that used the app before the gate existed, with its other choices kept", () => {
+      expect(startSettings(defaults, { size: 40, orig: "aus" })).toMatchObject({ gate: "aus", size: 40, orig: "aus" });
+    });
+    it("keeps the choice saved on the device, on or off", () => {
+      expect(startSettings(defaults, { gate: "aus" }).gate).toBe("aus");
+      expect(startSettings({ ...defaults, gate: "aus" }, { gate: "an" }).gate).toBe("an");
+    });
+    it("does not change when switching to a reader saved before the gate existed, or removing the active reader", () => {
+      const { highlight: _highlight, ...old } = base;
+      const S = startSettings(defaults, { gate: "an", size: 32 });
+      let st = initProfiles(JSON.stringify({ active: "ida", list: [
+        { id: "ida", name: "Ida", settings: base },
+        { id: "bo", name: "Bo", settings: { ...old, size: 48 } },
+      ] }), S, "Ida");
+      st = switchProfile(st, "bo", S);
+      expect(S).toMatchObject({ size: 48, gate: "an" });
+      removeProfile(st, "bo", S);
+      expect(S).toMatchObject({ size: 32, gate: "an" });
+    });
   });
   describe("the reader that reading setup names", () => {
     const defaults = ["Læser 1", "Leser 1", "Reader 1"];
