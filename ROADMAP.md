@@ -23,9 +23,8 @@ Last reviewed: 15 November 2026.
 | Issue | What | Epic | Note |
 |---|---|---|---|
 | [#209](https://github.com/eikrad/laesehjaelper/issues/209) | Guided finish for a new book: check each page, then add a title | Reading and making books | |
-| [#203](https://github.com/eikrad/laesehjaelper/issues/203) | Quiet reading header: icon entry for adults, parent gate on by default, readable page position | Reading and making books | Changes the gate default from #107 |
 | [#211](https://github.com/eikrad/laesehjaelper/issues/211) | Bookshelf for children: covers with progress, a "New book" tile, adult links in the footer | Reading and making books | |
-| [#213](https://github.com/eikrad/laesehjaelper/issues/213) | Settings show their effect: preview line in reading setup, A− / A+ in Aa | Tablet-first reading | Touches Aa together with #203 |
+| [#213](https://github.com/eikrad/laesehjaelper/issues/213) | Settings show their effect: preview line in reading setup, A− / A+ in Aa | Tablet-first reading | |
 | [#214](https://github.com/eikrad/laesehjaelper/issues/214) | One name, one colour palette, one "selected" style | Clear, recognisable look | |
 | [#217](https://github.com/eikrad/laesehjaelper/issues/217) | One logo in all sizes and a stronger app icon | Clear, recognisable look | |
 | [#222](https://github.com/eikrad/laesehjaelper/issues/222) | Install guide for iPad and iPhone | Tablet-first reading | |

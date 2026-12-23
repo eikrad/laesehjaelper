@@ -16,6 +16,16 @@ _Avoid_: Lost page, draft page
 A group of photos selected together for preparation in one book. A batch can contain accepted photos and photos that have not yet been accepted.
 
 
+## Reading
+
+**Adult area**:
+Reading setup, correcting a page and the workshop: everything behind the “For adults” icon in the reading header.
+_Avoid_: Settings (for the whole area), admin
+
+**Parent gate**:
+The two-second hold that opens the adult area, or two untimed answers for someone who cannot hold a button. It prevents a child's accidental taps and belongs to the device, not to a reader.
+_Avoid_: Lock, parental control
+
 ## Checking a book
 
 **Check view**:

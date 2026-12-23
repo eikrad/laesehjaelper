@@ -1,5 +1,5 @@
 // Læsehjælper – application logic (UI, text recognition, bookshelf).
-import { activeReaderName, addProfile, fromEarlier, initProfiles, removeProfile, switchProfile, syncActive, type ProfileStore } from "./profiles";
+import { activeReaderName, addProfile, initProfiles, removeProfile, startSettings, switchProfile, syncActive, type ProfileStore } from "./profiles";
 import { pageQuestions } from "./together";
 import { SAMPLE_TEXT, sampleFiles, showsColours, trialMode } from "./sample";
 import { harmonizeSizes, scaleToTarget, hasCustomSize } from "./fit";
@@ -146,11 +146,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // Word highlighting during read-aloud starts off as well: it has not been shown to help, and it can
   // pull children along with the voice (Gerbier, Bailly & Bosse 2018, doi:10.1016/j.csl.2017.07.003).
   // Settings saved before it was a setting keep it on (fromEarlier in src/profiles.ts).
-  const defaults: Settings = { guideLast: "ruler", wordPlayback: "word", phrases: "aus", practice: "aus", guide: "aus", gate: "aus", font: '"Andika", sans-serif', size: 32, ls: DEFAULT_LS, lh: DEFAULT_LH, mode: "aus", colors: "#2f3fe0,#e5412d", bg: "#ffffff", orig: "an", view: "side", hyph: "normal", lang: "da", ui: "da", rate: "normal", turn: "an", lines: "normal", together: "aus", sylWords: "alle", highlight: "aus" };
-  const S: Settings = { ...defaults };
+  // The parent gate starts on (#203); devices that used the app before keep what they had (startSettings).
+  const defaults: Settings = { guideLast: "ruler", wordPlayback: "word", phrases: "aus", practice: "aus", guide: "aus", gate: "an", font: '"Andika", sans-serif', size: 32, ls: DEFAULT_LS, lh: DEFAULT_LH, mode: "aus", colors: "#2f3fe0,#e5412d", bg: "#ffffff", orig: "an", view: "side", hyph: "normal", lang: "da", ui: "da", rate: "normal", turn: "an", lines: "normal", together: "aus", sylWords: "alle", highlight: "aus" };
   let saved: Record<string, string | number> | null = null;
   try { const raw = localStorage.getItem("lesehelfer"); if (raw) saved = JSON.parse(raw); } catch {}
-  if (saved) Object.assign(S, fromEarlier(saved));
+  const S: Settings = startSettings(defaults, saved);
   // App language and language of new books: separate, from the device on a first start, then as picked by hand (#212).
   Object.assign(S, startLanguages(saved, navigator.languages ?? [navigator.language]));
   const PROFILES = "laesehjaelper-profiles";
@@ -171,7 +171,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       batchTitle: "Genkend hele bogen igen", batchInclude: "Genkend også manuelt redigerede sider igen", batchWarning: "Dette erstatter manuelle tekstrettelser, tekstplaceringer og sætningsmarkeringer. Ældre sider uden sikker historik beskyttes også.", batchDetect: "Find og ret automatisk bogsiden op igen", batchDetectHint: "Bruger det gemte originalfoto. Hvis ingen side findes, beholdes beskæringen. En ny beskæring fjerner markerede undtagelsesområder.", batchPlan: "{n} behandles · {manual} beskyttede · {missing} uden originalfoto · {busy} i gang", batchStart: "Start genkendelse",
       regionsTitle: "Udelad områder fra tekstgenkendelsen", regionsHint: "Tegn en firkant over hvert område, der ikke skal læses, eller indtast grænserne nedenfor. Fotoet bevares.", regionsBounds: "Grænser i procent af siden", regionLeft: "Venstre (%)", regionTop: "Øverst (%)", regionRight: "Højre (%)", regionBottom: "Nederst (%)", regionAdd: "Tilføj området", regionRemove: "Fjern område {n}", regionsClear: "Fjern alle områder", regionsSave: "Gem og genkend igen", regionsReread: "Siden genkendes igen. Manuelle tekstrettelser på siden erstattes. De markerede områder bliver stående i fotoet, men kommer ikke med i læseteksten.", regionsError: "Indtast grænser fra 0 til 100 med et område, der har både bredde og højde.", regionsPreview: "Foto med områder, der udelades fra tekstgenkendelsen",
       wordPlaybackLabel: "Når du trykker på et ord", wordPlaybackOnce: "Ordet én gang", wordPlaybackSyllables: "Ord – stavelser – ord", wordPlaybackHint: "Vælg selv, om stavelserne skal læses enkeltvis. Stemmen kan udtale en stavelse anderledes end i hele ordet, især på dansk.",
-      phraseEdit: "Markér læsegrupper", phraseHint: "Vælg naturlige grupper af ord. Tryk på en streg mellem ordene for at tilføje eller fjerne et skel. Tegnsætning og et fast antal ord kan ikke alene afgøre grupperne. Gem for at læse i tekstvisning.", phraseModel: "Læs med indlevelse for barnet, og lad barnet prøve med og uden mærker. Browserens stemme følger ikke nødvendigvis dine læsegrupper. Mærker erstatter korte linjer.", phrasePreview: "Forhåndsvisning", phraseAfter: "Skel efter {word}", phraseClear: "Fjern alle skel", phraseShow: "Vis læsegrupper", phraseHide: "Skjul læsegrupper",
+      phraseEdit: "Markér læsegrupper", phraseHint: "Vælg naturlige grupper af ord. Tryk på en streg mellem ordene for at tilføje eller fjerne et skel. Tegnsætning og et fast antal ord kan ikke alene afgøre grupperne. Gem for at læse i tekstvisning.", phraseModel: "Læs med indlevelse for barnet, og lad barnet prøve med og uden mærker. Browserens stemme følger ikke nødvendigvis dine læsegrupper. Mærker erstatter korte linjer.", phrasePreview: "Forhåndsvisning", phraseAfter: "Skel efter {word}", phraseClear: "Fjern alle skel", phraseShow: "Vis læsegrupper",
       practicePrev: "Forrige ord", practiceNext: "Næste ord", practiceClose: "Luk", practiceTitle: "Mine øveord", practiceLabel: "Øv ord fra bogen", practiceHint: "Slå til for at vælge ord, der skal øves. Ret først eventuelle tekstfejl. Ordene gemmes kun for denne læser på enheden og følger ikke med i e-bogen.", practiceChoose: "Vælg selv, om ordet skal gemmes til øvelse.", practiceHear: "Hør ordet", practiceSave: "Gem øveord", practiceEmpty: "Vælg et ord i bogen, og gem det til øvelse.", practiceTry: "Prøv at læse ordet. Du kan få hjælp og bagefter læse det i sin sætning.", practiceContext: "Vis sætningen", practicePage: "Læs på siden", practiceUnavailable: "Siden er ændret eller fjernet. Gem ordet igen fra den rettede tekst for at få en ny sætning.", practiceAdult: "Til den voksne", practiceAdultHint: "Øv bogstaver og lyde sammen. Behold gerne kendte ord til genlæsning. Du bestemmer, hvornår et ord fjernes.", practiceFamiliar: "Kendt ord (vurderet af en voksen)", practiceRemove: "Fjern øveord",
 
       // Optional adult advice: Andersen & Nielsen (2016), doi:10.1073/pnas.1607946113;
@@ -206,7 +206,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -222,7 +222,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       batchTitle: "Recognise the entire book again", batchInclude: "Also recognise manually edited pages again", batchWarning: "This replaces manual text corrections, text positions and phrase boundaries. Older pages without reliable history are protected too.", batchDetect: "Automatically find and straighten the book page again", batchDetectHint: "Uses the stored original photo. If no page is found, the existing crop is kept. A new crop clears excluded areas.", batchPlan: "{n} to process · {manual} protected · {missing} without source photos · {busy} busy", batchStart: "Start recognition",
       regionsTitle: "Exclude areas from text recognition", regionsHint: "Draw a rectangle over each area to skip, or enter its bounds below. The photo is preserved.", regionsBounds: "Bounds as a percentage of the page", regionLeft: "Left (%)", regionTop: "Top (%)", regionRight: "Right (%)", regionBottom: "Bottom (%)", regionAdd: "Add area", regionRemove: "Remove area {n}", regionsClear: "Clear all areas", regionsSave: "Save and recognize again", regionsReread: "The page will be recognized again, replacing manual text corrections on this page. Marked areas remain visible in the photo and are excluded from the reading text.", regionsError: "Enter bounds from 0 to 100 for an area with both width and height.", regionsPreview: "Photo with areas excluded from recognition",
       wordPlaybackLabel: "When you tap a word", wordPlaybackOnce: "Word once", wordPlaybackSyllables: "Word – syllables – word", wordPlaybackHint: "Choose whether to hear individual syllables. The voice may pronounce them differently from the whole word, especially in Danish.",
-      phraseEdit: "Mark phrase boundaries", phraseHint: "Choose natural groups of words. Select a line between words to add or remove a boundary. Punctuation and a fixed word count cannot determine every phrase. Save to read in text view.", phraseModel: "Model expressive reading for your child, then try with and without the marks. Browser speech may not follow your phrases. Phrase cues replace short-line wrapping.", phrasePreview: "Preview", phraseAfter: "Boundary after {word}", phraseClear: "Clear all boundaries", phraseShow: "Show phrase cues", phraseHide: "Hide phrase cues",
+      phraseEdit: "Mark phrase boundaries", phraseHint: "Choose natural groups of words. Select a line between words to add or remove a boundary. Punctuation and a fixed word count cannot determine every phrase. Save to read in text view.", phraseModel: "Model expressive reading for your child, then try with and without the marks. Browser speech may not follow your phrases. Phrase cues replace short-line wrapping.", phrasePreview: "Preview", phraseAfter: "Boundary after {word}", phraseClear: "Clear all boundaries", phraseShow: "Show phrase cues",
       practicePrev: "Previous word", practiceNext: "Next word", practiceClose: "Close", practiceTitle: "My practice words", practiceLabel: "Practise words from the book", practiceHint: "Turn on to choose words to practise. Correct text recognition errors first. Words stay with this reader on this device and are excluded from e-book exports.", practiceChoose: "Choose whether to save this word for practice.", practiceHear: "Hear the word", practiceSave: "Save practice word", practiceEmpty: "Choose a word in the book and save it for practice.", practiceTry: "Try reading the word. You can get help, then read it in its sentence.", practiceContext: "Show the sentence", practicePage: "Read on the page", practiceUnavailable: "The page has changed or been removed. Save the word again from the corrected text to get a new sentence.", practiceAdult: "For the adult", practiceAdultHint: "Practise letters and sounds together. Keep familiar words for rereading too. You decide when to remove a word.", practiceFamiliar: "Familiar word (adult judgement)", practiceRemove: "Remove practice word",
 
       tipsTitle: "Tips for reading together", tipsPractice: "Reading skills grow with practice.",
@@ -255,7 +255,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -271,7 +271,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       batchTitle: "Gesamtes Buch neu erkennen", batchInclude: "Auch manuell bearbeitete Seiten neu erkennen", batchWarning: "Dies ersetzt manuelle Textkorrekturen, Textpositionen und Satzmarkierungen. Ältere Seiten ohne verlässlichen Verlauf werden ebenfalls geschützt.", batchDetect: "Buchseite automatisch neu finden und gerade richten", batchDetectHint: "Verwendet das gespeicherte Originalfoto. Wird keine Seite gefunden, bleibt der bisherige Zuschnitt erhalten. Ein neuer Zuschnitt entfernt ausgeschlossene Bereiche.", batchPlan: "{n} zu bearbeiten · {manual} geschützt · {missing} ohne Originalfoto · {busy} in Bearbeitung", batchStart: "Erkennung starten",
       regionsTitle: "Bereiche von der Erkennung ausschließen", regionsHint: "Ziehe ein Rechteck über jeden Bereich, der nicht gelesen werden soll, oder gib unten die Grenzen ein. Das Foto bleibt erhalten.", regionsBounds: "Grenzen in Prozent der Seite", regionLeft: "Links (%)", regionTop: "Oben (%)", regionRight: "Rechts (%)", regionBottom: "Unten (%)", regionAdd: "Bereich hinzufügen", regionRemove: "Bereich {n} entfernen", regionsClear: "Alle Bereiche entfernen", regionsSave: "Speichern und neu erkennen", regionsReread: "Die Seite wird neu erkannt. Manuelle Textkorrekturen auf dieser Seite werden ersetzt. Markierte Bereiche bleiben im Foto sichtbar und werden nicht in den Lesetext übernommen.", regionsError: "Gib Grenzen von 0 bis 100 für einen Bereich mit Breite und Höhe ein.", regionsPreview: "Foto mit von der Erkennung ausgeschlossenen Bereichen",
       wordPlaybackLabel: "Beim Antippen eines Wortes", wordPlaybackOnce: "Wort einmal", wordPlaybackSyllables: "Wort – Silben – Wort", wordPlaybackHint: "Wähle, ob Silben einzeln vorgelesen werden. Die Stimme kann sie anders aussprechen als im ganzen Wort, besonders auf Dänisch.",
-      phraseEdit: "Sinngruppen markieren", phraseHint: "Wähle natürliche Wortgruppen. Tippe einen Strich zwischen Wörtern an, um eine Grenze zu setzen oder zu entfernen. Satzzeichen und eine feste Wortzahl bestimmen nicht alle Gruppen. Speichern öffnet die Textansicht.", phraseModel: "Lies deinem Kind ausdrucksvoll vor und übt dann mit und ohne Markierungen. Die Browserstimme folgt deinen Sinngruppen möglicherweise nicht. Markierungen ersetzen den kurzen Zeilenumbruch.", phrasePreview: "Vorschau", phraseAfter: "Grenze nach {word}", phraseClear: "Alle Grenzen entfernen", phraseShow: "Sinngruppen zeigen", phraseHide: "Sinngruppen ausblenden",
+      phraseEdit: "Sinngruppen markieren", phraseHint: "Wähle natürliche Wortgruppen. Tippe einen Strich zwischen Wörtern an, um eine Grenze zu setzen oder zu entfernen. Satzzeichen und eine feste Wortzahl bestimmen nicht alle Gruppen. Speichern öffnet die Textansicht.", phraseModel: "Lies deinem Kind ausdrucksvoll vor und übt dann mit und ohne Markierungen. Die Browserstimme folgt deinen Sinngruppen möglicherweise nicht. Markierungen ersetzen den kurzen Zeilenumbruch.", phrasePreview: "Vorschau", phraseAfter: "Grenze nach {word}", phraseClear: "Alle Grenzen entfernen", phraseShow: "Sinngruppen zeigen",
       practicePrev: "Vorheriges Wort", practiceNext: "Nächstes Wort", practiceClose: "Schließen", practiceTitle: "Meine Übungswörter", practiceLabel: "Wörter aus dem Buch üben", practiceHint: "Einschalten, um Übungswörter auszuwählen. Zuerst Texterkennungsfehler berichtigen. Die Wörter bleiben für diesen Leser auf dem Gerät und werden nicht ins E-Book exportiert.", practiceChoose: "Entscheide selbst, ob du dieses Wort zum Üben speichern möchtest.", practiceHear: "Wort hören", practiceSave: "Übungswort speichern", practiceEmpty: "Wähle ein Wort im Buch und speichere es zum Üben.", practiceTry: "Versuche, das Wort zu lesen. Du kannst Hilfe bekommen und es danach im Satz lesen.", practiceContext: "Satz zeigen", practicePage: "Auf der Seite lesen", practiceUnavailable: "Die Seite wurde geändert oder entfernt. Speichere das Wort erneut aus dem berichtigten Text, um einen neuen Satz zu bekommen.", practiceAdult: "Für Erwachsene", practiceAdultHint: "Übt Buchstaben und Laute gemeinsam. Bekannte Wörter dürfen zum Wiederlesen bleiben. Du entscheidest, wann ein Wort entfernt wird.", practiceFamiliar: "Bekanntes Wort (Einschätzung eines Erwachsenen)", practiceRemove: "Übungswort entfernen",
 
       tipsTitle: "Tipps zum gemeinsamen Lesen", tipsPractice: "Lesen wird durch Üben besser.",
@@ -304,7 +304,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -412,6 +412,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const value = id === "langSet" && book && !book.demo ? bookLanguage(book, pages, S.lang) : S[key];
       $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === value));
     }
+    // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
+    if (S.gate === "an") $("editBookBtn").setAttribute("aria-describedby", "gateHold"); else $("editBookBtn").removeAttribute("aria-describedby");
     // Checking compares the text with the photo, so the photo is always there (#208).
     $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
@@ -454,7 +456,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("settings").inert = !on;
     $("settings").classList.toggle("adult-setup", settingsAdult);
     $("adultSettings").hidden = $("setupScope").hidden = !settingsAdult;
-    $("readingSetupLink").hidden = settingsAdult;
     $(settingsAdult ? "adultAppearanceQuick" : "quickSettingsHome").append($("quickSettings"));
     $("setTitle").dataset.t = settingsAdult ? "readingSetup" : "adjust";
     $("setTitle").textContent = t($("setTitle").dataset.t!);
@@ -503,7 +504,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Reading mode: only the page and the reading controls. */
   function setReadingMode(on: boolean) {
     document.body.classList.toggle("focus", on);
-    if (on) { showSettings(false); fullscreen.enter(); } else fullscreen.leave();
+    if (on) { showSettings(false); leaveEditEntry("focusBtn"); fullscreen.enter(); } else fullscreen.leave();
     setFocusBtn();
   }
   $<HTMLButtonElement>("focusBtn").onclick = () => {
@@ -1098,7 +1099,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     guide.configure(S.guide, `${book?.id}/${pages[cur]?.id || cur}`);
     applySettings();
   };
-  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { cur = index; render(); }, storageFail);
+  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { leaveQuestion(); cur = index; render(); }, storageFail);
   $("practiceOpen").onclick = () => practice.open();
   const phraseEditor = new PhraseEditor(t, stopSpeech);
   const ocrRegionEditor = new OcrRegionsEditor(t, stopSpeech);
@@ -1453,7 +1454,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const books = document.createElement("button"); books.className = "book-end-books"; books.textContent = t("endBooks");
     books.onclick = () => goHome();
     const again = document.createElement("button"); again.className = "btn-ghost"; again.textContent = t("endAgain");
-    again.onclick = () => { atEnd = false; cur = 0; render(); savePlace(); };
+    again.onclick = () => { leaveQuestion(); atEnd = false; cur = 0; render(); savePlace(); };
     end.append(heading, books, again);
     rd.append(end);
   }
@@ -1472,8 +1473,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const phrasePage = pages[cur];
     const phraseToggle = $<HTMLButtonElement>("phraseToggle");
     phraseToggle.hidden = view !== "read" || atEnd || !phrasePage || phrasePage.status !== "done" || isPageMode(phrasePage) || !phraseBoundaries(phrasePage.text, phrasePage.phraseCues).length;
-    phraseToggle.textContent = t(S.phrases === "an" ? "phraseHide" : "phraseShow");
     phraseToggle.setAttribute("aria-pressed", String(S.phrases === "an"));
+    phraseToggle.classList.toggle("on", S.phrases === "an");
     $("practiceOpen").hidden = S.practice !== "an" || view !== "read" || pages[cur]?.status !== "done" || atEnd;
     const pg = pages[cur];
     $<HTMLButtonElement>("correctPageBtn").disabled = pg?.status !== "done";
@@ -1627,6 +1628,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function turnPage(to: "prev" | "next") {
     const there = turnTo(to);
     if (!there) return;
+    leaveQuestion();
     const turned = there.page !== cur;
     cur = there.page; atEnd = there.end;
     render();
@@ -2556,6 +2558,14 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   }
   /** Close the book-tools entry, ending any hold on it. */
   function closeEditEntry() { gate.close(); renderEditEntry(false); }
+  /** Close the menu or question of the adult entry. If it had the focus, `next` gets it, so the keyboard keeps its place. */
+  function leaveEditEntry(next = "editBookBtn") {
+    const focused = [$("editEntry"), $("gateAsk")].some(box => box.contains(document.activeElement));
+    closeEditEntry();
+    if (focused) $(next).focus();
+  }
+  /** Another page: an unanswered question stays behind (#203), while an open menu follows the page shown. */
+  function leaveQuestion() { if (!gate.open) leaveEditEntry(); }
   function renderEditEntry(on: boolean) {
     $("editEntry").hidden = !on;
     $("editBookBtn").setAttribute("aria-expanded", String(on));
@@ -2567,18 +2577,28 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (correct && pages[cur]?.status === "done") { showCheck(true); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
-  // The optional parent gate: a deliberate hold opens the book tools (src/hold.ts).
+  // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).
   const gate = createParentGate({
     enabled: () => S.gate === "an",
     clock: { now: () => performance.now(), frame: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id) },
     progress: value => {
       editEntryButton.classList.toggle("holding", value !== null);
-      if (value === null) editEntryButton.style.removeProperty("--hold-progress");
-      else editEntryButton.style.setProperty("--hold-progress", `${value * 100}%`);
+      const bar = $("holdBar"); bar.hidden = value === null;
+      bar.querySelector("span")!.style.width = `${(value ?? 0) * 100}%`;
     },
     openChanged: renderEditEntry,
-    hint: () => toast(t("holdToEdit")),
+    // Shown beside the entry, not as a message at the top: that could replace the Undo of a deleted page.
+    asking: question => {
+      $("gateAsk").classList.toggle("show", question !== null);
+      $("gateAskText").textContent = question ? t(question === "hold" ? "holdToEdit" : "gateAsk") : "";
+      $("gateNoHold").hidden = question !== "hold";
+      $("gateCancel").hidden = $("gateOpen").hidden = question !== "confirm";
+    },
   });
+  // The question has no time limit. Its safe answer comes first and has the focus, so a second tap or a held key opens nothing.
+  $("gateNoHold").onclick = () => { gate.cannotHold(); $("gateCancel").focus(); };
+  $("gateCancel").onclick = () => { closeEditEntry(); editEntryButton.focus(); };
+  $("gateOpen").onclick = () => { gate.confirm(); $("readingAidsBtn").focus(); };
   editEntryButton.onclick = () => gate.press();
   // A long press must not turn into a context menu, callout or text selection, which can cancel the hold.
   editEntryButton.oncontextmenu = e => { if (S.gate === "an") e.preventDefault(); };
@@ -2611,16 +2631,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     aids.scrollIntoView({ block: "start" });
     summary.focus({ preventScroll: true });
   };
-  $("readingSetupLink").onclick = () => {
-    if (view === "workshop") { showSettings(true, true); return; }
-    showSettings(false);
-    // Gated, this explains the hold; without the gate, it opens the entry.
-    if (!gate.open) gate.press();
-    if (S.gate === "an") editEntryButton.focus();
-  };
   $("correctPageBtn").onclick = () => enterWorkshop(true);
   document.addEventListener("pointerdown", e => { if (!(e.target as Element).closest(".reading-entry")) closeEditEntry(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("editEntry").hidden) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && gate.active) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
   $("readBookBtn").onclick = () => {
     if (!book) return;
     saveBook(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));

@@ -10,11 +10,13 @@ Fit the complete book page into the available width and the height above the bot
 
 One bottom bar contains previous/next page arrows and two direct picture helpers: read aloud and follow a line. Stop replaces read aloud during playback. The line-help switch restores the reader's chosen ruler or one-line mode. Switching off and on on the same page keeps the current line. Line movement controls appear only while help is active; narrow screens can use a second row. Words keep their existing speech action.
 
+Optional activities an adult has turned on (practice words, phrase cues, questions for reading together) are icons in the same bar, never a row above the page (#203). They have one name each and show their state by the pressed style. The bar wraps instead of letting buttons overlap.
+
 The earlier side-rail/Tools-handle exploration was superseded by this direction. The compact helpers stay visible in this implementation. There is no inactivity timer, hidden gesture or new reading intervention.
 
 ## Settings and preparation
 
-Aa is a compact presentation panel: text size, book-page/text-only view, and applicable text-only controls. Detailed settings live under **For adults → Reading setup**, grouped as appearance, reading aids, audio, reading together/practice, reader profiles and app/information. The same optional adult gate protects setup and workshop entry, including the shortcut from Aa. Closing setup returns focus to the adult entry.
+Aa is a compact presentation panel: text size, book-page/text-only view, and applicable text-only controls. Detailed settings live under **For adults → Reading setup**, grouped as appearance, reading aids, audio, reading together/practice, reader profiles and app/information. **For adults** is a quiet icon in the header corner and the only way in; Aa has none of its own (#203). The parent gate, a two-second hold that is on for new installs and can be switched off, protects setup and workshop entry alike. Whoever cannot hold a button answers two untimed questions instead. Closing setup returns focus to the adult entry.
 
 Book language and printed syllable separators remain preparation choices, in workshop book settings. Correction still opens the selected page in the workshop and returns to reading. Existing settings, profiles, export data and optional aid defaults remain compatible.
 

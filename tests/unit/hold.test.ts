@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createParentGate, type HoldClock } from "../../src/hold";
+import { createParentGate, type GateQuestion, type HoldClock } from "../../src/hold";
 
 /** Time that only moves when a test says so, with animation frames at 16 ms. */
 function testClock() {
@@ -26,13 +26,13 @@ function testClock() {
 
 function setup(gated = true) {
   const time = testClock();
-  const seen = { progress: [] as (number | null)[], hints: 0, opened: 0 };
+  const seen = { progress: [] as (number | null)[], asked: [] as GateQuestion[], opened: 0 };
   const gate = createParentGate({
     enabled: () => gated,
     clock: time.clock,
     progress: p => seen.progress.push(p),
     openChanged: open => { if (open) seen.opened++; },
-    hint: () => { seen.hints++; },
+    asking: question => { seen.asked.push(question); },
   });
   return { gate, time, seen };
 }
@@ -62,7 +62,7 @@ describe("Parent gate", () => {
     gate.press();
     time.advance(3000);
     expect(gate.open).toBe(false);
-    expect(seen.hints).toBe(1);
+    expect(seen.asked).toEqual(["hold"]);
     expect(seen.progress.at(-1)).toBeNull();
   });
 
@@ -111,12 +111,44 @@ describe("Parent gate", () => {
     expect(gate.open).toBe(true);
     gate.press();
     expect(gate.open).toBe(false);
-    expect(seen.hints).toBe(0);
+    expect(seen.asked).toEqual([]);
+  });
+
+  it("Cancelling a hold from outside also uses up its release, so no question appears", () => {
+    const { gate, time, seen } = setup();
+    gate.start(); time.advance(1000);
+    gate.close();    // Escape while the button is still down …
+    expect(gate.holding).toBe(false);
+    gate.cancel(); gate.press();   // … and then the release
+    time.advance(2000);
+    expect(gate.open).toBe(false);
+    expect(seen.asked).toEqual([]);
+    gate.start(); gate.cancel(); gate.press();   // The next press is a new one.
+    expect(seen.asked).toEqual(["hold"]);
+  });
+
+  it("Closing the entry before the finger that opened it is lifted leaves it closed, without a question", () => {
+    const { gate, time, seen } = setup();
+    gate.start(); time.advance(2000);
+    gate.close();
+    gate.cancel(); gate.press();
+    expect(gate.open).toBe(false);
+    expect(seen.asked).toEqual([]);
+  });
+
+  it("Is active while it is open, held or asking, so that Escape has something to close", () => {
+    const { gate, time } = setup();
+    expect(gate.active).toBe(false);
+    gate.start(); expect(gate.active).toBe(true);
+    time.advance(2000); expect(gate.active).toBe(true);
+    gate.cancel(); gate.press(); gate.close(); expect(gate.active).toBe(false);
+    gate.press(); expect(gate.active).toBe(true);
+    gate.close(); expect(gate.active).toBe(false);
   });
 
   it("Closing from outside (Escape, a press elsewhere, leaving the view) ends any hold", () => {
     const { gate, time } = setup();
-    gate.start(); time.advance(2000);
+    gate.start(); time.advance(2000); gate.cancel(); gate.press();
     gate.close();
     expect(gate.open).toBe(false);
     gate.press();
@@ -124,6 +156,55 @@ describe("Parent gate", () => {
     gate.start(); time.advance(1000);
     gate.close();
     time.advance(2000);
+    expect(gate.open).toBe(false);
+  });
+
+  // Not everyone can keep a button pressed (switch access, voice control, tremor): #203.
+  it("Someone who cannot hold can open the entry with two separate, untimed answers", () => {
+    const { gate, time, seen } = setup();
+    gate.press();              // a click without any press before it, as assistive technology sends
+    expect(gate.open).toBe(false);
+    time.advance(60_000);
+    gate.cannotHold();
+    expect(gate.open).toBe(false);
+    time.advance(60_000);
+    gate.confirm();
+    expect(gate.open).toBe(true);
+    expect(seen.asked).toEqual(["hold", "confirm", null]);
+    gate.press();
+    expect(gate.open).toBe(false);
+  });
+
+  it("Pressing the entry again and again never opens it", () => {
+    const { gate, seen } = setup();
+    for (let i = 0; i < 5; i++) { gate.start(); gate.cancel(); gate.press(); }
+    expect(gate.open).toBe(false);
+    expect(seen.asked.at(-1)).toBe("hold");
+  });
+
+  it("The confirmation counts only after its question was asked", () => {
+    const { gate } = setup();
+    gate.confirm();
+    gate.press();
+    gate.confirm();
+    expect(gate.open).toBe(false);
+  });
+
+  it("Starting a hold takes the explanation away", () => {
+    const { gate, time, seen } = setup();
+    gate.press();
+    gate.start();
+    expect(seen.asked).toEqual(["hold", null]);
+    time.advance(2000);
+    expect(gate.open).toBe(true);
+  });
+
+  it("Closing withdraws the question, so an old confirmation opens nothing", () => {
+    const { gate, seen } = setup();
+    gate.press(); gate.cannotHold();
+    gate.close();
+    expect(seen.asked.at(-1)).toBeNull();
+    gate.confirm();
     expect(gate.open).toBe(false);
   });
 });
