@@ -1,20 +1,16 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { fresh, goShelf, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storedPages, toggleReadingSetup } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
-  await fresh(page);
+  await fresh(page, { gate: "default" });
   await seedBooks(page, [{ id: "gate", title: "En original prøvebog", texts: ["En original prøveside."] }]);
   await page.locator(".book").click();
   // The book opens asynchronously; until then the language switch is still on the shelf and moves while clicked.
   await expect(page.locator("#app")).toBeVisible();
 });
 
-test("The optional parent gate requires a deliberate mouse hold and cancels a short hold", async ({ page }) => {
-  await toggleReadingSetup(page);
-  await expect(page.locator("#gateSet button.on")).toHaveAttribute("data-v", "aus", { timeout: 1500 });
-  await page.click('#gateSet button[data-v="an"]');
-  await page.click("#setClose");
+test("The parent gate requires a deliberate mouse hold and cancels a short hold", async ({ page }) => {
   await page.click("#editBookBtn");
   await expect(page.locator("#editEntry")).toBeHidden();
   await expect(page.locator("#gateAsk")).toContainText("Hold");
@@ -37,9 +33,6 @@ test("The optional parent gate requires a deliberate mouse hold and cancels a sh
 
 for (const key of ["Enter", "Space"]) {
   test(`The parent gate accepts a deliberate ${key} hold and cancels a short key press`, async ({ page }) => {
-    await toggleReadingSetup(page);
-    await page.click('#gateSet button[data-v="an"]');
-    await page.click("#setClose");
     const button = page.locator("#editBookBtn");
     await button.focus();
     await page.keyboard.down(key);
@@ -55,7 +48,7 @@ for (const key of ["Enter", "Space"]) {
   });
 }
 
-test("The parent-gate setting and short-press explanation are translated and persist", async ({ page }) => {
+test("The parent-gate setting and short-press explanation are translated", async ({ page }) => {
   for (const [ui, label, hint] of [
     ["da", "Forældresikring", "Hold knappen nede i to sekunder"],
     ["de", "Elternschutz", "zwei Sekunden gedrückt halten"],
@@ -64,24 +57,14 @@ test("The parent-gate setting and short-press explanation are translated and per
     await setUiLanguage(page, ui);
     await toggleReadingSetup(page);
     await expect(page.locator("#gateSet").locator("..")).toContainText(label);
-    await page.click('#gateSet button[data-v="an"]');
     await page.click("#setClose");
     await page.click("#editBookBtn");
     await expect(page.locator("#gateAskText")).toContainText(hint);
     await expect(page.locator("#editEntry")).toBeHidden();
   }
-  await page.reload();
-  await expect(page.locator("#editBookBtn")).toBeVisible();
-  await page.click("#editBookBtn");
-  await expect(page.locator("#editEntry")).toBeHidden();
-  await toggleReadingSetup(page);
-  await expect(page.locator("#gateSet button.on")).toHaveAttribute("data-v", "an");
 });
 
 test("Holding the gated entry opens no browser menu or text selection", async ({ page }) => {
-  await toggleReadingSetup(page);
-  await page.click('#gateSet button[data-v="an"]');
-  await page.click("#setClose");
   // Tablets turn a long press into a context menu, a callout or a text selection, which can cancel the hold.
   const press = await page.locator("#editBookBtn").evaluate(el => {
     const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
@@ -92,9 +75,6 @@ test("Holding the gated entry opens no browser menu or text selection", async ({
 });
 
 test("With the parent gate on, tapping the open entry closes it again", async ({ page }) => {
-  await toggleReadingSetup(page);
-  await page.click('#gateSet button[data-v="an"]');
-  await page.click("#setClose");
   const button = page.locator("#editBookBtn");
   await button.focus();
   await page.keyboard.down("Enter");
@@ -116,17 +96,53 @@ test("With the parent gate on, tapping the open entry closes it again", async ({
   await expect(page.locator("#gateAskText")).toBeHidden();
 });
 
-/** Switch the gate on in reading setup and return to the page. */
-async function gateOn(page: Page) {
-  await toggleReadingSetup(page);
-  await page.click('#gateSet button[data-v="an"]');
-  await page.click("#setClose");
+test("On a new install a tap on the adult entry explains the hold, and only a hold opens it", async ({ page }) => {
+  await fresh(page, { gate: "default" });   // Nothing stored, and no reload or setting in between.
+  await page.click("#demoBtn");
+  const entry = page.locator("#editBookBtn"), menu = page.locator("#editEntry");
+  await entry.click();
+  await expect(page.locator("#gateAskText")).toContainText("Hold knappen nede i to sekunder");
+  await expect(menu).toBeHidden();
+  const r = (await entry.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await expect(menu).toBeVisible();
+  await page.mouse.up();
+  await expect(menu).toBeVisible();
+});
+
+for (const [device, settings, opens] of [
+  ["had the gate off", { gate: "aus" }, true],
+  ["was used before the gate existed", {}, true],
+  ["had the gate on", { gate: "an" }, false],
+] as const) {
+  test(`A device that ${device} keeps it that way after the update`, async ({ page }) => {
+    await page.evaluate(own => localStorage.setItem("lesehelfer", JSON.stringify({ ui: "da", lang: "da", size: 40, ...own })), settings);
+    await page.reload();
+    await page.click("#editBookBtn");
+    await expect(page.locator(opens ? "#editEntry" : "#gateAskText")).toBeVisible();
+    await expect(page.locator(opens ? "#gateAskText" : "#editEntry")).toBeHidden();
+    await expect(page.locator("#size")).toHaveValue("40");
+  });
 }
+
+test("Switching the gate off, and on again, each survives a reload", async ({ page }) => {
+  for (const [value, answer] of [["aus", "#editEntry"], ["an", "#gateAskText"]]) {
+    await toggleReadingSetup(page);
+    await page.click(`#gateSet button[data-v="${value}"]`);
+    await page.click("#setClose");
+    await page.reload();
+    await page.click("#editBookBtn");
+    await expect(page.locator(answer)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(answer)).toBeHidden();
+  }
+});
+
 /** A click without any press before it, as switch access, voice control and some screen readers send. */
 const clickOnly = (button: Locator) => button.evaluate(el => (el as HTMLElement).click());
 
 test("An adult who cannot hold a button reaches setup by clicks alone and can switch the gate off for good", async ({ page }) => {
-  await gateOn(page);
   const entry = page.locator("#editBookBtn"), menu = page.locator("#editEntry");
   await clickOnly(entry);
   await expect(page.locator("#gateAskText")).toContainText("Hold knappen nede i to sekunder");
@@ -151,7 +167,6 @@ test("An adult who cannot hold a button reaches setup by clicks alone and can sw
 });
 
 test("The way without holding can be cancelled, returns the focus and never survives leaving the page", async ({ page }) => {
-  await gateOn(page);
   const entry = page.locator("#editBookBtn"), text = page.locator("#gateAskText"), menu = page.locator("#editEntry");
   const cannotHold = page.locator("#gateNoHold"), cancel = page.getByRole("button", { name: "Annuller", exact: true });
   await entry.click();
@@ -190,7 +205,6 @@ test("A short press on the gated entry keeps the Undo of a deleted page", async 
   await goShelf(page);
   await seedBooks(page, [{ id: "undo", title: "Sider", texts: ["Den første side.", "Den anden side."] }]);
   await page.locator(".book", { hasText: "Sider" }).click();
-  await gateOn(page);
   await page.goto("/#edit/undo/undo-0");   // A link opens the workshop directly.
   await openWorkshop(page);
   await pageAction(page, "deletePageBtn", 0);

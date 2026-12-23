@@ -90,17 +90,22 @@ export async function storedBookLanguage(page: Page, bookId?: string) {
   }, bookId);
 }
 
-/** Fresh state: no settings or books. */
-export async function fresh(page: Page) {
+/**
+ * Fresh state: no settings or books. The parent gate is on for new installs (#203), and every way into
+ * the adult area would need a two-second hold. Tests about something else therefore start with it
+ * switched off through the app's own setting; `gate: "default"` leaves the new install untouched.
+ */
+export async function fresh(page: Page, { gate = "off" }: { gate?: "off" | "default" } = {}) {
   await page.goto("/");
   await page.evaluate(async () => {
     localStorage.clear();
     await new Promise<void>((r) => { const q = indexedDB.deleteDatabase("laesehjaelper"); q.onsuccess = q.onerror = q.onblocked = () => r(); });
   });
   await page.reload();
+  if (gate === "off") await page.evaluate(() => document.querySelector<HTMLElement>('#gateSet [data-v="aus"]')!.click());
 }
 
-/** Open the adult's reading setup through the same optional gate as the workshop. */
+/** Open the adult's reading setup through the same parent gate as the workshop. */
 export async function openReadingSetup(page: Page) {
   const settings = page.locator("#settings");
   if (!await settings.evaluate(el => el.classList.contains("open") && el.classList.contains("adult-setup"))) {

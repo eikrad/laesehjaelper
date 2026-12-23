@@ -146,7 +146,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // Word highlighting during read-aloud starts off as well: it has not been shown to help, and it can
   // pull children along with the voice (Gerbier, Bailly & Bosse 2018, doi:10.1016/j.csl.2017.07.003).
   // Settings saved before it was a setting keep it on (fromEarlier in src/profiles.ts).
-  const defaults: Settings = { guideLast: "ruler", wordPlayback: "word", phrases: "aus", practice: "aus", guide: "aus", gate: "aus", font: '"Andika", sans-serif', size: 32, ls: DEFAULT_LS, lh: DEFAULT_LH, mode: "aus", colors: "#2f3fe0,#e5412d", bg: "#ffffff", orig: "an", view: "side", hyph: "normal", lang: "da", ui: "da", rate: "normal", turn: "an", lines: "normal", together: "aus", sylWords: "alle", highlight: "aus" };
+  // The parent gate starts on (#203); devices that used the app before keep what they had (startSettings).
+  const defaults: Settings = { guideLast: "ruler", wordPlayback: "word", phrases: "aus", practice: "aus", guide: "aus", gate: "an", font: '"Andika", sans-serif', size: 32, ls: DEFAULT_LS, lh: DEFAULT_LH, mode: "aus", colors: "#2f3fe0,#e5412d", bg: "#ffffff", orig: "an", view: "side", hyph: "normal", lang: "da", ui: "da", rate: "normal", turn: "an", lines: "normal", together: "aus", sylWords: "alle", highlight: "aus" };
   let saved: Record<string, string | number> | null = null;
   try { const raw = localStorage.getItem("lesehelfer"); if (raw) saved = JSON.parse(raw); } catch {}
   const S: Settings = startSettings(defaults, saved);
