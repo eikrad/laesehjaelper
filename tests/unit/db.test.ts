@@ -102,27 +102,27 @@ describe("Saving a page that another tab has checked meanwhile", () => {
 
   it("keeps the check when the same text is edited, and returns what is stored", async () => {
     await DB.put("pages", checked);
-    expect(await save(edit, "r1")).toEqual([{ ...edit, checked: true }]);
+    expect(await save(edit, "r1")).toEqual([{ page: { ...edit, checked: true } }]);
     expect(await DB.page("edited-page")).toEqual({ ...edit, checked: true });
   });
   it("keeps it on a page stored before pages had revisions", async () => {
     const older = { ...checked, revision: undefined, recognition: undefined };
     await DB.put("pages", older);
-    expect(await save({ ...edit, recognition: undefined }, "")).toMatchObject([{ text: "Corrected", checked: true }]);
+    expect(await save({ ...edit, recognition: undefined }, "")).toMatchObject([{ page: { text: "Corrected", checked: true } }]);
   });
   it("does not carry it to another recognition of the page, whether waiting or done", async () => {
     for (const status of ["wait", "done"]) {
       await DB.put("pages", checked);
       const again = { ...edit, recognition: "second", status };
-      expect(await save(again, "r1")).toEqual([again]);
+      expect(await save(again, "r1")).toEqual([{ page: again }]);
       expect(await DB.page("edited-page")).toEqual(again);
     }
   });
   it("does not carry it over from a text this tab has not seen", async () => {
     await DB.put("pages", { ...checked, revision: "other" });
-    expect(await save(edit, "r1")).toEqual([edit]);
+    expect(await save(edit, "r1")).toEqual([{ page: edit }]);
     await DB.put("pages", checked);
-    expect(await save(edit, undefined)).toEqual([edit]);
+    expect(await save(edit, undefined)).toEqual([{ page: edit }]);
   });
   it("stores nothing at all when one record cannot be stored", async () => {
     await DB.put("pages", checked);
@@ -130,5 +130,39 @@ describe("Saving a page that another tab has checked meanwhile", () => {
     await expect(DB.saveBook({ id: "edited-book" }, [{ page: { ...edit, text: (() => {}) as unknown as string }, base: "r1" }])).rejects.toMatchObject({ name: "DataCloneError" });
     expect(await DB.page("edited-page")).toEqual(checked);
     expect((await DB.all<{ id: string }>("books")).some(b => b.id === "edited-book")).toBe(false);
+  });
+});
+
+describe("Saving what recognition does to a page", () => {
+  const stored = { id: "read-page", bookId: "read-book", text: "Corrected elsewhere", revision: "r2" };
+  const result = { id: "read-page", bookId: "read-book", text: "Recognised", revision: "r3" };
+  const save = (base: string | undefined, more: { page: typeof result; base: string | undefined }[] = []) =>
+    DB.saveBook(null, [{ page: result, base, ifCurrent: true }, ...more]);
+
+  it("replaces only the page it was made from", async () => {
+    await DB.put("pages", stored);
+    expect(await save("r2")).toEqual([{ page: result }]);
+    expect(await DB.page("read-page")).toEqual(result);
+    await DB.put("pages", { ...stored, revision: undefined });
+    expect(await save("")).toEqual([{ page: result }]);
+  });
+  it("leaves a newer page alone and returns it, while the other pages are stored", async () => {
+    await DB.put("pages", stored);
+    const other = { ...result, id: "read-other" };
+    expect(await save("r1", [{ page: other, base: undefined }])).toEqual([{ newer: stored }, { page: other }]);
+    expect([await DB.page("read-page"), await DB.page("read-other")]).toEqual([stored, other]);
+  });
+  it("does not bring back a deleted page, whether it is gone or can still be undone", async () => {
+    await DB.del("pages", "read-page");
+    expect(await save("r2")).toEqual([{ newer: null }]);
+    expect(await DB.page("read-page")).toBeUndefined();
+    const undoable = { ...stored, deleted: { until: 9, index: 0 } };
+    await DB.put("pages", undoable);
+    expect(await save("r1")).toEqual([{ newer: null }]);
+    expect(await DB.page("read-page")).toEqual(undoable);
+  });
+  it("stores a page that never reached the device", async () => {
+    await DB.del("pages", "read-page");
+    expect(await save(undefined)).toEqual([{ page: result }]);
   });
 });
