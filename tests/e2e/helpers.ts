@@ -297,3 +297,23 @@ export async function failWrites(page: Page, store: "pages" | "books" = "pages")
 }
 /** Let writes succeed again after failWrites(). */
 export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());
+
+/** Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. */
+export async function holdStorage(page: Page) {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    });
+    const state = { release: false, finished: false };
+    Object.assign(window, { heldStorage: state });
+    const tx = db.transaction("pages", "readwrite");
+    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
+    keepOpen();
+    tx.oncomplete = () => { state.finished = true; db.close(); };
+  });
+  type Held = { heldStorage: { release: boolean; finished: boolean } };
+  return async () => {
+    await page.evaluate(() => { (window as unknown as Held).heldStorage.release = true; });
+    await page.waitForFunction(() => (window as unknown as Held).heldStorage.finished);
+  };
+}

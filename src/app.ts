@@ -208,7 +208,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", restartNotSaved: "Side {n} kunne ikke gemmes, så teksten er ikke genkendt igen. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -257,7 +257,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", restartNotSaved: "Page {n} could not be saved, so its text was not recognised again. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -306,7 +306,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", restartNotSaved: "Seite {n} konnte nicht gespeichert werden, deshalb wurde der Text nicht neu erkannt. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -588,8 +588,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (rec.checked && !pg.checked && pg.recognition === rec.recognition) { pg.checked = true; renderThumbStatus(pg); }
     },
     superseded: (pg, newer) => {
+      touchPage(pg);   // A recognition that waits for this save, or is running, is out of date.
       if (!pages.includes(pg)) return;
       if (newer) showNewer(pg, newer);
+      else if (pg.status !== "done") {   // No text will come for it any more.
+        pg.status = "error"; pg.error = t("pageDeletedElsewhere", { n: pages.indexOf(pg) + 1 });
+        if (pages[cur] === pg) render(); else renderThumbStatus(pg);
+      }
       tellAboutPage(pg, newer ? "pageChangedElsewhere" : "pageDeletedElsewhere");
     },
     failed: e => storageFail(e),
@@ -1723,9 +1728,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
     });
   }
 
+  /** Pages to be read in another language, until that is stored. */
+  const restarts = new WeakMap<Page, Promise<void>>();
   const recognition = createRecognitionScheduler<Page>({
     ready: pg => !isRemoved(pg) && pg.status === "wait",
-    process: pg => recognise(pg),
+    async process(pg) {
+      const version = pg.changeVersion;
+      await restarts.get(pg);
+      // Changed again meanwhile, here or in another tab: whatever has to be read now is queued on its own.
+      if (pg.changeVersion === version) await recognise(pg);
+    },
     released: pg => {
       // No attempt remains in the scheduler. An open book, an unsaved page or Undo may still own it.
       if (!pages.includes(pg) && !library.isUnsaved(pg) && pg !== undoable?.pg) releasePageImages(pg);
@@ -2497,19 +2509,15 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       render(); morphCheck();
       return;
     }
-    const lang = S.lang, version = pg.changeVersion;
-    if (!pg.canvas && !pg.inputBlob) { touchPage(pg); pg.lang = lang; savePage(pg); render(); return; }
-    // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
-    // and a page that another tab has changed or deleted is not read again at all (src/library.ts).
-    const change = { ...restarted(uid()), lang, cleanBlob: null };
-    const result = await library.restart(pg, change, () => S.lang === lang && pg.changeVersion === version);
-    // A page that has never reached the device has no newer version anywhere: it is read again in memory.
-    if (result === "unsaved" && pg.revision === undefined) Object.assign(pg, change);
-    else if (result === "unsaved") { tellAboutPage(pg, "restartNotSaved"); return; }
-    else if (result !== "saved") return;
-    touchPage(pg); recognition.enqueue(pg);
-    if (pages[cur] === pg) { render(); morphCheck(); } else renderThumbStatus(pg);
-    recognition.run();
+    touchPage(pg);
+    pg.lang = S.lang;
+    if (pg.canvas || pg.inputBlob) {
+      Object.assign(pg, { ...restarted(uid()), cleanBlob: null });
+      // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
+      // and a page that another tab has changed or deleted is not read again at all.
+      restarts.set(pg, savePage(pg, library.saveResult));
+      recognition.enqueue(pg); render(); recognition.run();
+    } else { savePage(pg); render(); }
   }
 
   // ---------- Start ----------

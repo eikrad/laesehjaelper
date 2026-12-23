@@ -7,9 +7,9 @@
 // again, not even by a save that was already waiting.
 //
 // Another tab may have the same book open. A page is stored with the revision it was made from, so that
-// storage can keep a check that tab has put on the same text (`DB.saveBook`). What recognition does to a page,
-// starting again (`restart`) or ending (`saveResult`), is stored only on that revision: a page changed or
-// deleted elsewhere wins. An adult's own change is stored in any case.
+// storage can keep a check that tab has put on the same text (`DB.saveBook`). A page that is to be read
+// in another language and every recognition result (`saveResult`) are stored only on that revision: a page
+// changed or deleted elsewhere wins. An adult's own change is stored in any case.
 //
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
@@ -62,13 +62,8 @@ export interface Unsaved<P, B> {
 export interface Library<P, B, R> {
   /** Save an adult's change to a page of its book (`bookId`). */
   save(pg: P): Promise<SaveResult>;
-  /** Save a page with its recognition result, unless the stored page is a newer one. */
+  /** Save a page that waits for a new recognition, or its result, unless the stored page is a newer one. */
   saveResult(pg: P): Promise<SaveResult>;
-  /**
-   * Save what a page becomes when its recognition starts again, after everything still unsaved of the book. The
-   * page itself changes only once that is stored, and only while `current` says nothing else has changed it.
-   */
-  restart(pg: P, change: Partial<P>, current: () => boolean): Promise<SaveResult>;
   /** Save the book record as it is now, together with the given pages. */
   saveBook(book: B, pages?: readonly P[]): Promise<SaveResult>;
   /**
@@ -99,8 +94,8 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
   const queues = new Map<string, Promise<unknown>>();
   /** Per book, the latest place that is not stored yet. */
   const places = new Map<string, Place>();
-  /** Pages with an adult's change that is not stored yet. */
-  const edited = new Set<P>();
+  /** Pages with an adult's change that is not stored yet; weak, so that a deleted book's photos can go. */
+  const edited = new WeakSet<P>();
 
   const isRemoved = (pg: P) => !!pg.id && removedPages.has(pg.id);
 
@@ -197,28 +192,6 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
   return {
     save: pg => savePage(pg, true),
     saveResult: pg => savePage(pg, false),
-    restart(pg, change, current) {
-      const bookId = pg.bookId;
-      if (!bookId) return Promise.resolve("skipped");
-      return queued(bookId, async () => {
-        if (unsaved.has(bookId)) await write(bookId, null, []);
-        if (unsaved.has(bookId)) return "unsaved";
-        const blocked = () => isRemoved(pg) || removedBooks.has(bookId) || !current();
-        if (blocked()) return "skipped";
-        const base = pg.revision, page = await deps.encode({ ...pg, ...change }, bookId);
-        if (page === null || blocked()) return "skipped";
-        let outcome: PageOutcome<R>;
-        try { [outcome] = await deps.store.write(null, [{ page, base, ifCurrent: true }]); } catch (e) { deps.failed(e); return "unsaved"; }
-        const applies = current();
-        if (applies && "page" in outcome) Object.assign(pg, change);
-        if (!settle(pg, outcome)) return "superseded";
-        if (applies) return "saved";
-        // Changed here meanwhile: the page as it is now takes the place of the restart just stored.
-        edited.add(pg);
-        await write(bookId, null, [pg]);
-        return "skipped";
-      });
-    },
     saveBook(book, pages = []) {
       if (removedBooks.has(book.id)) return Promise.resolve("skipped");
       const snapshot = { ...book, pageIds: [...book.pageIds] };
@@ -243,7 +216,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     remove(pg) {
       if (!pg.id) return Promise.resolve();
       const id = pg.id, bookId = pg.bookId;
-      removedPages.add(id); edited.delete(pg);
+      removedPages.add(id);
       if (bookId && forget(bookId, [pg], false)) deps.changed(bookId);
       const del = () => deps.store.remove([id]).catch(deps.failed);
       return bookId ? queued(bookId, del) : del();

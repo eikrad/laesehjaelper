@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, failWrites, fresh, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { bookAction, checkText, failWrites, fresh, goShelf, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // Checking a book (#208): the page photo and its recognised text together, page by page.
 // The fake text recognition must not come from the service worker's cache.
@@ -791,6 +791,8 @@ test("Changing the language does not bring back a page that was deleted in anoth
   await page.waitForTimeout(400);   // Time enough to save and to start.
   expect((await storedBook(page)).pages).toEqual(["recognised-1", "recognised-2"]);
   await expect(page.locator("#toast")).toHaveText("Side 1 er blevet slettet i en anden fane.");
+  await expect(states(page), "it does not wait for a text that never comes").toHaveText(["Genkendelsen mislykkedes.", "Klar", "Klar"]);
+  await expect(page.locator("#reader")).toContainText("Side 1 er blevet slettet i en anden fane.");
   await step(page, 2).click(); await readInGerman(page);
   await expect(page.locator("#toast")).toHaveText("Side 2 er blevet slettet i en anden fane.");
   await page.waitForTimeout(400);   // Time enough to start.
@@ -824,23 +826,128 @@ for (const change of ["corrected", "deleted"] as const) {
   });
 }
 
-test("A language change that cannot be saved leaves the page as it was, and can be tried again", async ({ page }) => {
+for (const elsewhere of [false, true]) {
+  test(`A language change that could not be saved goes on in memory; "Save again" ${elsewhere ? "keeps a correction from another tab" : "stores it"}`, async ({ page }) => {
+    await heldRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg"], [{ checked: true }]);
+    await checkText(page);
+    const other = await secondTab(page);
+    await checkText(other);
+    await failWrites(page);
+    await readInGerman(page); await recognising(page);
+    await finishRecognition(page, "Ein neuer eigener Text.");
+    await expect(page.locator("#text")).toHaveValue("Ein neuer eigener Text.");
+    if (elsewhere) await other.fill("#text", "Rettet i en anden fane.");
+    await expect.poll(async () => (await storedPages(page))[0]).toMatchObject({ lang: "da", checked: true, ...(elsewhere ? { text: "Rettet i en anden fane." } : {}) });
+    await storageWorks(page);
+    await page.locator(".save-again").click();
+    await expect(page.locator(".save-again")).toHaveCount(0);
+    const kept = elsewhere ? ["Rettet i en anden fane.", "da", "done"] : ["Ein neuer eigener Text.", "de", "done"];
+    await expect.poll(() => storedTexts(page)).toEqual([kept]);
+    await expect(page.locator("#text")).toHaveValue(kept[0]);
+    expect(await storedChecks(page)).toEqual([elsewhere]);
+  });
+}
+
+test("Going on while a language change is being saved does not undo a correction from another tab", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await checkText(other);
+  // Keep the transaction that stores the German page open, so the other tab's correction is stored right after it.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put, state = { holding: false, release: false };
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+      const request = put.apply(this, args), record = args[0] as { lang?: string; status?: string };
+      if (this.name === "pages" && record.lang === "de" && record.status === "wait" && !state.holding) {
+        const keepOpen = () => { state.holding = true; this.get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
+        keepOpen();
+      }
+      return request;
+    };
+    Object.assign(window, { heldWrite: state });
+  });
+  type HeldWrite = { heldWrite: { holding: boolean; release: boolean } };
+  await readInGerman(page);
+  await page.waitForFunction(() => (window as unknown as HeldWrite).heldWrite.holding);
+  await other.fill("#text", "Rettet i en anden fane.");
+  await look(page);   // Also time enough for the other tab to ask for its write.
+  await page.locator("#checkNext:visible, #checkSkip:visible").click();
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await page.evaluate(() => { (window as unknown as HeldWrite).heldWrite.release = true; });
+  await page.waitForTimeout(800);   // Time enough for every write in both tabs.
+  const corrected = { text: "Rettet i en anden fane.", lang: "da", status: "done" };
+  expect((await storedPages(page))[0]).toMatchObject(corrected);
+  await recognising(page); await finishRecognition(page, "Ein neuer eigener Text.");
+  await expect(page.locator("#toast")).toHaveText("Side 1 er blevet ændret i en anden fane.");
+  expect((await storedPages(page))[0]).toMatchObject(corrected);
+  expect(await storedChecks(page)).toEqual([false, false]);
+  await step(page, 1).click();
+  await expect(page.locator("#text")).toHaveValue("Rettet i en anden fane.");
+});
+
+for (const stored of [true, false]) {
+  test(`A text typed around a slow language change is kept on a page ${stored ? "stored before" : "that was never stored"}`, async ({ page }) => {
+    await heldRecognition(page);
+    if (stored) await openRecognisedBook(page, ["side-da.jpg"]);
+    else {
+      await page.reload(); await failWrites(page);
+      await page.setInputFiles("#file", "tests/fixtures/side-da.jpg");
+      await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+      await page.click("#cropWhole"); await recognising(page);
+      await finishRecognition(page, "En ny original tekst.");
+      await expect(states(page)).toHaveText(["Klar"]);
+    }
+    await checkText(page);
+    const release = await holdStorage(page);
+    await readInGerman(page);
+    const typed = page.fill("#text", "Min egen rettelse.");   // As soon as the field can be edited.
+    await page.waitForTimeout(400);
+    await release();
+    await recognising(page); await finishRecognition(page, "Ein neuer eigener Text.");
+    await typed;
+    await expect(states(page)).toHaveText(["Klar"]);
+    if (!stored) { await storageWorks(page); await page.locator(".save-again").click(); }
+    await expect.poll(() => storedTexts(page)).toEqual([["Min egen rettelse.", "de", "done"]]);
+    await page.reload(); await checkText(page);
+    await expect(page.locator("#text")).toHaveValue("Min egen rettelse.");
+  });
+}
+
+test("While a language change is being saved, the old text is not offered, and the last language chosen counts", async ({ page }) => {
   await heldRecognition(page);
   await openRecognisedBook(page, ["side-da.jpg"], [{ checked: true }]);
   await checkText(page);
-  const [before] = await storedPages(page);
-  await failWrites(page);
+  const release = await holdStorage(page);
+  await openBookOptions(page);
+  await page.click('#langSet button[data-v="de"]'); await page.click('#langSet button[data-v="en"]');
+  await page.keyboard.press("Escape");
+  await expect(states(page)).toHaveText(["Venter på genkendelse …"]);
+  await expect(page.locator("#text")).toBeDisabled();
+  await expect(page.locator("#checkSkip")).toBeVisible();
+  expect(await startedRecognising(page), "not before the change is stored").toBe(false);
+  await release();
+  await recognising(page); await finishRecognition(page, "A new text of our own.");
+  await expect.poll(() => storedTexts(page)).toEqual([["A new text of our own.", "en", "done"]]);
+  await page.waitForTimeout(400);   // Time enough to start again.
+  expect(await startedRecognising(page), "read once").toBe(false);
+  await expect(states(page)).toHaveText(["Klar"]);
+});
+
+test("A book left and opened again while a language change is being saved shows the new text", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg"]);
+  await openWorkshop(page);
+  const release = await holdStorage(page);
   await readInGerman(page);
-  await page.waitForTimeout(400);   // Time enough to start.
-  expect(await startedRecognising(page)).toBe(false);
-  await expect(page.locator("#toast")).toHaveText("Side 1 kunne ikke gemmes, så teksten er ikke genkendt igen. Prøv igen.");
-  await expect(page.locator("#text")).toHaveValue(before.text);
-  await expect(states(page)).toHaveText(["Tjekket"]);
-  await storageWorks(page);
-  await readInGerman(page); await recognising(page);
-  await finishRecognition(page, "Ein neuer eigener Text.");
+  await goShelf(page);
+  await page.locator(".book").click();
+  await page.waitForTimeout(400);   // Time enough to ask for the stored pages, still the old ones.
+  await release();
+  await recognising(page); await finishRecognition(page, "Ein neuer eigener Text.");
+  await expect(page.locator("#reader")).toContainText("Ein neuer eigener Text.");
   await expect.poll(() => storedTexts(page)).toEqual([["Ein neuer eigener Text.", "de", "done"]]);
-  expect(await storedChecks(page)).toEqual([false]);
 });
 
 test("Without device storage, a page can still be read in another language", async ({ page }) => {

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, fixture, fresh, goShelf, openWorkshop, seedBooks, storedPages, waitForText } from "./helpers";
+import { fixture, fresh, goShelf, holdStorage, openWorkshop, pageAction, seedBooks, storedPages, waitForText } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -29,26 +29,6 @@ async function acceptCrop(page: Page) {
 async function choosePhoto(page: Page, button: string, files: string[]) {
   await pickPhotos(page, button, files);
   for (const _ of files) await acceptCrop(page);
-}
-
-/** Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. */
-async function holdStorage(page: Page) {
-  await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
-    });
-    const state = { release: false, finished: false };
-    Object.assign(window, { heldStorage: state });
-    const tx = db.transaction("pages", "readwrite");
-    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
-    keepOpen();
-    tx.oncomplete = () => { state.finished = true; db.close(); };
-  });
-  type Held = { heldStorage: { release: boolean; finished: boolean } };
-  return async () => {
-    await page.evaluate(() => { (window as unknown as Held).heldStorage.release = true; });
-    await page.waitForFunction(() => (window as unknown as Held).heldStorage.finished);
-  };
 }
 
 /** Fake text recognition: every call waits until the test releases it, then returns "Page text <call>.". */

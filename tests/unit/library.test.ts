@@ -371,44 +371,6 @@ describe("Library", () => {
     expect(await storedPage(first.id)).toMatchObject({ text: "Corrected" });
   });
 
-  const restarted = { text: "", recognition: "again", checked: undefined };
-
-  it("recognition starts again only once that is stored, after the page's own earlier changes", async () => {
-    const { library, storage, first } = await storedPages();
-    first.checked = true;
-    storage.hold();
-    const edit = library.save(first);
-    const restart = library.restart(first, restarted, always);
-    await settle();
-    expect(first).toMatchObject({ text: "first", checked: true });
-    storage.release();
-    expect([await edit, await restart]).toEqual(["saved", "saved"]);
-    expect(first).toMatchObject(restarted);
-    expect(await storedPage(first.id)).toEqual(first);
-  });
-
-  it("recognition does not start again on a page that is newer or deleted elsewhere", async () => {
-    const { library, superseded, first, second } = await storedPages();
-    const newer = await elsewhere(first);
-    await DB.del("pages", second.id);
-    expect([await library.restart(first, restarted, always), await library.restart(second, restarted, always)]).toEqual(["superseded", "superseded"]);
-    expect(superseded).toEqual([[first, newer], [second, null]]);
-    expect([first.text, second.text, await storedPage(first.id), await storedPage(second.id)]).toEqual(["first", "second", newer, undefined]);
-  });
-
-  it("a restart that cannot be stored changes nothing, and is not tried again later", async () => {
-    const { library, storage, failures, first, second } = await storedPages();
-    storage.state.failing = true;
-    expect(await library.restart(first, restarted, always)).toBe("unsaved");
-    expect([first.text, library.hasUnsaved(), failures.length]).toEqual(["first", false, 1]);
-    second.text = "Edited";
-    await library.save(second);
-    expect(await library.restart(first, restarted, always), "while another change waits").toBe("unsaved");
-    storage.state.failing = false;
-    await library.retry(first.bookId);
-    expect([(await storedPage(first.id))?.text, (await storedPage(second.id))?.text]).toEqual(["first", "Edited"]);
-  });
-
   it("a newer page elsewhere is not shown over a change made here meanwhile, which is stored", async () => {
     const { library, storage, superseded, first } = await storedPages();
     await elsewhere(first);
@@ -420,39 +382,5 @@ describe("Library", () => {
     storage.release();
     expect([await result, await edit, superseded]).toEqual(["superseded", "saved", []]);
     expect(await storedPage(first.id)).toMatchObject({ text: "Corrected" });
-  });
-
-  it("a restart given up while it was being stored leaves the page stored as it is here", async () => {
-    const { library, storage, first } = await storedPages();
-    let wanted = true;
-    storage.hold();
-    const restart = library.restart(first, restarted, () => wanted);
-    await settle();
-    wanted = false;
-    storage.release();
-    expect(await restart).toBe("skipped");
-    expect(await storedPage(first.id)).toEqual(first);
-    expect(first).toMatchObject({ text: "first" });
-  });
-
-  it("a restart gives way to a change made here while it was being stored, and to a deletion", async () => {
-    const { library, storage, first, second, book } = await storedPages();
-    let version = 1;
-    storage.hold();
-    const restart = library.restart(first, restarted, () => version === 1);
-    await settle();
-    version++; first.text = "Corrected";
-    const edit = library.save(first);
-    storage.release();
-    expect([await restart, await edit]).toEqual(["skipped", "saved"]);
-    expect(first.recognition).toBeUndefined();
-    expect(await storedPage(first.id)).toEqual(first);
-    expect(await library.restart(first, restarted, () => false)).toBe("skipped");
-    await library.remove(second);
-    expect(await library.restart(second, restarted, always)).toBe("skipped");
-    const removing = library.removeBook(book, [first]);
-    expect(await library.restart(first, restarted, always)).toBe("skipped");
-    await removing;
-    expect(await storedPage(first.id)).toBeUndefined();
   });
 });
