@@ -504,7 +504,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Reading mode: only the page and the reading controls. */
   function setReadingMode(on: boolean) {
     document.body.classList.toggle("focus", on);
-    if (on) { showSettings(false); fullscreen.enter(); } else fullscreen.leave();
+    if (on) { showSettings(false); leaveEditEntry("focusBtn"); fullscreen.enter(); } else fullscreen.leave();
     setFocusBtn();
   }
   $<HTMLButtonElement>("focusBtn").onclick = () => {
@@ -1064,7 +1064,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     guide.configure(S.guide, `${book?.id}/${pages[cur]?.id || cur}`);
     applySettings();
   };
-  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { cur = index; render(); }, storageFail);
+  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { leaveQuestion(); cur = index; render(); }, storageFail);
   $("practiceOpen").onclick = () => practice.open();
   const phraseEditor = new PhraseEditor(t, stopSpeech);
   const ocrRegionEditor = new OcrRegionsEditor(t, stopSpeech);
@@ -1419,7 +1419,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const books = document.createElement("button"); books.className = "book-end-books"; books.textContent = t("endBooks");
     books.onclick = () => goHome();
     const again = document.createElement("button"); again.className = "btn-ghost"; again.textContent = t("endAgain");
-    again.onclick = () => { atEnd = false; cur = 0; render(); saveBook(); };
+    again.onclick = () => { leaveQuestion(); atEnd = false; cur = 0; render(); saveBook(); };
     end.append(heading, books, again);
     rd.append(end);
   }
@@ -1593,6 +1593,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function turnPage(to: "prev" | "next") {
     const there = turnTo(to);
     if (!there) return;
+    leaveQuestion();
     const turned = there.page !== cur;
     cur = there.page; atEnd = there.end;
     render();
@@ -2520,6 +2521,14 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   }
   /** Close the book-tools entry, ending any hold on it. */
   function closeEditEntry() { gate.close(); renderEditEntry(false); }
+  /** Close the menu or question of the adult entry. If it had the focus, `next` gets it, so the keyboard keeps its place. */
+  function leaveEditEntry(next = "editBookBtn") {
+    const focused = [$("editEntry"), $("gateAsk")].some(box => box.contains(document.activeElement));
+    closeEditEntry();
+    if (focused) $(next).focus();
+  }
+  /** Another page: an unanswered question stays behind (#203), while an open menu follows the page shown. */
+  function leaveQuestion() { if (!gate.open) leaveEditEntry(); }
   function renderEditEntry(on: boolean) {
     $("editEntry").hidden = !on;
     $("editBookBtn").setAttribute("aria-expanded", String(on));
@@ -2587,7 +2596,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   };
   $("correctPageBtn").onclick = () => enterWorkshop(true);
   document.addEventListener("pointerdown", e => { if (!(e.target as Element).closest(".reading-entry")) closeEditEntry(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && (gate.open || $("gateAsk").classList.contains("show"))) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && gate.active) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
   $("readBookBtn").onclick = () => {
     if (!book) return;
     saveBook(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));

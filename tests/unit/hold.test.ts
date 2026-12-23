@@ -114,9 +114,41 @@ describe("Parent gate", () => {
     expect(seen.asked).toEqual([]);
   });
 
+  it("Cancelling a hold from outside also uses up its release, so no question appears", () => {
+    const { gate, time, seen } = setup();
+    gate.start(); time.advance(1000);
+    gate.close();    // Escape while the button is still down …
+    expect(gate.holding).toBe(false);
+    gate.cancel(); gate.press();   // … and then the release
+    time.advance(2000);
+    expect(gate.open).toBe(false);
+    expect(seen.asked).toEqual([]);
+    gate.start(); gate.cancel(); gate.press();   // The next press is a new one.
+    expect(seen.asked).toEqual(["hold"]);
+  });
+
+  it("Closing the entry before the finger that opened it is lifted leaves it closed, without a question", () => {
+    const { gate, time, seen } = setup();
+    gate.start(); time.advance(2000);
+    gate.close();
+    gate.cancel(); gate.press();
+    expect(gate.open).toBe(false);
+    expect(seen.asked).toEqual([]);
+  });
+
+  it("Is active while it is open, held or asking, so that Escape has something to close", () => {
+    const { gate, time } = setup();
+    expect(gate.active).toBe(false);
+    gate.start(); expect(gate.active).toBe(true);
+    time.advance(2000); expect(gate.active).toBe(true);
+    gate.cancel(); gate.press(); gate.close(); expect(gate.active).toBe(false);
+    gate.press(); expect(gate.active).toBe(true);
+    gate.close(); expect(gate.active).toBe(false);
+  });
+
   it("Closing from outside (Escape, a press elsewhere, leaving the view) ends any hold", () => {
     const { gate, time } = setup();
-    gate.start(); time.advance(2000);
+    gate.start(); time.advance(2000); gate.cancel(); gate.press();
     gate.close();
     expect(gate.open).toBe(false);
     gate.press();

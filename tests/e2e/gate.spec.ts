@@ -25,7 +25,7 @@ test("The parent gate requires a deliberate mouse hold and cancels a short hold"
   await page.waitForTimeout(2100);
   await expect(page.locator("#editEntry")).toBeHidden();
   await page.mouse.down();
-  await page.waitForTimeout(2200);
+  await expect(page.locator("#editEntry")).toBeVisible();   // Released only then: a slow frame must not cancel the hold.
   await page.mouse.up();
   await expect(page.locator("#editEntry")).toBeVisible();
   await page.click("#openWorkshopBtn");
@@ -41,7 +41,7 @@ for (const key of ["Enter", "Space"]) {
     await page.keyboard.up(key);
     await expect(page.locator("#editEntry")).toBeHidden();
     await page.keyboard.down(key);
-    await page.waitForTimeout(2200);
+    await expect(page.locator("#editEntry")).toBeVisible();
     await page.keyboard.up(key);
     await expect(page.locator("#editEntry")).toBeVisible({ timeout: 1500 });
     await page.click("#openWorkshopBtn");
@@ -79,7 +79,7 @@ test("With the parent gate on, tapping the open entry closes it again", async ({
   const button = page.locator("#editBookBtn");
   await button.focus();
   await page.keyboard.down("Enter");
-  await page.waitForTimeout(2200);
+  await expect(page.locator("#editEntry")).toBeVisible();
   await page.keyboard.up("Enter");
   await expect(page.locator("#editEntry")).toBeVisible({ timeout: 1500 });
   await page.keyboard.press("Enter");
@@ -89,7 +89,7 @@ test("With the parent gate on, tapping the open entry closes it again", async ({
   const r = (await button.boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(2200);
+  await expect(page.locator("#editEntry")).toBeVisible();   // Released only then: a slow frame must not cancel the hold.
   await page.mouse.up();
   await expect(page.locator("#editEntry")).toBeVisible();
   await button.click();
@@ -215,6 +215,77 @@ test("The way without holding can be cancelled, returns the focus and never surv
   await expect(text).toBeHidden();
   await expect(menu).toBeHidden();
 });
+
+test("An open question does not follow the reader to another page, the end of the book or reading mode", async ({ page }) => {
+  await goShelf(page);
+  await seedBooks(page, [{ id: "moving", title: "Sider", texts: ["Den første side.", "Den anden side."] }]);
+  await page.locator(".book", { hasText: "Sider" }).click();
+  const entry = page.locator("#editBookBtn"), text = page.locator("#gateAskText"), menu = page.locator("#editEntry"), count = page.locator("#count");
+  const ask = async () => { await clickOnly(entry); await clickOnly(page.locator("#gateNoHold")); await expect(text).toHaveText("Åbn voksenområdet?"); };
+  const gone = async () => { await expect(text).toBeHidden(); await expect(page.locator("#gateOpen")).toBeHidden(); await expect(menu).toBeHidden(); };
+  await ask();
+  await page.keyboard.press("ArrowRight");
+  await expect(count).toHaveText("2 / 2");
+  await gone();
+  await expect(entry, "the focus was on Cancel, which is gone").toBeFocused();
+  await ask();
+  await clickOnly(page.locator("#prev"));
+  await expect(count).toHaveText("1 / 2");
+  await gone();
+  await ask();
+  await page.keyboard.press("ArrowLeft");   // There is no page before the first one: nothing moves.
+  await expect(text).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await ask();
+  await clickOnly(page.locator("#next"));
+  await expect(page.locator(".book-end")).toBeVisible();
+  await gone();
+  await ask();
+  await clickOnly(page.getByRole("button", { name: "Læs igen fra starten", exact: true }));
+  await expect(count).toHaveText("1 / 2");
+  await gone();
+  // Reading mode hides the entry; its question must not wait behind it.
+  await ask();
+  await clickOnly(page.locator("#focusBtn"));
+  await gone();
+  await clickOnly(page.locator("#focusBtn"));
+  await expect(entry).toBeVisible();
+  await gone();
+  await ask();
+  await page.locator("#focusBtn").focus(); await page.keyboard.press("Enter");
+  await expect(page.locator("body")).toHaveClass(/\bfocus\b/);
+  await page.keyboard.press("Enter");
+  await expect(entry).toBeVisible();
+  await gone();
+  // The open menu, though, is about the page shown and follows it; only reading mode closes it.
+  await ask(); await clickOnly(page.locator("#gateOpen"));
+  await clickOnly(page.locator("#next"));
+  await expect(count).toHaveText("2 / 2");
+  await expect(menu).toBeVisible();
+  await clickOnly(page.locator("#focusBtn")); await clickOnly(page.locator("#focusBtn"));
+  await expect(entry).toBeVisible();
+  await gone();
+});
+
+for (const by of ["Space", "Enter", "mouse"]) {
+  test(`Escape cancels a hold with ${by}, and letting go afterwards asks nothing`, async ({ page }) => {
+    const entry = page.locator("#editBookBtn"), bar = page.locator("#holdBar"), text = page.locator("#gateAskText"), menu = page.locator("#editEntry");
+    const r = (await entry.boundingBox())!;
+    if (by === "mouse") { await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); }
+    else { await entry.focus(); await page.keyboard.down(by); }
+    await expect(bar).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(bar).toBeHidden({ timeout: 1000 });
+    await page.waitForTimeout(2100);   // Longer than the whole hold.
+    await expect(menu).toBeHidden();
+    if (by === "mouse") await page.mouse.up(); else await page.keyboard.up(by);
+    await expect(menu).toBeHidden();
+    await expect(text).toBeHidden();
+    // The next short press is a new one and explains the hold again.
+    await entry.click();
+    await expect(text).toContainText("Hold");
+  });
+}
 
 test("A short press on the gated entry keeps the Undo of a deleted page", async ({ page }) => {
   await goShelf(page);

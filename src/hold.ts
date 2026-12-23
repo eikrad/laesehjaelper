@@ -31,6 +31,8 @@ export interface ParentGateDeps {
 export interface ParentGate {
   readonly open: boolean;
   readonly holding: boolean;
+  /** Open, being held or asking: there is something to close. */
+  readonly active: boolean;
   /** A pointer or key went down on the entry. Repeats during a hold do not restart it. */
   start(): void;
   /** The hold was interrupted: released, left the button, lost capture, blur, hidden page. */
@@ -41,15 +43,19 @@ export interface ParentGate {
   cannotHold(): void;
   /** The answer to "confirm": open the entry. */
   confirm(): void;
-  /** Close the entry from outside (Escape, a press elsewhere, leaving the view), end any hold and withdraw the question. */
+  /**
+   * Close the entry from outside (Escape, a press elsewhere, leaving the page), end any hold and withdraw
+   * the question. A button or key that is still down has done its work: its release does nothing.
+   */
   close(): void;
 }
 
 export function createParentGate(deps: ParentGateDeps): ParentGate {
   const { clock } = deps;
   let open = false, started: number | null = null, frame = 0, question: GateQuestion = null;
-  // The click or key release that ends a completed hold must not close the entry it just opened.
-  let justOpened = false;
+  // The click or key release that ends a completed or closed hold does nothing: it must neither close
+  // the entry it just opened nor ask for the hold that was just cancelled.
+  let ignoreRelease = false;
 
   function stop() {
     if (started === null) return;
@@ -69,28 +75,32 @@ export function createParentGate(deps: ParentGateDeps): ParentGate {
     if (started === null) return;
     const progress = Math.max(0, Math.min(1, (clock.now() - started) / HOLD_MS));
     if (progress < 1) { deps.progress(progress); frame = clock.frame(tick); return; }
-    stop(); justOpened = true; setOpen(true);
+    stop(); ignoreRelease = true; setOpen(true);
   }
 
   return {
     get open() { return open; },
     get holding() { return started !== null; },
+    get active() { return open || started !== null || question !== null; },
     start() {
       if (!deps.enabled()) return;
       // A new press on the open entry: its release closes it, as a plain press does.
-      if (open) { justOpened = false; return; }
+      if (open) { ignoreRelease = false; return; }
       if (started !== null) return;
-      ask(null); justOpened = false; started = clock.now(); tick();
+      ask(null); ignoreRelease = false; started = clock.now(); tick();
     },
     cancel: stop,
     press() {
-      if (justOpened) { justOpened = false; return; }
+      if (ignoreRelease) { ignoreRelease = false; return; }
       if (open) setOpen(false);
       else if (deps.enabled()) ask("hold");
       else setOpen(true);
     },
     cannotHold() { if (question === "hold") ask("confirm"); },
     confirm() { if (question === "confirm") setOpen(true); },
-    close() { stop(); justOpened = false; setOpen(false); },
+    close() {
+      if (started !== null) ignoreRelease = true;
+      stop(); setOpen(false);
+    },
   };
 }
