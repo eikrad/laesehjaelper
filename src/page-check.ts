@@ -23,8 +23,11 @@ export function pageState(page: CheckedPage): PageState {
   }
 }
 
-/** Where every new recognition of a page starts: its text will be another one, so nobody has checked it yet. */
-export const RESTARTED = { status: "wait", progress: 0, checked: undefined } as const;
+/**
+ * Where every new recognition of a page starts: its text will be another one, so nobody has checked it yet.
+ * `recognition` names it, so that no check of the earlier text is taken over, not even one from another tab.
+ */
+export const restarted = (recognition: string) => ({ status: "wait", progress: 0, checked: undefined, recognition }) as const;
 
 /**
  * The page after `at` when going through the book, or null after its last page. Strictly in book order,

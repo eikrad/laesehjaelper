@@ -34,6 +34,17 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
 /** A stored record's revision; "" for one stored before pages had revisions, undefined when nothing is stored. */
 const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
 
+/** What the storage rules look at in a page record. */
+export interface StoredPage {
+  id?: string;
+  revision?: string;
+  /** Which recognition the text comes from; missing in older books. Corrections keep it. */
+  recognition?: string;
+  checked?: boolean;
+}
+/** A page record to store, and the revision this tab made it from (undefined if it knows of none stored). */
+export interface PageChange<R> { page: R; base: string | undefined }
+
 export const DB = {
   /** Compare and replace in one transaction: another tab's edits, checks and deletions always win. */
   replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined, wasChecked = false): Promise<boolean> => {
@@ -50,7 +61,7 @@ export const DB = {
       tx.onabort = () => reject(tx.error);
     });
   },
-  /** Store pages and, if given, their book record in one transaction: all of them or none. */
+  /** Store a new book and its pages in one transaction: all of them or none. */
   putBook: async (book: object | null, pages: readonly object[]): Promise<void> => {
     const d = await open();
     return new Promise((resolve, reject) => {
@@ -64,6 +75,33 @@ export const DB = {
       } catch (e) {
         failure = e; tx.abort();
       }
+    });
+  },
+  /**
+   * Store changed pages and, if given, their book record in one transaction: all of them or none. A page
+   * keeps the check another tab has put on the very text that was changed: the same stored revision, from the
+   * same recognition. Returns the page records as they are stored now.
+   */
+  saveBook: async <R extends StoredPage>(book: object | null, changes: readonly PageChange<R>[]): Promise<R[]> => {
+    const d = await open();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(["books", "pages"], "readwrite"), pages = tx.objectStore("pages");
+      const saved: R[] = [];
+      let failure: unknown;
+      const attempt = (step: () => void) => { try { step(); } catch (e) { failure ??= e; tx.abort(); } };
+      tx.oncomplete = () => resolve(saved);
+      tx.onabort = () => reject(failure || tx.error);
+      attempt(() => {
+        if (book) tx.objectStore("books").put(book);
+        changes.forEach(({ page, base }, i) => {
+          const r = pages.get(page.id!) as IDBRequest<StoredPage | undefined>;
+          r.onsuccess = () => attempt(() => {
+            const stored = r.result, sameText = !!stored && revisionOf(stored) === base && stored.recognition === page.recognition;
+            saved[i] = sameText && stored.checked ? { ...page, checked: true } : page;
+            pages.put(saved[i]);
+          });
+        });
+      });
     });
   },
   /** One stored page. */

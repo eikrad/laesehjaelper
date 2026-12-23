@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allChecked, createTapGuard, nextToCheck, pageState } from "../../src/page-check";
+import { allChecked, createTapGuard, nextToCheck, pageState, restarted } from "../../src/page-check";
 
 describe("The state of a page while an adult prepares a book", () => {
   it("Follows recognition: waiting, recognising, ready or failed", () => {
@@ -13,6 +13,13 @@ describe("The state of a page while an adult prepares a book", () => {
   it("Reads a page from an older book, or one with an unusable mark, as ready", () => {
     expect(pageState({ status: "done", checked: undefined })).toBe("ready");
     expect(pageState({ status: "done", checked: "true" as unknown as boolean })).toBe("ready");
+  });
+});
+
+describe("Recognising a page again", () => {
+  it("Takes its check back, and tells its new text from the earlier one", () => {
+    const page = { status: "done", progress: 1, checked: true, recognition: "first" };
+    expect({ ...page, ...restarted("second") }).toEqual({ status: "wait", progress: 0, checked: undefined, recognition: "second" });
   });
 });
 

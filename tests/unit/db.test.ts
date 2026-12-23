@@ -94,3 +94,41 @@ it("Does not replace a page that was checked since its recognition began", async
   expect(await DB.replacePage(page, "r1", true)).toBe(true);
   expect(await DB.page("checked-page")).toEqual(page);
 });
+
+describe("Saving a page that another tab has checked meanwhile", () => {
+  const checked = { id: "edited-page", bookId: "edited-book", text: "Recognised", revision: "r1", recognition: "first", checked: true };
+  const edit = { id: "edited-page", bookId: "edited-book", text: "Corrected", revision: "r2", recognition: "first" };
+  const save = (page: object, base: string | undefined) => DB.saveBook(null, [{ page: page as typeof edit, base }]);
+
+  it("keeps the check when the same text is edited, and returns what is stored", async () => {
+    await DB.put("pages", checked);
+    expect(await save(edit, "r1")).toEqual([{ ...edit, checked: true }]);
+    expect(await DB.page("edited-page")).toEqual({ ...edit, checked: true });
+  });
+  it("keeps it on a page stored before pages had revisions", async () => {
+    const older = { ...checked, revision: undefined, recognition: undefined };
+    await DB.put("pages", older);
+    expect(await save({ ...edit, recognition: undefined }, "")).toMatchObject([{ text: "Corrected", checked: true }]);
+  });
+  it("does not carry it to another recognition of the page, whether waiting or done", async () => {
+    for (const status of ["wait", "done"]) {
+      await DB.put("pages", checked);
+      const again = { ...edit, recognition: "second", status };
+      expect(await save(again, "r1")).toEqual([again]);
+      expect(await DB.page("edited-page")).toEqual(again);
+    }
+  });
+  it("does not carry it over from a text this tab has not seen", async () => {
+    await DB.put("pages", { ...checked, revision: "other" });
+    expect(await save(edit, "r1")).toEqual([edit]);
+    await DB.put("pages", checked);
+    expect(await save(edit, undefined)).toEqual([edit]);
+  });
+  it("stores nothing at all when one record cannot be stored", async () => {
+    await DB.put("pages", checked);
+    await expect(DB.saveBook({ id: "edited-book" }, [{ page: edit, base: "r1" }, { page: { ...edit, id: {} as string }, base: "" }])).rejects.toMatchObject({ name: "DataError" });
+    await expect(DB.saveBook({ id: "edited-book" }, [{ page: { ...edit, text: (() => {}) as unknown as string }, base: "r1" }])).rejects.toMatchObject({ name: "DataCloneError" });
+    expect(await DB.page("edited-page")).toEqual(checked);
+    expect((await DB.all<{ id: string }>("books")).some(b => b.id === "edited-book")).toBe(false);
+  });
+});

@@ -711,6 +711,44 @@ test("Two tabs can confirm the same text; a text that was corrected and checked 
   await expect(states(page)).toHaveText(["Tjekket", "Tjekket"]);
 });
 
+for (const first of [true, false]) {
+  test(`Correcting a text in the ${first ? "first" : "second"} tab keeps the check from the other one, and shows it`, async ({ page }) => {
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+    await checkText(page);
+    const second = await secondTab(page);
+    await checkText(second);
+    const [editor, checker] = first ? [page, second] : [second, page];
+    await confirm(checker);
+    await expect.poll(() => storedChecks(page)).toEqual([true, false]);
+    await expect(states(editor)).toHaveText(["Klar", "Klar"]);
+    await editor.fill("#text", "Rettet efter tjekket.");
+    await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet efter tjekket.");
+    expect(await storedChecks(page)).toEqual([true, false]);
+    await expect(states(editor)).toHaveText(["Tjekket", "Klar"]);
+    await editor.fill("#text", "Rettet endnu en gang.");
+    await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet endnu en gang.");
+    for (const tab of [editor, checker]) {
+      await tab.reload();
+      await expect(states(tab)).toHaveText(["Tjekket", "Klar"]);
+    }
+    expect(await storedChecks(page)).toEqual([true, false]);
+  });
+}
+
+test("Recognising a page again takes back a check from another tab as well", async ({ page }) => {
+  await heldRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const other = await secondTab(page);
+  await checkText(other); await confirm(other);
+  await expect.poll(() => storedChecks(page)).toEqual([true, false]);
+  await pageAction(page, "reocrBtn"); await recognising(page);
+  await expect.poll(() => storedChecks(page)).toEqual([false, false]);
+  await finishRecognition(page, "En ny original tekst.");
+  await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "En ny original tekst.", !!p.checked])).toEqual([[true, false], [false, false]]);
+  await expect(states(page)).toHaveText(["Klar", "Klar"]);
+});
+
 test("Where checking stopped is saved with the next change if the device refused it before", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
   await checkText(page);

@@ -6,11 +6,16 @@
 // another, in the order they were asked for. Deletion wins: a deleted page or book is never written
 // again, not even by a save that was already waiting.
 //
+// Another tab may have the same book open. A page is stored with the revision it was made from, so that
+// storage can keep a check that tab has put on the same text (`DB.saveBook`).
+//
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
 //
 // A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
+
+import type { PageChange } from "./db";
 
 export type SaveResult = "saved" | "unsaved" | "skipped";
 
@@ -19,8 +24,8 @@ export interface Place { pageId: string; updated: number }
 
 /** Device storage, as the library uses it. */
 export interface LibraryStore<P, B, R> {
-  /** Store the page records and, if given, the book record, all in one transaction. */
-  write(book: B | null, pages: readonly R[]): Promise<void>;
+  /** Store the page records and, if given, the book record, all in one transaction. Returns the page records as stored. */
+  write(book: B | null, pages: readonly PageChange<R>[]): Promise<R[]>;
   /**
    * Put the place on the stored book and, if given, the check on a stored page this tab knows the latest
    * version of. Returns the newer record that kept the page from being checked, or null if it was deleted.
@@ -34,7 +39,7 @@ export interface LibraryDeps<P, B, R> {
   store: LibraryStore<P, B, R>;
   /** The record to store for a page; null when the page changed meanwhile and a newer save follows. */
   encode(pg: P, bookId: string): Promise<R | null>;
-  /** A page's record is stored now. */
+  /** A page's record is stored now, as given: perhaps with a check from another tab. */
   saved(pg: P, rec: R): void;
   /** A write or deletion failed. */
   failed(error: unknown): void;
@@ -72,7 +77,7 @@ export interface Library<P, B, R> {
   hasUnsaved(): boolean;
 }
 
-interface PageLike { id?: string; bookId?: string | null; checked?: boolean }
+interface PageLike { id?: string; bookId?: string | null; checked?: boolean; revision?: string }
 interface BookLike { id: string; pageIds: string[] }
 
 export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B, R> {
@@ -117,17 +122,18 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     // A newer book record replaces an unsaved older one.
     const record = book ?? e?.book ?? null;
     const pages = [...new Set([...asked, ...(e?.pages ?? [])])].filter(p => p.id && !isRemoved(p));
-    const encoded: { pg: P; rec: R }[] = [];
+    const encoded: { pg: P; change: PageChange<R> }[] = [];
     for (const pg of pages) {
-      const rec = await deps.encode(pg, bookId);
-      if (rec !== null) encoded.push({ pg, rec });
+      const base = pg.revision, page = await deps.encode(pg, bookId);
+      if (page !== null) encoded.push({ pg, change: { page, base } });
     }
     // Pages or the book may have been deleted while their records were being made.
     if (removedBooks.has(bookId)) return "skipped";
     const written = encoded.filter(({ pg }) => !isRemoved(pg));
     if (!record && !written.length) return "skipped";
+    let stored: R[];
     try {
-      await deps.store.write(record, written.map(w => w.rec));
+      stored = await deps.store.write(record, written.map(w => w.change));
     } catch (err) {
       if (removedBooks.has(bookId)) return "skipped";
       const u = entry(bookId);
@@ -137,7 +143,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
       deps.changed(bookId);
       return "unsaved";
     }
-    for (const { pg, rec } of written) deps.saved(pg, rec);
+    written.forEach(({ pg }, i) => { deps.saved(pg, stored[i]); });
     // Writes for a book run in order, so a stored record is never older than an unsaved one.
     if (forget(bookId, written.map(w => w.pg), !!record)) deps.changed(bookId);
     // A book record carries its own place; anything else that can be stored takes the waiting one along.
