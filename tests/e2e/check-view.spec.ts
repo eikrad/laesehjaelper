@@ -541,6 +541,26 @@ test("Confirming and skipping keep the title and the page order from another tab
   await expect.poll(() => storedBook(page)).toMatchObject({ ...newer, lastPage: 2 });
 });
 
+test("Undo in the text field changes only the page it was typed on, also when the next page has the same text", async ({ page }) => {
+  await seedBooks(page, [{ id: "undo", title: "Fortryd", texts: ["abc", "abcd"] }]);
+  await page.locator(".book").click();
+  await checkText(page);
+  const text = page.locator("#text"), texts = async () => (await storedPages(page)).map(p => p.text);
+  await text.focus(); await page.keyboard.press("End"); await page.keyboard.type("d");
+  await expect.poll(texts).toEqual(["abcd", "abcd"]);
+  await confirm(page);
+  await expect(page.locator("#checkPage")).toHaveText("Side 2 / 2");
+  await text.focus(); await page.keyboard.press("Control+z");
+  await expect(text).toHaveValue("abcd");
+  await page.keyboard.press("End"); await page.keyboard.type("e");
+  await expect.poll(texts).toEqual(["abcd", "abcde"]);
+  // Drawing the same page again, here for another interface language, keeps what can be undone.
+  await setUiLanguage(page, "en");
+  await expect(page.getByRole("textbox", { name: "Page text", exact: true })).toHaveValue("abcde");
+  await text.focus(); await page.keyboard.press("Control+z");
+  await expect.poll(texts).toEqual(["abcd", "abcd"]);
+});
+
 // A check must stand for a page the adult has seen. Touch, as on the tablets the app is made for.
 test.describe("Taps that arrive late or twice", () => {
   test.use({ hasTouch: true });

@@ -1469,7 +1469,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       $<HTMLButtonElement>("readBtn").disabled = true;
     } else if (editing) {
       $("reader").innerHTML = ""; speech = null;   // Drawn again when the adult leaves the check view.
-      const text = $<HTMLTextAreaElement>("text");
+      const text = textField(pg);
       if (text.value !== pg.text) { text.value = pg.text; text.scrollTop = 0; }
       $<HTMLButtonElement>("readBtn").disabled = true;
     } else if (pg.status === "done") {
@@ -1489,6 +1489,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
     applySettings();
     renderThumbs();
     guide.configure(view === "read" && pg.status === "done" && !comparing && !atEnd ? S.guide : "aus", `${book?.id}/${pg.id || cur}`);
+  }
+
+  /** The page the text field was last used for. */
+  let textOwner: Page | null = null;
+  /**
+   * The text field for checking a page. Every page gets a new one: the browser keeps what can be undone, the
+   * selection and the scroll position with the field, and Undo would put one page's text into another.
+   */
+  function textField(pg: Page) {
+    const old = $<HTMLTextAreaElement>("text");
+    if (textOwner === pg) return old;
+    textOwner = pg;
+    const focused = document.activeElement === old, field = old.cloneNode() as HTMLTextAreaElement;
+    field.oninput = old.oninput;
+    old.replaceWith(field);
+    if (focused) field.focus();
+    return field;
   }
 
   /** The state of a page in words, as the workshop's page list shows it. */
