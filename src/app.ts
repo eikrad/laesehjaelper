@@ -456,7 +456,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("settings").inert = !on;
     $("settings").classList.toggle("adult-setup", settingsAdult);
     $("adultSettings").hidden = $("setupScope").hidden = !settingsAdult;
-    $("readingSetupLink").hidden = settingsAdult;
     $(settingsAdult ? "adultAppearanceQuick" : "quickSettingsHome").append($("quickSettings"));
     $("setTitle").dataset.t = settingsAdult ? "readingSetup" : "adjust";
     $("setTitle").textContent = t($("setTitle").dataset.t!);
@@ -2527,13 +2526,6 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     aids.open = true;
     aids.scrollIntoView({ block: "start" });
     summary.focus({ preventScroll: true });
-  };
-  $("readingSetupLink").onclick = () => {
-    if (view === "workshop") { showSettings(true, true); return; }
-    showSettings(false);
-    // Gated, this explains the hold; without the gate, it opens the entry.
-    if (!gate.open) gate.press();
-    if (S.gate === "an") editEntryButton.focus();
   };
   $("correctPageBtn").onclick = () => enterWorkshop(true);
   document.addEventListener("pointerdown", e => { if (!(e.target as Element).closest(".reading-entry")) closeEditEntry(); });

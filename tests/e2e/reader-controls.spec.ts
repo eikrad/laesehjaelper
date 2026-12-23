@@ -54,22 +54,30 @@ test("The quick switch restores the reader's chosen one-line help after reloadin
   await expect(page.locator("#guideLine")).toBeVisible();
 });
 
-test("The Aa shortcut respects the adult gate and returns to the same page", async ({ page }) => {
-  await fresh(page);
-  await seedBooks(page, [{ id: "gated-setup", title: "En prøvebog", texts: ["Den første side.", "Den anden side."] }]);
+test("Aa has no way into the adult area; the header icon is the only one and returns to the same page", async ({ page }) => {
+  await fresh(page, { gate: "default" });
+  await seedBooks(page, [{ id: "one-entry", title: "En prøvebog", texts: ["Den første side.", "Den anden side."] }]);
   await page.locator(".book").click(); await page.locator("#next").click();
-  await openReadingSetup(page); await page.locator('#gateSet button[data-v="an"]').click(); await page.locator("#setClose").click();
-  await page.locator("#setBtn").click(); await page.locator("#readingSetupLink").click();
-  await expect(page.locator("#settings")).not.toHaveClass(/open/);
-  await expect(page.locator("#editEntry")).toBeHidden();
-  await expect(page.locator("#editBookBtn")).toBeFocused();
-  await expect(page.locator("#gateAskText")).toContainText("Hold");
+  await expect(page).toHaveURL(/#read\/one-entry\/one-entry-1$/);
+  await page.locator("#setBtn").click();
+  const aa = page.getByRole("dialog", { name: "Tilpas" });
+  await expect(aa.locator("#size")).toBeVisible();
+  // Every control Aa offers changes how the page looks, or closes it.
+  await expect(aa.locator("button:visible:not(.seg button):not(#setClose)")).toHaveCount(0);
+  const entries = page.getByRole("button", { name: "Til voksne", exact: true });
+  await expect(entries).toHaveCount(1);
+  await expect(page.locator(".bookbar").getByRole("button", { name: "Til voksne", exact: true })).toBeVisible();
+  await page.locator("#setClose").click();
+  await entries.focus();
   await page.keyboard.down("Enter"); await expect(page.locator("#editEntry")).toBeVisible(); await page.keyboard.up("Enter");
   await page.locator("#readingSetupBtn").click();
   await expect(page.locator("#adultSettings")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.locator("#settings")).not.toHaveClass(/open/);
+  await expect(entries).toBeFocused();
   await expect(page.locator("#count")).toHaveText("2 / 2");
   await expect(page.locator("#reader")).toHaveText("Den anden side.");
+  await expect(page).toHaveURL(/#read\/one-entry\/one-entry-1$/);
 });
 
 test("The picture helpers keep Stop available and word taps still read words", async ({ page }) => {
@@ -125,7 +133,8 @@ test("Aa stays compact and detailed reading setup belongs to the adult entry", a
   await expect(page.locator("#font")).toBeHidden();
   await expect(page.locator("#profileSel")).toBeHidden();
   await expect(page.locator("#guideSet")).toBeHidden();
-  await page.locator("#readingSetupLink").click();
+  await page.locator("#setClose").click();
+  await page.locator("#editBookBtn").click();
   await page.locator("#readingSetupBtn").click();
   await expect(page.locator("#settings")).toHaveAccessibleName("Læseindstillinger");
   await expect(page.locator("#font")).toBeVisible();

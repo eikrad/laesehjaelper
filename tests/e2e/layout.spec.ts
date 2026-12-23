@@ -342,7 +342,7 @@ test("Reading has one quiet editing entry in every language and fits the screen"
   await page.click("#demoBtn");
   for (const [lang, name] of [["da", "Til voksne"], ["de", "Für Erwachsene"], ["en", "For adults"]]) {
     await setUiLanguage(page, lang);
-    const entry = page.locator(".bookbar").getByRole("button", { name, exact: true });
+    const entry = page.getByRole("button", { name, exact: true });
     await expect(entry).toHaveAttribute("id", "editBookBtn");
     // A small icon in the header's corner, after the child's controls, without words to tap (#203).
     await expect(entry).toHaveText("");
