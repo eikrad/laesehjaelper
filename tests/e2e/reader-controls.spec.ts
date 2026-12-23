@@ -63,7 +63,7 @@ test("The Aa shortcut respects the adult gate and returns to the same page", asy
   await expect(page.locator("#settings")).not.toHaveClass(/open/);
   await expect(page.locator("#editEntry")).toBeHidden();
   await expect(page.locator("#editBookBtn")).toBeFocused();
-  await expect(page.locator("#toast")).toContainText("Hold");
+  await expect(page.locator("#gateAskText")).toContainText("Hold");
   await page.keyboard.down("Enter"); await expect(page.locator("#editEntry")).toBeVisible(); await page.keyboard.up("Enter");
   await page.locator("#readingSetupBtn").click();
   await expect(page.locator("#adultSettings")).toBeVisible();

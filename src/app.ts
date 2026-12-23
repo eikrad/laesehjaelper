@@ -205,7 +205,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -254,7 +254,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -303,7 +303,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -2471,7 +2471,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (correct && pages[cur]?.status === "done") { showCheck(true); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
-  // The optional parent gate: a deliberate hold opens the book tools (src/hold.ts).
+  // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).
   const gate = createParentGate({
     enabled: () => S.gate === "an",
     clock: { now: () => performance.now(), frame: cb => requestAnimationFrame(cb), cancel: id => cancelAnimationFrame(id) },
@@ -2481,8 +2481,18 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       else editEntryButton.style.setProperty("--hold-progress", `${value * 100}%`);
     },
     openChanged: renderEditEntry,
-    hint: () => toast(t("holdToEdit")),
+    // Shown beside the entry, not as a message at the top: that could replace the Undo of a deleted page.
+    asking: question => {
+      $("gateAsk").classList.toggle("show", question !== null);
+      $("gateAskText").textContent = question ? t(question === "hold" ? "holdToEdit" : "gateAsk") : "";
+      $("gateNoHold").hidden = question !== "hold";
+      $("gateCancel").hidden = $("gateOpen").hidden = question !== "confirm";
+    },
   });
+  // The question has no time limit. Its safe answer comes first and has the focus, so a second tap or a held key opens nothing.
+  $("gateNoHold").onclick = () => { gate.cannotHold(); $("gateCancel").focus(); };
+  $("gateCancel").onclick = () => { closeEditEntry(); editEntryButton.focus(); };
+  $("gateOpen").onclick = () => { gate.confirm(); $("readingAidsBtn").focus(); };
   editEntryButton.onclick = () => gate.press();
   // A long press must not turn into a context menu, callout or text selection, which can cancel the hold.
   editEntryButton.oncontextmenu = e => { if (S.gate === "an") e.preventDefault(); };
@@ -2524,7 +2534,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   };
   $("correctPageBtn").onclick = () => enterWorkshop(true);
   document.addEventListener("pointerdown", e => { if (!(e.target as Element).closest(".reading-entry")) closeEditEntry(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("editEntry").hidden) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && (gate.open || $("gateAsk").classList.contains("show"))) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
   $("readBookBtn").onclick = () => {
     if (!book) return;
     saveBook(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));

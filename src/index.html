@@ -166,6 +166,10 @@ body.workshop .thumb { display: flex; flex-direction: column; align-items: cente
 .entry-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; display: grid; width: min(300px, calc(100vw - 36px)); padding: 6px; background: white; border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px -16px rgba(23,25,59,.45); }
 .entry-menu button { min-height: 48px; padding: 8px 14px; border: 0; background: none; border-radius: 10px; font-weight: 700; text-align: left; }
 .entry-menu button:hover { background: var(--sky); }
+/* Its text stays in the page while empty, so that screen readers announce it when it is filled. */
+.gate-ask.show { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; display: grid; gap: 8px; width: min(300px, calc(100vw - 36px)); padding: 14px; background: white; border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px -16px rgba(23,25,59,.45); }
+.gate-ask p { margin: 0; font-size: 16px; line-height: 1.4; }
+.gate-ask .btn-ghost { min-height: 48px; }
 /* The workshop's "Book ⋯" menu (#206): the book's actions in one place, Delete book last and apart. */
 .book-menu { position: relative; flex: none; }
 #bookMenuBtn { gap: 6px; }
@@ -548,6 +552,8 @@ body.focus .together { display: none !important; }
 /* Positioned from the middle, a toast could only be half the screen wide: size it to its message instead. */
 .toast { display: flex; align-items: center; gap: 8px; width: max-content; }
 .toast:has(#toastAction:not([hidden])) { padding: 4px 4px 4px 18px; }
+/* While reading, Undo sits above the reading bar: at the top it would cover the adult entry and its questions on a phone (#203). */
+body.reading .toast:has(#toastAction:not([hidden])) { top: auto; bottom: calc(var(--reading-controls-height, 64px) + 12px); }
 #toastAction { pointer-events: auto; min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; white-space: nowrap; flex: none; }
 [hidden] { display: none !important; }
 /* A name for screen readers where the picture already says it. */
@@ -778,6 +784,13 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
             <button role="menuitem" id="correctPageBtn" data-t="correctPage"></button>
             <button role="menuitem" id="openWorkshopBtn" data-t="editBook"></button>
           </div>
+        </div>
+        <!-- After a short press with the parent gate on: hold, or answer twice without a time limit (#203). -->
+        <div class="gate-ask" id="gateAsk">
+          <p id="gateAskText" role="status"></p>
+          <button class="btn-ghost small" id="gateNoHold" data-t="gateNoHold" hidden></button>
+          <button class="btn-ghost small" id="gateCancel" data-t="cropCancel" hidden></button>
+          <button class="btn-ghost small" id="gateOpen" data-t="gateOpen" hidden></button>
         </div>
       </div>
       <button class="btn-ghost small workshop-only" id="readBookBtn"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg><span data-t="readBook"></span></button>

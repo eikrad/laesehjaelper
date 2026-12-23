@@ -1,5 +1,6 @@
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { fresh, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { fresh, goShelf, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storedPages, toggleReadingSetup } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await fresh(page);
@@ -16,7 +17,7 @@ test("The optional parent gate requires a deliberate mouse hold and cancels a sh
   await page.click("#setClose");
   await page.click("#editBookBtn");
   await expect(page.locator("#editEntry")).toBeHidden();
-  await expect(page.locator("#toast")).toContainText("Hold");
+  await expect(page.locator("#gateAsk")).toContainText("Hold");
   const button = page.locator("#editBookBtn"), r = (await button.boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
   await page.mouse.down();
@@ -66,7 +67,7 @@ test("The parent-gate setting and short-press explanation are translated and per
     await page.click('#gateSet button[data-v="an"]');
     await page.click("#setClose");
     await page.click("#editBookBtn");
-    await expect(page.locator("#toast")).toContainText(hint);
+    await expect(page.locator("#gateAskText")).toContainText(hint);
     await expect(page.locator("#editEntry")).toBeHidden();
   }
   await page.reload();
@@ -102,7 +103,7 @@ test("With the parent gate on, tapping the open entry closes it again", async ({
   await expect(page.locator("#editEntry")).toBeVisible({ timeout: 1500 });
   await page.keyboard.press("Enter");
   await expect(page.locator("#editEntry")).toBeHidden();
-  await expect(page.locator("#toast")).not.toHaveClass(/show/);
+  await expect(page.locator("#gateAskText")).toBeHidden();
   await expect(button).not.toHaveClass(/holding/);
   const r = (await button.boundingBox())!;
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
@@ -112,5 +113,97 @@ test("With the parent gate on, tapping the open entry closes it again", async ({
   await expect(page.locator("#editEntry")).toBeVisible();
   await button.click();
   await expect(page.locator("#editEntry")).toBeHidden();
-  await expect(page.locator("#toast")).not.toHaveClass(/show/);
+  await expect(page.locator("#gateAskText")).toBeHidden();
+});
+
+/** Switch the gate on in reading setup and return to the page. */
+async function gateOn(page: Page) {
+  await toggleReadingSetup(page);
+  await page.click('#gateSet button[data-v="an"]');
+  await page.click("#setClose");
+}
+/** A click without any press before it, as switch access, voice control and some screen readers send. */
+const clickOnly = (button: Locator) => button.evaluate(el => (el as HTMLElement).click());
+
+test("An adult who cannot hold a button reaches setup by clicks alone and can switch the gate off for good", async ({ page }) => {
+  await gateOn(page);
+  const entry = page.locator("#editBookBtn"), menu = page.locator("#editEntry");
+  await clickOnly(entry);
+  await expect(page.locator("#gateAskText")).toContainText("Hold knappen nede i to sekunder");
+  await expect(menu).toBeHidden();
+  await clickOnly(page.getByRole("button", { name: "Jeg kan ikke holde den nede", exact: true }));
+  await expect(page.locator("#gateAskText")).toHaveText("Åbn voksenområdet?");
+  await expect(menu, "the first answer only asks for a confirmation").toBeHidden();
+  await expect(entry).toHaveAttribute("aria-expanded", "false");
+  await clickOnly(page.getByRole("button", { name: "Åbn", exact: true }));
+  await expect(menu).toBeVisible();
+  await expect(page.locator("#gateAskText")).toBeHidden();
+  await expect(entry).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#readingAidsBtn"), "the confirmation is gone; the menu takes the focus").toBeFocused();
+  await clickOnly(page.locator("#readingSetupBtn"));
+  await clickOnly(page.locator("#setup-app > summary"));
+  await clickOnly(page.locator('#gateSet button[data-v="aus"]'));
+  await clickOnly(page.locator("#setClose"));
+  await expect(entry).toBeFocused();
+  await page.reload();
+  await entry.click();
+  await expect(menu).toBeVisible();
+});
+
+test("The way without holding can be cancelled, returns the focus and never survives leaving the page", async ({ page }) => {
+  await gateOn(page);
+  const entry = page.locator("#editBookBtn"), text = page.locator("#gateAskText"), menu = page.locator("#editEntry");
+  const cannotHold = page.locator("#gateNoHold"), cancel = page.getByRole("button", { name: "Annuller", exact: true });
+  await entry.click();
+  await cannotHold.click();
+  await expect(cancel, "the safe answer has the focus").toBeFocused();
+  await cancel.click();
+  await expect(text).toBeHidden();
+  await expect(menu).toBeHidden();
+  await expect(entry).toBeFocused();
+  // Escape does the same from both questions.
+  await entry.click();
+  await page.keyboard.press("Escape");
+  await expect(text).toBeHidden();
+  await entry.click(); await cannotHold.click();
+  await page.keyboard.press("Escape");
+  await expect(text).toBeHidden();
+  await expect(entry).toBeFocused();
+  // Tapping the same place twice, as a child might, opens nothing.
+  await entry.click();
+  await cannotHold.dblclick();
+  await expect(menu).toBeHidden();
+  // A tap on the page takes the question away, and so does leaving the book.
+  await entry.click(); await cannotHold.click();
+  await page.locator("#reader").click({ position: { x: 5, y: 60 } });
+  await expect(text).toBeHidden();
+  await entry.click(); await cannotHold.click();
+  await page.goBack();
+  await expect(page.locator("#start")).toBeVisible();
+  await page.locator(".book").click();
+  await expect(entry).toBeVisible();
+  await expect(text).toBeHidden();
+  await expect(menu).toBeHidden();
+});
+
+test("A short press on the gated entry keeps the Undo of a deleted page", async ({ page }) => {
+  await goShelf(page);
+  await seedBooks(page, [{ id: "undo", title: "Sider", texts: ["Den første side.", "Den anden side."] }]);
+  await page.locator(".book", { hasText: "Sider" }).click();
+  await gateOn(page);
+  await page.goto("/#edit/undo/undo-0");   // A link opens the workshop directly.
+  await openWorkshop(page);
+  await pageAction(page, "deletePageBtn", 0);
+  const undo = page.locator("#toast").getByRole("button", { name: "Fortryd", exact: true });
+  await expect(undo).toBeVisible();
+  await readBook(page);
+  await expect(page.locator("#reader")).toHaveText("Den anden side.");
+  const r = (await page.locator("#editBookBtn").boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down(); await page.waitForTimeout(300); await page.mouse.up();
+  await expect(page.locator("#gateAskText")).toContainText("Hold");
+  await undo.click();
+  await expect(page.locator("#reader")).toHaveText("Den første side.");
+  await expect(page.locator("#count")).toHaveText("1 / 2");
+  await expect.poll(async () => (await storedPages(page, "undo")).map(p => p.id)).toEqual(["undo-0", "undo-1"]);
 });

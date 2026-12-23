@@ -602,6 +602,41 @@ test("The undo message for a deleted page fits the screen with a large Undo butt
   }
 });
 
+/** Do two boxes on screen overlap? */
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+  a.x < b.x + b.width - .5 && b.x < a.x + a.width - .5 && a.y < b.y + b.height - .5 && b.y < a.y + a.height - .5;
+
+test("The parent gate's questions fit the screen in every language and leave Undo in reach", async ({ page }) => {
+  await seedBooks(page, [{ id: "ask-fit", title: "Sider", texts: ["En side.", "To sider.", "Tre sider."] }]);
+  await page.locator(".book").click();
+  const viewport = page.viewportSize()!, entry = page.locator("#editBookBtn"), ask = page.locator("#gateAsk"), toast = page.locator("#toast");
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    await openWorkshop(page);
+    await pageAction(page, "deletePageBtn", 0);
+    await page.click("#readBookBtn");
+    await page.evaluate(() => document.querySelector<HTMLElement>('#gateSet [data-v="an"]')!.click());
+    await expect(toast.locator("button")).toBeVisible();
+    await expect(async () => {
+      expect(overlap((await toast.boundingBox())!, (await entry.boundingBox())!), `${lang}: Undo beside the adult entry`).toBe(false);
+    }).toPass({ timeout: 2000 });
+    await entry.click();
+    for (const id of ["#gateNoHold", "#gateOpen"]) {
+      await expect(page.locator(id)).toBeVisible();
+      const box = (await ask.boundingBox())!;
+      expect(box.x, `${lang} ${id}`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${lang} ${id}`).toBeLessThanOrEqual(viewport.width);
+      expect(overlap(box, (await toast.boundingBox())!), `${lang} ${id}: the question beside Undo`).toBe(false);
+      expect(await smallControls(page, 48, "#gateAsk")).toEqual([]);
+      if (id === "#gateNoHold") await page.click(id);
+    }
+    expect(await sidewaysScroll(page)).toBe(0);
+    await toast.locator("button").click();
+    await expect(page.locator("#count")).toHaveText("1 / 3");
+    await page.evaluate(() => document.querySelector<HTMLElement>('#gateSet [data-v="aus"]')!.click());
+  }
+});
+
 test("The automatic curved frame and its controls fit the crop photo", async ({ page }) => {
   await page.setInputFiles("#file", fixture("foto-curved-auto.jpg"));
   await expect(page.locator("#cropMsg")).toContainText("Siden er fundet", { timeout: 120_000 });
