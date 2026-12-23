@@ -69,7 +69,7 @@ export async function storedPages(page: Page, bookId?: string) {
     const book = bookId ? books.result.find(b => b.id === bookId) : books.result[0];
     return ((book?.pageIds || []) as string[]).map(id => {
       const p = pages.result.find(p => p.id === id);
-      return { id, text: p?.text as string, status: p?.status as string, lang: p?.lang as string, corners: !!p?.corners, photo: !!p?.photoBlob };
+      return { id, text: p?.text as string, status: p?.status as string, lang: p?.lang as string, corners: !!p?.corners, photo: !!p?.photoBlob, checked: p?.checked as boolean | undefined };
     });
   }, bookId);
 }
@@ -244,12 +244,23 @@ async function bookOpen(page: Page) {
   await expect(page.locator("#app")).toBeVisible();
 }
 
-/** Open the selected page's editor through its Check text action (#207). */
+/** Open the check view of the selected page, its photo and its text, through its Check text action (#208). */
 export async function checkText(page: Page) {
   await openWorkshop(page);
-  const editor = page.locator("#edit");
-  await expect(editor).toBeVisible();
-  if (!await editor.evaluate(el => (el as HTMLDetailsElement).open)) await page.click("#checkTextBtn");
+  if (await page.locator("#text").isHidden()) await page.click("#checkTextBtn");
+  await expect(page.locator("#text")).toBeVisible();
+}
+
+/** Leave the check view for the finished page, still in the workshop. */
+export async function leaveCheck(page: Page) {
+  if (await page.locator("#text").isVisible()) await page.click("#checkTextBtn");
+  await expect(page.locator("#reader")).toBeVisible();
+}
+
+/** Wait until the page in the check view has been recognised and its text can be edited. */
+export async function waitForEditor(page: Page) {
+  await expect(page.locator("#text")).toBeVisible({ timeout: 200_000 });
+  await expect(page.locator("#text")).toBeEnabled();
 }
 
 /** Choose an action from the workshop's "Book ⋯" menu (#206). Delete book asks to be chosen twice. */
@@ -266,3 +277,18 @@ export async function pageAction(page: Page, id: string, index?: number) {
   if (await page.locator("#pageMenu").isHidden()) await page.click("#pageMenuBtn");
   await page.click(`#${id}`);
 }
+
+/** Device storage refuses writes of pages, or of books, until `storageWorks()` is called, as when the device is full. */
+export async function failWrites(page: Page, store: "pages" | "books" = "pages") {
+  await page.evaluate(store => {
+    const put = IDBObjectStore.prototype.put;
+    const state = { failing: true };
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+      if (state.failing && this.name === store) throw new DOMException("The device is full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+    Object.assign(window, { storageWorks: () => { state.failing = false; } });
+  }, store);
+}
+/** Let writes succeed again after failWrites(). */
+export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());

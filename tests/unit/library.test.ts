@@ -3,23 +3,28 @@ import { describe, expect, it } from "vitest";
 import { DB } from "../../src/db";
 import { createLibrary, type LibraryStore } from "../../src/library";
 
-interface TestPage { id: string; bookId: string; text: string }
-interface TestBook { id: string; title: string; pageIds: string[] }
+interface TestPage { id: string; bookId: string; text: string; revision?: string; checked?: boolean }
+interface TestBook { id: string; title: string; pageIds: string[]; lastPage?: number }
 type TestRecord = TestPage;
 
-let n = 0;
+let n = 0, revisions = 0;
 const ids = () => { n++; return { book: `book-${n}`, page: (i: number) => `book-${n}-page-${i}` }; };
 
 /** The real device storage (on the in-memory IndexedDB), with writes that a test can hold or fail. */
 function deviceStorage() {
   const held: (() => void)[] = [];
   const state = { failing: false, holding: false, writes: 0 };
-  const store: LibraryStore<TestBook, TestRecord> = {
+  const store: LibraryStore<TestPage, TestBook, TestRecord> = {
     async write(book, pages) {
       state.writes++;
       if (state.holding) await new Promise<void>(release => held.push(release));
       if (state.failing) throw new Error("QuotaExceededError");
       await DB.putBook(book, pages);
+    },
+    async keepPlace(bookId, place, checked) {
+      if (state.holding) await new Promise<void>(release => held.push(release));
+      if (state.failing) throw new Error("QuotaExceededError");
+      return DB.keepPlace(bookId, place, checked && { id: checked.id, revision: checked.revision });
     },
     async remove(pageIds, bookId) {
       for (const id of pageIds) await DB.del("pages", id);
@@ -39,7 +44,8 @@ function setup() {
   const changes: string[] = [];
   const library = createLibrary<TestPage, TestBook, TestRecord>({
     store: storage.store,
-    encode: async (pg, bookId) => ({ ...pg, bookId }),
+    encode: async (pg, bookId) => ({ ...pg, bookId, revision: `r${++revisions}` }),
+    saved: (pg, rec) => { pg.revision = rec.revision; },
     failed: e => failures.push(e),
     changed: bookId => changes.push(bookId),
   });
@@ -193,7 +199,7 @@ describe("Library", () => {
     const storage = deviceStorage();
     const id = ids();
     const library = createLibrary<TestPage, TestBook, TestRecord>({
-      store: storage.store, encode: async () => null, failed: () => {}, changed: () => {},
+      store: storage.store, encode: async () => null, saved: () => {}, failed: () => {}, changed: () => {},
     });
     expect(await library.save({ id: id.page(0), bookId: id.book, text: "" })).toBe("skipped");
     expect(storage.state.writes).toBe(0);
@@ -203,12 +209,91 @@ describe("Library", () => {
     const failures: unknown[] = [];
     const id = ids();
     const library = createLibrary<TestPage, TestBook, TestRecord>({
-      store: { write: async () => {}, remove: async () => { throw new Error("blocked"); } },
-      encode: async pg => pg, failed: e => failures.push(e), changed: () => {},
+      store: { write: async () => {}, keepPlace: async () => undefined, remove: async () => { throw new Error("blocked"); } },
+      encode: async pg => pg, saved: () => {}, failed: e => failures.push(e), changed: () => {},
     });
     const pg = { id: id.page(0), bookId: id.book, text: "" };
     await library.remove(pg);
     expect(failures).toHaveLength(1);
     expect(library.isRemoved(pg)).toBe(true);
+  });
+
+  /** A stored book with two pages. */
+  async function storedPages() {
+    const all = setup(), id = ids();
+    const first: TestPage = { id: id.page(0), bookId: id.book, text: "first" }, second: TestPage = { id: id.page(1), bookId: id.book, text: "second" };
+    const book = { id: id.book, title: "Title", pageIds: [first.id, second.id] };
+    await all.library.saveBook(book, [first, second]);
+    return { ...all, first, second, book };
+  }
+  const always = () => true;
+
+  it("checks a page after its own earlier edits, and saves the place", async () => {
+    const { library, first, second, book } = await storedPages();
+    first.text = "Edited";
+    library.save(first);
+    expect(await library.keepPlace(book.id, { pageId: second.id, updated: 5 }, { pg: first, current: always })).toBeUndefined();
+    expect(first.checked).toBe(true);
+    expect(await storedPage(first.id)).toMatchObject({ text: "Edited", checked: true, revision: first.revision });
+    expect(await storedBook(book.id)).toEqual({ ...book, lastPage: 1, updated: 5 });
+  });
+
+  it("does not check a page that another tab changed or deleted, nor one that has changed here", async () => {
+    const { library, first, book } = await storedPages();
+    const place = { pageId: first.id, updated: 5 };
+    expect(await library.keepPlace(book.id, place, { pg: first, current: () => false })).toBeUndefined();
+    expect((await storedPage(first.id))?.checked).toBeUndefined();
+    const newer = { ...first, text: "From another tab", revision: "other" };
+    await DB.put("pages", newer);
+    expect(await library.keepPlace(book.id, place, { pg: first, current: always })).toEqual(newer);
+    expect(await storedPage(first.id)).toEqual(newer);
+    await DB.del("pages", first.id);
+    expect(await library.keepPlace(book.id, place, { pg: first, current: always })).toBeNull();
+    expect([first.checked, library.hasUnsaved()]).toEqual([undefined, false]);
+  });
+
+  it("a check that fails is given up; only the place is stored with the next save", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.state.failing = true;
+    await expect(library.keepPlace(book.id, { pageId: second.id, updated: 5 }, { pg: first, current: always })).rejects.toThrow("Quota");
+    expect([first.checked, library.hasUnsaved()]).toEqual([undefined, false]);
+    storage.state.failing = false;
+    const newer = { ...first, text: "From another tab", revision: "other" };
+    await DB.put("pages", newer);
+    second.text = "Edited";
+    await library.save(second);
+    expect([await storedPage(first.id), (await storedPage(second.id))?.text, (await storedBook(book.id))?.lastPage]).toEqual([newer, "Edited", 1]);
+  });
+
+  it("a book record saved later has its own place", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.state.failing = true;
+    await library.keepPlace(book.id, { pageId: second.id, updated: 5 }).catch(() => {});
+    storage.state.failing = false;
+    await library.saveBook({ ...book, lastPage: 0 });
+    await library.save(first);
+    expect((await storedBook(book.id))?.lastPage).toBe(0);
+  });
+
+  it("saves unsaved changes before a check, and checks nothing while they cannot be saved", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.state.failing = true;
+    first.text = "Edited";
+    await library.save(first);
+    const check = () => library.keepPlace(book.id, { pageId: second.id, updated: 5 }, { pg: first, current: always });
+    await expect(check()).rejects.toThrow("could not be saved");
+    expect([first.checked, library.isUnsaved(first)]).toEqual([undefined, true]);
+    storage.state.failing = false;
+    expect(await check()).toBeUndefined();
+    expect(library.hasUnsaved()).toBe(false);
+    expect(await storedPage(first.id)).toMatchObject({ text: "Edited", checked: true });
+  });
+
+  it("keeps no place of a deleted book", async () => {
+    const { library, first, second, book } = await storedPages();
+    const removed = library.removeBook(book, [first, second]);
+    expect(await library.keepPlace(book.id, { pageId: first.id, updated: 5 }, { pg: first, current: always })).toBeUndefined();
+    await removed;
+    expect([first.checked, await storedPage(first.id), await storedBook(book.id)]).toEqual([undefined, undefined, undefined]);
   });
 });

@@ -185,6 +185,7 @@ body.workshop:not(.focus) .workshop-grid { display: grid; gap: 16px; }
 .page-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
 .page-toolbar > button, #pageMenuBtn { min-height: 48px; }
 #checkTextBtn { background: var(--blue); border-color: var(--blue); color: white; }
+.check-page { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .page-menu { position: relative; }
 #pageMenu { max-height: var(--page-menu-height, 60dvh); overflow-y: auto; overscroll-behavior: contain; }
 #pagePhotoTools { display: grid; }
@@ -204,6 +205,47 @@ body.workshop .workshop-grid > * { min-width: 0; }
   body.workshop:not(.focus) .workshop-grid { grid-template-columns: 192px minmax(0, 1fr); align-items: start; }
   body.workshop:not(.focus) #thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
   body.workshop:not(.focus) #thumbs > .thumb { width: 100%; }
+}
+/* Checking a page (#208): its photo and its text share the screen, one above the other, or side by side
+   from 840 px. The view is exactly as high as the screen, and the photo and the text share what the page
+   list, the toolbar and the bottom bar leave. Below a usable height the page scrolls instead. */
+body.checking .wrap { display: flex; flex-direction: column; height: max(100vh, 640px); height: max(100dvh, 640px); padding-bottom: calc(var(--reading-controls-height, 64px) + 10px); }
+body.checking #app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.checking .workshop-grid { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+body.checking .selected-page { min-height: 0; display: flex; flex-direction: column; }
+body.checking .pagecard { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.checking .orig { flex: 3 1 0; min-height: 0; min-width: 0; padding: 8px; }
+body.checking .orig img { width: 100%; height: 100%; max-height: none; object-fit: contain; border-radius: 0; }
+body.checking .edit, body.checking .reader { flex: 2 1 0; min-height: 0; min-width: 0; }
+body.checking .edit { display: flex; flex-direction: column; padding: 6px 12px 10px; }
+body.checking .edit textarea { flex: 1; min-height: 0; resize: none; }
+body.checking .reader { overflow-y: auto; }
+/* The way back is quiet while checking; the main action is in the bottom bar. */
+body.checking #checkTextBtn { background: #fff; border-color: var(--ink); color: var(--ink); }
+body.checking .dock > :not(.check-actions), body.checking .edgenav { display: none !important; }
+.check-actions { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 8px; padding: 2px 4px; }
+.check-actions button { min-height: 52px; justify-content: center; text-align: center; }
+.check-actions #checkNext { background: var(--blue); border-color: var(--blue); color: #fff; }
+.check-actions :is(#checkNext, #checkSkip) { flex: 1; max-width: 420px; }
+/* Below 840 px the page list shrinks to steps: number and state, without the pictures. */
+body.checking #thumbs .add { display: none; }
+@media (max-width: 839px) {
+  body.checking .thumb > button { min-height: 56px; padding: 6px 4px; justify-content: center; gap: 0; background: #fff; }
+  body.checking .thumb > button > :is(img, .demo) { display: none; }
+  body.checking .recognition { line-height: 1.25; }
+}
+@media (max-width: 599px) {
+  body.checking .page-toolbar { gap: 6px; margin-bottom: 8px; }
+  body.checking .page-toolbar > button, body.checking #pageMenuBtn { padding: 8px 12px; }
+  body.checking .edit .hint { font-size: 13px; line-height: 1.35; margin-top: 4px; }
+}
+@media (min-width: 840px) {
+  body.checking.workshop:not(.focus) .wrap { max-width: 1440px; }
+  body.checking.workshop:not(.focus) .workshop-grid { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  body.checking.workshop:not(.focus) #thumbs { min-height: 0; overflow-y: auto; align-content: start; overscroll-behavior: contain; }
+  body.checking .pagecard { flex-direction: row; }
+  body.checking :is(.orig, .edit, .reader) { flex: 1 1 0; }
+  body.checking .edit { border-top: 0; border-left: 1.5px solid var(--line); }
 }
 /* Reader view */
 .pagecard { background: var(--page-bg); border-radius: 16px; overflow: hidden; overflow: clip; box-shadow: 0 0 0 1px var(--line); }   /* clip: keeps the photo sticky beside the text */
@@ -311,9 +353,7 @@ body.workshop .workshop-grid > * { min-width: 0; }
 .bar i { display: block; height: 100%; width: 0; background: var(--blue); border-radius: 99px; transition: width .2s; }
 
 .edit { border-top: 1.5px solid var(--line); padding: 6px 22px 10px; font-family: var(--ui); background: #fff; }
-.edit summary { cursor: pointer; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 10px; min-height: 48px; list-style: none; }
-.edit summary::-webkit-details-marker { display: none; }
-.edit textarea { width: 100%; min-height: 150px; margin-top: 12px; padding: 14px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--sky); font-size: 17px; line-height: 1.5; resize: vertical; }
+.edit textarea { width: 100%; min-height: 150px; margin-top: 8px; padding: 14px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--sky); font-size: 17px; line-height: 1.5; resize: vertical; }
 .edit .hint { font-size: 14px; color: var(--muted); margin: 8px 0 0; }
 
 .thumbs { display: flex; gap: 10px; overflow-x: auto; padding: 16px 2px 4px; }
@@ -464,7 +504,6 @@ input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--bl
 .crop-foot button:disabled { opacity: .35; cursor: default; }
 .crop-foot .btn-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
 .cta-sm { border: 0; background: #fff; color: var(--ink); border-radius: 12px; padding: 11px 22px; font-weight: 700; }
-.edit:not([open]) { display: none; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
 .installrow { margin: 18px 0 0; }
 .importrow { margin: 10px 0 0; }
@@ -511,6 +550,8 @@ body.focus .together { display: none !important; }
 .toast:has(#toastAction:not([hidden])) { padding: 4px 4px 4px 18px; }
 #toastAction { pointer-events: auto; min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; white-space: nowrap; flex: none; }
 [hidden] { display: none !important; }
+/* A name for screen readers where the picture already says it. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (hover: hover) {
   .cta:hover { background: #2b3045; }
   .title-edit:hover:not(:focus-within) { border-bottom-color: var(--muted); }
@@ -783,7 +824,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
     <div class="thumbs" id="thumbs"></div>
     <section class="selected-page">
       <div class="page-toolbar workshop-only">
-        <button class="btn-ghost" id="checkTextBtn" data-t="editSummary" aria-controls="edit" aria-expanded="true"></button>
+        <button class="btn-ghost" id="checkTextBtn" data-t="editSummary"></button>
+        <span class="check-page" id="checkPage" role="status"></span>
         <div class="page-menu">
           <button class="btn-ghost" id="pageMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="pageMenu"><span data-t="pageMenu"></span><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button>
           <div class="entry-menu" id="pageMenu" role="menu" aria-labelledby="pageMenuBtn" hidden>
@@ -810,12 +852,13 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
     <article class="pagecard">
       <div class="orig" id="orig"><img id="origImg" alt=""></div>
       <div class="reader" id="reader"></div>
-      <details class="edit" id="edit" aria-labelledby="checkTextBtn" hidden>
-        <summary hidden></summary>
+      <!-- The text beside its photo in the check view (#208). -->
+      <div class="edit" id="edit" hidden>
+        <label class="sr-only" for="text" data-t="pageText"></label>
         <!-- No autocomplete: Chrome would put the text from when the tab was left back into the editor after the app shows the page. -->
         <textarea id="text" spellcheck="true" autocomplete="off"></textarea>
         <p class="hint" data-th="editHint"></p>
-      </details>
+      </div>
     </article>
     </section>
     </div>
@@ -892,6 +935,12 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   <button id="togetherBtn" data-ta="togetherTitle" aria-expanded="false" aria-controls="together" hidden><svg class="i"><use href="#i-talk"/></svg></button>
   <button id="compareBtn"><svg class="i"><use href="#i-eye"/></svg></button>
   <button class="keep" id="next" data-ta="nextPage"><svg class="i"><use href="#i-next"/></svg></button>
+  <!-- Checking a page (#208). Confirm and Skip are two buttons in one place: which one shows depends on the page. -->
+  <div class="check-actions" id="checkActions" hidden>
+    <button class="btn-ghost" id="checkCrop" data-t="cropShort"></button>
+    <button class="btn-ghost" id="checkSkip" data-t="checkSkip"></button>
+    <button class="btn-ghost" id="checkNext" data-t="checkNext"></button>
+  </div>
 </nav>
 
 <div class="settings" id="settings" role="dialog" aria-labelledby="setTitle" inert>

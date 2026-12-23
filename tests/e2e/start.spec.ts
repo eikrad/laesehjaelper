@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, fresh, openBookOptions, openRecognisedBook, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { pageAction, checkText, fresh, openBookOptions, openRecognisedBook, seedBooks, setUiLanguage, toggleReadingSetup, leaveCheck } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -108,8 +108,8 @@ test("Escape closes settings while the text editor has focus", async ({ page }) 
 });
 
 test("Dismissing settings does not drag a text box underneath", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg"]);
-  await checkText(page);
+  // This page's heading stands at its top, clear of the settings sheet.
+  await openRecognisedBook(page, ["side-overskrift.jpg"]);
   await pageAction(page, "moveBtn");
   const box = page.locator("#reader .tbox").first();
   const before = await box.evaluate((el: HTMLElement) => [el.style.left, el.style.top, el.style.width, el.style.height]);
@@ -302,6 +302,7 @@ test("Text marked with *word* appears bold without asterisks", async ({ page }) 
   await checkText(page);
   const t = await page.locator("#text").inputValue();
   await page.fill("#text", t.replace("pindsvin", "*pindsvin*"));
+  await leaveCheck(page);
   await expect(page.locator('#reader .w.b[data-word="pindsvin"]')).toHaveCount(1);
   await expect(page.locator("#reader")).not.toContainText("*");
 });

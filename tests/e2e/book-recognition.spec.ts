@@ -127,7 +127,7 @@ test("Single-page recognition establishes a protected-edit history that survives
   await fakeRecognition(page); await seedBatch(page);
   await page.locator("#thumbs .thumb > button").nth(2).click();
   await checkText(page); await pageAction(page, "reocrBtn");
-  await expect(page.locator("#reader")).toContainText("Ny original tekst.");
+  await expect(page.locator("#text")).toHaveValue("Ny original tekst.");
   await page.reload();
   await bookAction(page, "reprocessBookBtn");
   await expect(page.locator("#batchPlan")).toContainText("2 to process · 1 protected");
@@ -237,6 +237,21 @@ test("Single-page recognition waits for a book job's two passes before using the
     .toEqual(["dan", "dan", "eng", "eng"]);
 });
 
+test("A book job cannot replace a page that an adult confirmed while it was being recognised", async ({ page }) => {
+  await fakeRecognition(page, 0, true);
+  await seedBatch(page);
+  const before = (await storedPages(page))[0].text;
+  await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+  await page.waitForFunction(() => "batchRelease" in window);
+  await page.click("#batchClose");
+  await checkText(page);
+  await page.waitForTimeout(600);   // Taps right after a page appears do not count.
+  await page.click("#checkNext");
+  await page.evaluate(() => (window as unknown as { batchRelease: () => void }).batchRelease());
+  await expect(page.locator("#batchNotice")).toContainText("1 changed or deleted");
+  await expect.poll(async () => (await storedPages(page)).slice(0, 1).map(p => [p.text, p.checked])).toEqual([[before, true]]);
+});
+
 test("A single-page job cannot overwrite a correction entered while recognition is pending", async ({ page }) => {
   await fakeRecognition(page, 0, true);
   await seedBatch(page);
@@ -250,7 +265,8 @@ test("A single-page job cannot overwrite a correction entered while recognition 
     input.dispatchEvent(new Event("input", { bubbles: true }));
     (window as unknown as { batchRelease: () => void }).batchRelease();
   });
-  await expect(page.locator("#reader")).toContainText("Min nyere originale rettelse.", { timeout: 2500 });
+  await expect(page.locator("#text")).toBeVisible({ timeout: 2500 });
+  await expect(page.locator("#text")).toHaveValue("Min nyere originale rettelse.");
   await expect.poll(async () => (await storedPages(page))[0]?.text).toBe("Min nyere originale rettelse.");
   await page.reload();
   await expect(page.locator("#reader")).toContainText("Min nyere originale rettelse.");
@@ -272,7 +288,8 @@ test("A single-page job queued behind a book job cannot overwrite a newer correc
     (window as unknown as { batchRelease: () => void }).batchRelease();
   });
   await expect(page.locator("#batchNotice")).toContainText("1 succeeded · 0 failed");
-  await expect(page.locator("#reader")).toContainText("En nyere rettelse før sidens tur.", { timeout: 2500 });
+  await expect(page.locator("#text")).toBeVisible({ timeout: 2500 });
+  await expect(page.locator("#text")).toHaveValue("En nyere rettelse før sidens tur.");
   expect(await page.evaluate(() => (window as unknown as { batchCalls: unknown[] }).batchCalls.length)).toBe(2);
   await expect.poll(async () => (await storedPages(page))[2]?.text).toBe("En nyere rettelse før sidens tur.");
   await page.reload();

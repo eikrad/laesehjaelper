@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText } from "./helpers";
+import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText, waitForEditor } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -21,6 +21,7 @@ for (const [name, index] of [["corner", 0], ["edge midpoint", 6]] as const) {
       await expect(page.locator("#crop")).toBeVisible();
       await expect(page.locator("#cropMsg")).toContainText("…");
       const handle = page.locator("#cropStage .h").nth(index);
+      await handle.hover();   // Waits until it stands still: the dialog is laid out twice while it opens.
       const box = (await handle.boundingBox())!;
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       await page.mouse.move(x, y);
@@ -83,8 +84,8 @@ test("A corrected automatic frame and its curved edge survive cropping and reloa
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
   await expectCropFrame(page, frame);
   await page.click("#cropOk");
-  await waitForText(page);
-  await expect(page.locator("#reader")).toContainText("Pindsvinet");
+  await waitForEditor(page);
+  await expect(page.locator("#text")).toHaveValue(/Pindsvinet/);
 });
 
 for (const [button, name] of [["#cropWhole", "Whole photo"]] as const) {

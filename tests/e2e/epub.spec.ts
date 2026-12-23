@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
-import { pageAction, addPhotos, bookAction, checkText, fresh, openRecognisedBook, openWorkshop, seedBooks, toggleReadingSetup, waitForText } from "./helpers";
+import { pageAction, addPhotos, bookAction, checkText, fresh, openRecognisedBook, openWorkshop, seedBooks, toggleReadingSetup, waitForText, waitForEditor } from "./helpers";
 
 test("Exported page layout is independent of the screen orientation", async ({ page }, info) => {
   await fresh(page);
@@ -50,7 +50,7 @@ test("Exports and reimports an e-book", async ({ page }, info) => {
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…");
   await page.click("#cropWhole");
-  await waitForText(page);
+  await waitForEditor(page);
   expect(await page.locator("#text").inputValue()).toContain("Pindsvinet");
 });
 
@@ -71,4 +71,16 @@ test("An exported book keeps syllable colours only on long words when chosen", a
   expect(xhtml).toMatch(/class="w plain"[^>]*data-word="pindsvin"/);   // pinds·vin
   expect(xhtml).toMatch(/class="w"[^>]*data-word="blomsterne"/);       // blom·ster·ne
   expect(strFromU8(files["OEBPS/style.css"])).toContain(".w.plain .s { color: inherit; }");
+});
+
+test("An exported book keeps which pages an adult has checked when it is opened on an empty device (#208)", async ({ page }, info) => {
+  await fresh(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"], [{ checked: true }]);
+  const [download] = await Promise.all([page.waitForEvent("download"), bookAction(page, "exportBtn")]);
+  const file = info.outputPath("checked.epub");
+  await download.saveAs(file);
+  await fresh(page);
+  await page.setInputFiles("#importFile", file);
+  await openWorkshop(page);
+  await expect(page.locator(".thumb .recognition")).toHaveText(["Tjekket", "Klar"]);
 });
