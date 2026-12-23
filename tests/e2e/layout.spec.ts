@@ -753,6 +753,41 @@ test("The parent gate's questions fit the screen in every language and leave Und
   }
 });
 
+test("Tapping the same spot again never opens the adult area, in every language and with larger text", async ({ page }, info) => {
+  await seedBooks(page, [{ id: "ask-tap", title: "Sider", texts: ["En side.", "To sider."] }]);
+  await page.locator(".book").click();
+  const entry = page.locator("#editBookBtn"), menu = page.locator("#editEntry"), first = page.locator("#gateNoHold"), cancel = page.locator("#gateCancel"), open = page.locator("#gateOpen");
+  const tap = (x: number, y: number) => (info.project.use.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  for (const large of [false, true]) {
+    if (large) await page.addStyleTag({ content: "#gateAsk p { font-size: 24px; }" });   // Another font or text size wraps differently.
+    for (const lang of ["da", "de", "en"]) {
+      await setUiLanguage(page, lang);
+      await page.evaluate(() => document.querySelector<HTMLElement>('#gateSet [data-v="an"]')!.click());
+      const where = `${lang}${large ? ", large" : ""}`;
+      await entry.click();
+      const target = (await first.boundingBox())!;
+      await first.click();
+      const safe = (await cancel.boundingBox())!, opens = (await open.boundingBox())!;
+      for (const k of ["x", "y", "width", "height"] as const) expect(safe[k], `${where}: Cancel takes the place of the first answer (${k})`).toBeCloseTo(target[k], 0);
+      expect(opens.y, `${where}: Open is below the whole first answer`).toBeGreaterThanOrEqual(target.y + target.height);
+      await cancel.click();
+      for (const y of [target.y + 2, target.y + target.height / 2, target.y + target.height - 2]) {
+        await entry.click();
+        await tap(target.x + target.width / 2, y);
+        await expect(cancel).toBeVisible();
+        await tap(target.x + target.width / 2, y);
+        await expect(cancel, `${where}: the second tap cancels`).toBeHidden();
+        await expect(menu, where).toBeHidden();
+      }
+      // On purpose it still opens.
+      await entry.click(); await first.click(); await open.click();
+      await expect(menu, where).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => document.querySelector<HTMLElement>('#gateSet [data-v="aus"]')!.click());
+    }
+  }
+});
+
 test("The automatic curved frame and its controls fit the crop photo", async ({ page }) => {
   await page.setInputFiles("#file", fixture("foto-curved-auto.jpg"));
   await expect(page.locator("#cropMsg")).toContainText("Siden er fundet", { timeout: 120_000 });

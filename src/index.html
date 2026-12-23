@@ -175,6 +175,12 @@ body.workshop .thumb { display: flex; flex-direction: column; align-items: cente
 .gate-ask.show { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; display: grid; gap: 8px; width: min(300px, calc(100vw - 36px)); padding: 14px; background: white; border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px -16px rgba(23,25,59,.45); }
 .gate-ask p { margin: 0; font-size: 16px; line-height: 1.4; }
 .gate-ask .btn-ghost { min-height: 48px; }
+/* Cancel takes the exact place of "I can't hold it down", and Open lies below it: tapping the same spot again
+   never opens anything (#203). Invisible copies of both questions keep the room, whatever the font or wrapping. */
+.gate-ask-text { display: grid; }
+.gate-ask-text > * { grid-area: 1 / 1; }
+.gate-ask-room { visibility: hidden; }
+.gate-ask:not(.show) .gate-ask-room { display: none; }
 /* The workshop's "Book ⋯" menu (#206): the book's actions in one place, Delete book last and apart. */
 .book-menu { position: relative; flex: none; }
 #bookMenuBtn { gap: 6px; }
@@ -797,7 +803,12 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
         </div>
         <!-- After a short press with the parent gate on: hold, or answer twice without a time limit (#203). -->
         <div class="gate-ask" id="gateAsk">
-          <p id="gateAskText" role="status"></p>
+          <!-- Both questions keep the height of the taller one, so that the answers stay in their places. -->
+          <div class="gate-ask-text">
+            <p id="gateAskText" role="status"></p>
+            <p class="gate-ask-room" data-t="holdToEdit" aria-hidden="true"></p>
+            <p class="gate-ask-room" data-t="gateAsk" aria-hidden="true"></p>
+          </div>
           <button class="btn-ghost small" id="gateNoHold" data-t="gateNoHold" hidden></button>
           <button class="btn-ghost small" id="gateCancel" data-t="cropCancel" hidden></button>
           <button class="btn-ghost small" id="gateOpen" data-t="gateOpen" hidden></button>
