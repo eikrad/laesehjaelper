@@ -628,9 +628,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (titleTimer) saveBook();   // A title just entered belongs to the book being left.
     closeEditEntry(); showScreen({ kind: "overview" }); hideUndo(); waitingMessage = null;
     // Pages still to be recognised keep their images; the scheduler lets them go when they are done.
-    // Pages the device does not hold yet keep theirs too: reopening the book shows them again.
-    const kept = new Set([...recognitionPages(), ...(book && library.held(book.id)?.pages) ?? []]);
-    pages.forEach(pg => { if (!kept.has(pg)) releasePageImages(pg); });
+    // Any other page gets new addresses for them if it is shown again, also when it is still being saved.
+    const recognising = new Set(recognitionPages());
+    pages.forEach(pg => { if (!recognising.has(pg)) releasePageImages(pg); });
     const fromSample = !demo && !!book?.demo && !$("app").hidden;
     book = { id: demo ? "sample" : uid(), title: "", pageIds: [], lastPage: 0, cover: null, created: Date.now(), demo };
     pages.length = 0; cur = 0;
@@ -690,7 +690,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       return;
     }
     // Another tab has changed the page: the adult has not seen that text yet.
-    if (newer && current()) showNewer(pg, newer);
+    if (newer && current() && pages.includes(pg)) showNewer(pg, newer);
     tellAboutPage(pg, newer ? "pageChangedElsewhere" : "pageDeletedElsewhere", newer && !newer.checked ? " " + t("checkAgain") : "");
   }
   /** Show a page as another tab has stored it. While that tab recognises it, wait for its result instead of recognising it twice. */
@@ -738,6 +738,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     await save(pg);
   }
 
+  /** A page of a book that was left, to be shown again: its stored pictures need new addresses (see `newBook`). */
+  function shownAgain(pg: Page): Page {
+    const address = (src: string | null | undefined, blob: Blob | null | undefined) => (src?.startsWith("blob:") ? blob && URL.createObjectURL(blob) : src) ?? null;
+    return Object.assign(pg, { img: address(pg.img, pg.inputBlob), clean: address(pg.clean, pg.cleanBlob) });
+  }
   function pageFromRecord(r: PageRecord): Page {
     return {
       ...r,
@@ -774,8 +779,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // A page still waiting for or in recognition from an earlier visit, or not on the device yet, stays the
     // same object: a second copy of it could save its older state over the page shown now, and would not
     // learn that the page's check has been stored.
-    const kept = new Map([...recognitionPages(), ...(held?.pages ?? [])].filter(pg => pg.id).map(pg => [pg.id, pg]));
-    pages.push(...ids.map(id => kept.get(id) ?? pageFromRecord(byId.get(id)!)));
+    const recognising = new Map(recognitionPages().map(pg => [pg.id, pg]));
+    pages.push(...ids.map(id => {
+      const pg = recognising.get(id), mine = heldPages.get(id);
+      return pg ?? (mine ? shownAgain(mine) : pageFromRecord(byId.get(id)!));
+    }));
     cur = resumePage(b.lastPage, pages.length);
     if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
@@ -1816,8 +1824,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (pg.changeVersion === version) await recognise(pg);
     },
     released: pg => {
-      // No attempt remains in the scheduler. An open book, the library or Undo may still own it.
-      if (!pages.includes(pg) && !library.held(pg.bookId ?? "")?.pages.includes(pg) && pg !== undoable?.pg) releasePageImages(pg);
+      // No attempt remains in the scheduler. An open book or Undo may still own it.
+      if (!pages.includes(pg) && pg !== undoable?.pg) releasePageImages(pg);
     },
     failed: e => console.error(e),
   });
