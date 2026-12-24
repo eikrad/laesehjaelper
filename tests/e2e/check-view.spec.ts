@@ -596,6 +596,24 @@ for (const change of ["renamed", "deleted"] as const) {
   });
 }
 
+test("Changing the title does not move the reading position another tab has saved", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
+  await openWorkshop(page);
+  const other = await secondTab(page);
+  await openWorkshop(other); await step(other, 3).click();
+  await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
+  await page.fill("#bookTitle", "Ny titel");
+  await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
+  expect(await storedBook(page)).toMatchObject({ lastPage: 2 });
+  await pageAction(page, "pageLaterBtn", 0);
+  await expect.poll(async () => (await storedBook(page)).pageIds[0], "a new order as well").toBe("recognised-1");
+  await step(other, 3).click();
+  await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
+  // What moves the place itself stores it: the page after the one deleted.
+  await step(page, 1).click(); await pageAction(page, "deletePageBtn");
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-0", "recognised-2"], lastPage: 0 });
+});
+
 test("A deletion that could not be saved is saved whole when checking goes on, so Undo works after a reload", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
   await checkText(page);
