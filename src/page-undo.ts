@@ -37,10 +37,18 @@ export function undoLeft(mark: DeletedMark | undefined, now: number): number {
   return mark ? Math.max(0, mark.until - now) : 0;
 }
 
-/** Of stored pages, the deletion that can still be undone (the latest open one) and the deletions that are final. */
-export function pendingDeletions<T extends { id?: string; deleted?: DeletedMark }>(pages: readonly T[], now: number): { undo: T | null; final: T[] } {
+/** Whether two marks are of the same deletion: a page can be deleted, brought back and deleted again, here or in another tab. */
+export function sameMark(a: DeletedMark | undefined, b: DeletedMark | undefined): boolean {
+  return !!a && !!b && a.until === b.until && a.index === b.index && a.after === b.after && a.before === b.before;
+}
+
+/**
+ * Of deleted pages, the deletion that can still be undone (the latest open one) and the deletions that are final.
+ * `ended`: whether Undo of a deletion has ended already, before its time.
+ */
+export function pendingDeletions<T extends { id?: string; deleted?: DeletedMark }>(pages: readonly T[], now: number, ended: (page: T) => boolean = () => false): { undo: T | null; final: T[] } {
   const marked = pages.filter(pg => pg.deleted);
   let undo: T | null = null;
-  for (const pg of marked) if (undoLeft(pg.deleted, now) > 0 && (!undo || pg.deleted!.until > undo.deleted!.until)) undo = pg;
+  for (const pg of marked) if (undoLeft(pg.deleted, now) > 0 && !ended(pg) && (!undo || pg.deleted!.until > undo.deleted!.until)) undo = pg;
   return { undo, final: marked.filter(pg => pg !== undo) };
 }

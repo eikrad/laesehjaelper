@@ -1058,3 +1058,21 @@ test("A page deleted for good stays away while its book is still being saved", a
   await encoding.release(); await allSaved(page);
   expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-2"]);
 });
+
+test("Undo that has ended is not offered again while its book is still being saved, also when a later one was used", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  const encoding = await holdNewCrop(page, 3);
+  await pageAction(page, "deletePageBtn", 0);
+  await pageAction(page, "deletePageBtn", 0);   // Undo of the first has ended, although its time has not.
+  await page.click("#toastAction");
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await expect(page.locator("#toastAction")).toBeHidden();
+  await encoding.release(); await allSaved(page);
+  await expect.poll(async () => (await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", "recognised-2"]);
+  await page.reload();
+  await expect(page.locator(".thumb")).toHaveCount(2);
+});
