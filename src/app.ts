@@ -755,8 +755,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { recs = await DB.pagesOf<PageRecord>(b.id); } catch (e) { storageFail(e); }
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
-    // What of this book is unsaved or still on its way is newer than what device storage holds.
-    const held = library.held(b.id), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
+    // What of this book is unsaved or still on its way is used, unless another tab has stored something newer.
+    const held = library.held(b.id, { pages: recs }), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
     b = held?.book ?? b;
     book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
     recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
