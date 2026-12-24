@@ -28,8 +28,8 @@ import { type PageChange, type PageOutcome, revisionOf } from "./db";
 /** "superseded": the page is newer or deleted on the device, so what recognition did to it was not stored. */
 export type SaveResult = "saved" | "unsaved" | "skipped" | "superseded";
 
-/** Where a book was left, and when. */
-export interface Place { pageId: string; updated: number }
+/** Where a book was left, and when. The pages shown become its page list only if the stored book has none (older versions). */
+export interface Place { pageId: string; updated: number; pageIds?: string[] }
 
 /** Device storage, as the library uses it. */
 export interface LibraryStore<P, B, R> {

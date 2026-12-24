@@ -81,8 +81,9 @@ test("The sample page has nothing to be checked", async ({ page }) => {
   expect(asks, "the sample is never saved, so nothing can be lost").toBe(false);
 });
 
-test("A book stored without a page list opens with its pages", async ({ page }) => {
-  await seedBooks(page, [{ id: "old", title: "Gammel bog", texts: ["En side."] }]);
+/** A book from an old version, stored without its page list, on the shelf. */
+async function openShelfWithOldBook(page: Page) {
+  await seedBooks(page, [{ id: "old", title: "Gammel bog", texts: ["Første side.", "Anden side.", "Tredje side."] }]);
   await page.evaluate(() => new Promise<void>(resolve => {
     const r = indexedDB.open("laesehjaelper", 1);
     r.onsuccess = () => {
@@ -92,15 +93,36 @@ test("A book stored without a page list opens with its pages", async ({ page }) 
     };
   }));
   await page.reload();
+  await expect(page.locator(".book")).toBeVisible();
+}
+
+test("A book stored without a page list opens with its pages, and leaving it stores the list and the place", async ({ page }) => {
+  await openShelfWithOldBook(page);
   await page.locator(".book").click();
-  await expect(page.locator("#reader")).toContainText("En side.");
-  await expect.poll(async () => (await storedPages(page)).map(p => p.id), "the list is stored for good").toEqual(["old-0"]);
+  await expect(page.locator("#reader")).toContainText("Første side.");
+  await page.click("#next");
+  await expect(page.locator("#reader")).toContainText("Anden side.");
   await goShelf(page);
   await expect(page.locator(".book")).toBeVisible();
-  await page.waitForTimeout(400);   // Time enough to save the place.
+  await expect.poll(() => storedBook(page)).toEqual({ title: "Gammel bog", pageIds: ["old-0", "old-1", "old-2"], lastPage: 1 });
   await expect(page.locator("#toast"), "nothing went wrong").not.toHaveClass(/show/);
   await page.locator(".book").click();
-  await expect(page.locator("#reader")).toContainText("En side.");
+  await expect(page.locator("#reader")).toContainText("Anden side.");
+});
+
+test("Opening a book without a page list keeps the title another tab has given it since", async ({ page }) => {
+  await openShelfWithOldBook(page);
+  const other = await page.context().newPage();
+  await other.goto(page.url()); await other.locator(".book").click();
+  await openWorkshop(other); await other.fill("#bookTitle", "Ny titel");
+  await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
+  await page.locator(".book").click();
+  await expect(page.locator("#reader")).toContainText("Første side.");
+  await page.click("#next");
+  await expect.poll(async () => (await storedBook(page)).lastPage).toBe(1);
+  await goShelf(page);
+  await expect(page.locator(".book b")).toHaveText("Ny titel");
+  expect(await storedBook(page)).toEqual({ title: "Ny titel", pageIds: ["old-0", "old-1", "old-2"], lastPage: 1 });
 });
 
 test("While a check is being saved, the workshop says so; a page confirmed twice counts once", async ({ page }) => {
