@@ -521,6 +521,8 @@ test.describe("Pictures that cannot be made ready for saving", () => {
 
 /** Practice words kept for the book of three pages. */
 const practiceWords = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem("laesehjaelper-word-practice") ?? "[]") as { word: string }[]).map(w => w.word));
+/** What became of deleting a book; announced to screen readers. */
+const deleteNotice = (page: Page) => page.locator("#deleteNotice[role=status]");
 const deleteBook = async (page: Page) => { await bookAction(page, "delBookBtn"); await page.click("#delBookBtn"); };
 
 test("A book that could not be deleted stays open with all its pages and practice words, and Undo still works", async ({ page }) => {
@@ -532,10 +534,13 @@ test("A book that could not be deleted stays open with all its pages and practic
   await expect.poll(() => listed(page)).toEqual(["three-1", "three-2"]);
   await failWrites(page, "books", ["delete"]);   // The last step.
   await deleteBook(page);
+  await expect(deleteNotice(page)).toHaveText("„Tre sider“ kunne ikke slettes. Bogen er her stadig.");
   await expect(page.locator("#bookMenuBtn"), "the keyboard goes on where it was").toBeFocused();
   await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
   expect([await pageIds(page), await practiceWords(page)]).toEqual([all, ["Anden"]]);
-  await expect(page.locator("#toast"), "the warning waits").toContainText("Siden er slettet");
+  await expect(page.locator("#toast"), "Undo stays in reach").toContainText("Siden er slettet");
+  const [notice, toast] = [(await deleteNotice(page).boundingBox())!, (await page.locator("#toast").boundingBox())!];
+  expect(notice.y, "the message is beside it").toBeGreaterThanOrEqual(toast.y + toast.height);
   await undo(page).click();
   await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
   await page.fill("#bookTitle", "Ny titel");
@@ -558,12 +563,18 @@ for (const fails of [false, true]) {
     const release = await holdStorage(page);
     await page.fill("#bookTitle", "Ny titel");   // Still waiting to be saved.
     await deleteBook(page);
+    await expect(deleteNotice(page)).toHaveText("Sletter „Ny titel“ …");
+    await expect(page.locator("#readBookBtn"), "the keyboard goes to the way out").toBeFocused();
     for (const field of ["#text", "#bookTitle"]) {
       const before = await page.locator(field).inputValue();
       await page.mouse.click(...await middle(page, field)); await page.keyboard.type("X");
       expect(await page.locator(field).inputValue(), field).toBe(before);
     }
-    await page.click("#readBookBtn"); await page.click("#homeBtn");
+    await page.locator("#readBookBtn").press("Enter");
+    await expect(page.locator("#reader"), "the book can still be read").toContainText("Første side.");
+    await page.click("#next");
+    await expect(page.locator("#reader")).toContainText("Anden side.");
+    await page.click("#homeBtn");
     await expect(page.locator("#start")).toBeVisible();
     // The shelf itself waits for the held storage, so the book is opened by its link.
     await page.evaluate(() => { location.hash = "#edit/three/three-0"; });
@@ -571,6 +582,7 @@ for (const fails of [false, true]) {
     await expect(page.locator("#thumbs")).toBeHidden();
     await release();
     if (fails) {
+      await expect(deleteNotice(page), "told on the shelf as well").toHaveText("„Ny titel“ kunne ikke slettes. Bogen er her stadig.");
       await expect(book("Ny titel"), "the title was saved first").toBeVisible();
       await book("Ny titel").click(); await openWorkshop(page);
       await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
@@ -579,10 +591,30 @@ for (const fails of [false, true]) {
     } else {
       await expect(page.locator(".book")).toHaveCount(1);
       await expect(page.locator("#start")).toBeVisible();
+      await expect(deleteNotice(page)).toBeEmpty();
       expect(await pageIds(page)).toEqual(["other-0"]);
     }
   });
 }
+
+test("Every failed deletion of a book is told, also after a storage warning, in the interface language", async ({ page }) => {
+  await openThreePages(page);
+  await page.click("#pageMenuBtn"); await page.keyboard.press("Escape");
+  await failWrites(page, "all", ["put", "delete"]);
+  await page.fill("#bookTitle", "");
+  await expect(page.locator("#toast")).toHaveText("Bøgerne kan ikke gemmes i denne browser.");
+  for (const [lang, message] of [
+    ["da", "„Bog uden titel“ kunne ikke slettes. Bogen er her stadig."],
+    ["en", "“Untitled book” could not be deleted. The book is still here."],
+    ["de", "„Buch ohne Titel“ konnte nicht gelöscht werden. Das Buch ist noch da."],
+  ] as const) {
+    await setUiLanguage(page, lang);
+    await deleteBook(page);
+    await expect(deleteNotice(page).locator("p").last()).toHaveText(message);
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  }
+  await expect(deleteNotice(page), "it goes by itself").toBeEmpty({ timeout: 15_000 });
+});
 
 test("A book opened while another one is being deleted stays open and untouched", async ({ page }) => {
   await seedBooks(page, [{ id: "three", title: "Tre sider", texts: ["Første side.", "Anden side."] }, { id: "other", title: "Anden bog", texts: ["En anden bog.", "Slut."] }]);
@@ -601,7 +633,7 @@ test("A book opened while another one is being deleted stays open and untouched"
   await page.evaluate(() => { location.hash = "#edit/other/other-1"; });
   await page.evaluate(() => { Object.assign(window, { go: true }); });
   await expect(page.locator("#reader")).toContainText("Slut.");
-  await page.waitForTimeout(400);
+  await expect(deleteNotice(page), "the deletion is through").toBeEmpty();
   await expect(page.locator("#reader")).toContainText("Slut.");
   await page.fill("#bookTitle", "Ny titel");
   await expect.poll(() => pageIds(page)).toEqual(["other-0", "other-1"]);

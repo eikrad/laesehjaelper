@@ -12,6 +12,10 @@
 // in another language and every recognition result (`saveResult`) are stored only on that revision: a page
 // changed or deleted elsewhere wins. An adult's own change is stored in any case.
 //
+// A page whose picture cannot be made ready (`UnreadyPage`) is never stored without it. Only that page waits, and
+// it gives way to a newer one when it can be stored. That it is deleted, or brought back, is stored at once. If it
+// is new, the book record that lists it waits with it.
+//
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since. A place
 // can also go with the change that moved it, in the same transaction. One the device refused waits for the next
@@ -23,7 +27,7 @@
 // same page objects, but only while the device holds nothing newer from another tab. That something is still to
 // be done to a page, a check for example, says nothing about whose text is the latest.
 //
-// A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
+// A page whose latest write failed, or could not be made ready, is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
 
 import { type PageChange, type PageOutcome, type Place, revisionOf } from "./db";
@@ -259,7 +263,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R extends 
     // Writes for a book run in order, so a stored record is never older than an unsaved one.
     const changed = forget(bookId, [...stored], !!record && !alone);
     if (!alone) places.delete(bookId);
-    waiting = waiting.filter(pg => !stored.has(pg));
+    waiting = waiting.filter(pg => !stored.has(pg) && !isRemoved(pg));
     if (waiting.length) {
       for (const pg of adults) if (waiting.includes(pg)) edited.add(pg);
       hold(bookId, waiting, alone ? record : null);

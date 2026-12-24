@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, failWrites, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
 
 // Layout checks. Unlike the other specs, these run at every screen size the app is
 // designed for: phone, tablet portrait, tablet landscape and laptop (see playwright.config.ts).
@@ -721,6 +721,27 @@ test("The undo message for a deleted page fits the screen with a large Undo butt
 /** Do two boxes on screen overlap? */
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
   a.x < b.x + b.width - .5 && b.x < a.x + a.width - .5 && a.y < b.y + b.height - .5 && b.y < a.y + a.height - .5;
+
+test("The message that a book could not be deleted fits the screen beside Undo in every language", async ({ page }) => {
+  await seedBooks(page, [{ id: "kept", title: "En bog med en ganske lang titel om en bjørn i skoven", texts: ["En side.", "To sider.", "Tre sider.", "Fire sider."] }]);
+  await page.locator(".book").click();
+  await openWorkshop(page);
+  await failWrites(page, "books", ["delete"]);
+  const { width } = page.viewportSize()!, toast = page.locator("#toast"), notice = page.locator("#deleteNotice");
+  for (const lang of ["de", "da", "en"]) {
+    await setUiLanguage(page, lang);
+    await pageAction(page, "deletePageBtn", 0);
+    await bookAction(page, "delBookBtn"); await page.click("#delBookBtn");
+    await expect(notice.locator("p")).toHaveCount(1);
+    await expect(notice.locator(".failed")).toBeVisible();
+    const box = (await notice.boundingBox())!;
+    expect([box.x >= 0, box.x + box.width <= width, await sidewaysScroll(page)], lang).toEqual([true, true, 0]);
+    expect(overlap(box, (await toast.boundingBox())!), `${lang}: beside Undo`).toBe(false);
+    await toast.locator("button").click();
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(4);
+    await expect(notice).toBeEmpty({ timeout: 15_000 });
+  }
+});
 
 test("The parent gate's questions fit the screen in every language and leave Undo in reach", async ({ page }) => {
   await seedBooks(page, [{ id: "ask-fit", title: "Sider", texts: ["En side.", "To sider.", "Tre sider."] }]);
