@@ -533,6 +533,9 @@ for (const [meanwhile, act] of [
     await step(page, 2).click();   // The same page as before, but the adult has moved on.
   }],
   ["chosen another page", async (page: Page) => { await step(page, 1).click(); }],
+  ["chosen another page and come back", async (page: Page) => { await step(page, 1).click(); await step(page, 2).click(); }],
+  ["begun to write the title", async (page: Page) => { await page.fill("#bookTitle", "Pind"); }],
+  ["opened the page menu", async (page: Page) => { await page.click("#pageMenuBtn"); }],
   ["deleted the new page", async (page: Page) => { await pageAction(page, "deletePageBtn"); await expect(step(page, 2)).toHaveCount(0); }],
 ] as const) {
   test(`A broken last photo opens nothing once the adult has ${meanwhile}`, async ({ page }) => {
@@ -543,12 +546,13 @@ for (const [meanwhile, act] of [
     await crop(page); await decoding.started();
     await expect(step(page, 2)).toHaveAttribute("aria-current", "step");
     await act(page);
-    const at = page.url();
+    const at = page.url(), focus = () => page.evaluate(() => document.activeElement?.id), focused = await focus();
     await decoding.release();
     await expect(page.locator("#toast")).toHaveClass(/show/);
     await page.waitForTimeout(200);
     await expect(checkingPage(page)).toBeHidden();
     expect(page.url()).toBe(at);
+    expect(await focus(), "the keyboard stays where it was").toBe(focused);
   });
 }
 
