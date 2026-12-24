@@ -565,6 +565,16 @@ describe("While a page's picture cannot be made ready", () => {
     expect([bad.text, await storedBook(book.id)]).toMatchObject(["New picture", { pageIds: book.pageIds }]);
   });
 
+  it("a page removed while its save is on its way leaves nothing unsaved", async () => {
+    const { library, storage, bad, book } = await badPicture();
+    storage.hold();
+    const saving = library.saveBook(book, [bad]);
+    await expect.poll(() => storage.waiting()).toBe(1);
+    const removing = library.remove(bad);
+    storage.release(); await Promise.all([saving, removing]);
+    expect([library.hasUnsaved(), library.unsavedBookIds()]).toEqual([false, []]);
+  });
+
   it("a page stored before pages had revisions is no new page", async () => {
     const { library, bad, good, book, before } = await badPicture();
     const old = { ...before!, revision: undefined };

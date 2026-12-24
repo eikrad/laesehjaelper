@@ -9,7 +9,7 @@ An adult's confirmation that a prepared photo belongs as a page in its originati
 _Avoid_: Save confirmation
 
 **Unsaved page**:
-A page whose latest write to device storage failed. It stays attached to its book for the session and can be retried; it does not survive a reload.
+A page whose latest write to device storage failed, or whose picture could not be made ready for it. It stays attached to its book for the session and can be retried; it does not survive a reload.
 _Avoid_: Lost page, draft page
 
 **Photo batch**:
