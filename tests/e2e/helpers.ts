@@ -252,13 +252,17 @@ async function bookOpen(page: Page) {
 /** Open the check view of the selected page, its photo and its text, through its Check text action (#208). */
 export async function checkText(page: Page) {
   await openWorkshop(page);
-  if (await page.locator("#text").isHidden()) await page.click("#checkTextBtn");
+  if (!await checkViewOpen(page)) await page.click("#checkTextBtn");
   await expect(page.locator("#text")).toBeVisible();
 }
 
+/** Whether the check view is open now. Its actions tell, not the text: a page still waiting for its text has none. */
+const checkViewOpen = (page: Page) => page.locator("#checkActions").isVisible();
+
 /** Leave the check view for the finished page, still in the workshop. */
 export async function leaveCheck(page: Page) {
-  if (await page.locator("#text").isVisible()) await page.click("#checkTextBtn");
+  if (await checkViewOpen(page)) await page.click("#checkTextBtn");
+  await expect(page.locator("#checkActions")).toBeHidden();
   await expect(page.locator("#reader")).toBeVisible();
 }
 
