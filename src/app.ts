@@ -783,7 +783,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const pg = recognising.get(id), mine = heldPages.get(id);
       return pg ?? (mine ? shownAgain(mine) : pageFromRecord(byId.get(id)!));
     }));
-    cur = resumePage(b.lastPage, pages.length);
+    // The place is a number in the stored list, which can still have pages that another tab has deleted.
+    const left = ids.indexOf(b.pageIds[b.lastPage] ?? "");
+    cur = left >= 0 ? left : resumePage(b.lastPage, pages.length);
     if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
     showView(route.view); render(); recognition.run();

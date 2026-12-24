@@ -132,7 +132,7 @@ export const DB = {
         const book = b.result, isPage = (r: typeof left) => !!book && r.result?.bookId === bookId && !r.result.deleted;
         if (book) {
           // A page the list has lost is a page of the book all the same (openBook shows it at the end).
-          const list: string[] = book.pageIds ?? place.pageIds ?? [];
+          const list: string[] = book.pageIds?.length ? book.pageIds : place.pageIds ?? [];
           const pageIds = list.includes(place.pageId) || !isPage(left) ? list : [...list, place.pageId];
           const at = pageIds.indexOf(place.pageId);
           books.put({ ...book, pageIds, lastPage: at < 0 ? book.lastPage : at, updated: place.updated });
