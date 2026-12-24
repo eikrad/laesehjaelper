@@ -932,3 +932,19 @@ test("A page another tab has corrected leaves no pictures in memory when a check
   await page.waitForTimeout(200);   // The answer to the check comes after it has settled.
   expect(await images()).toBe(0);
 });
+
+test("The keyboard stays where the adult has moved it while the last photo is being saved", async ({ page }) => {
+  await withoutRecognition(page); await page.reload();
+  await page.setInputFiles("#file", await image());
+  await expect(page.locator("#crop")).toBeVisible();
+  const encoding = await holdEncoding(page);
+  await crop(page); await encoding.started();
+  await expect(page.locator("#checkTextBtn")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#checkTextBtn")).not.toBeFocused();
+  const focused = () => page.evaluate(() => document.activeElement!.id);
+  const moved = await focused();
+  await encoding.release(); await allSaved(page);
+  await page.waitForTimeout(200);   // The photos are done just after the last one is stored.
+  expect(await focused()).toBe(moved);
+});
