@@ -15,13 +15,14 @@
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
 //
 // What was asked for and is not settled yet is outstanding work, held per book until storage has answered:
-// it can still be lost with the tab, and it is newer than what the device holds. Leaving and reopening a
-// book meanwhile therefore starts from it (`held`), with the same page objects.
+// it can still be lost with the tab. Leaving and reopening a book meanwhile therefore goes on with the same
+// page objects (`held`), but only while the device holds nothing newer from another tab: that something is
+// still to be done to a page, a check for example, says nothing about whose text is the latest.
 //
 // A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
 
-import type { PageChange, PageOutcome } from "./db";
+import { type PageChange, type PageOutcome, revisionOf } from "./db";
 
 /** "superseded": the page is newer or deleted on the device, so what recognition did to it was not stored. */
 export type SaveResult = "saved" | "unsaved" | "skipped" | "superseded";
@@ -65,7 +66,7 @@ export interface Unsaved<P, B> {
   pages: P[];
 }
 
-/** What of a book is newer here than on the device: unsaved, or still on its way. */
+/** What of a book is unsaved or still on its way. */
 export interface Held<P, B> {
   /** The latest book record asked for, or null when the stored one is current. */
   book: B | null;
@@ -96,8 +97,12 @@ export interface Library<P, B, R> {
   unsavedBookIds(): string[];
   /** Whether anything would be lost with this tab: unsaved, or still on its way. A place alone does not count. */
   hasUnsaved(): boolean;
-  /** What of a book the device does not hold yet, or undefined when it has everything. */
-  held(bookId: string): Held<P, B> | undefined;
+  /**
+   * What of a book is not settled yet, or undefined when the device has everything. With the page records
+   * stored now: only pages none of them is newer than, or which failed to save. A page the device has lost
+   * was deleted in another tab.
+   */
+  held(bookId: string, stored?: { pages: readonly PageLike[] }): Held<P, B> | undefined;
   /** The latest records of all books whose record the device does not hold yet. */
   heldBooks(): B[];
   /** Whether work for a book is on its way: a check among it, only other work, or none. */
@@ -145,11 +150,12 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return settled;
   }
 
-  function held(bookId: string): Held<P, B> | undefined {
+  function held(bookId: string, stored?: { pages: readonly PageLike[] }): Held<P, B> | undefined {
     const failed = unsaved.get(bookId), work = [...(outstanding.get(bookId) ?? [])];
     // Later work is newer, and all of it is newer than what failed before.
     const book = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
-    const pages = [...new Set([...(failed?.pages ?? []), ...work.flatMap(w => w.pages)])].filter(p => !isRemoved(p));
+    const pages = [...new Set([...(failed?.pages ?? []), ...work.flatMap(w => w.pages)])]
+      .filter(p => !isRemoved(p) && (!stored || failed?.pages.includes(p) || revisionOf(stored.pages.find(r => r.id === p.id)) === p.revision));
     return book || pages.length ? { book, pages } : undefined;
   }
 

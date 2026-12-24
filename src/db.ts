@@ -32,7 +32,7 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
 }
 
 /** A stored record's revision; "" for one stored before pages had revisions, undefined when nothing is stored. */
-const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
+export const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
 
 /** What the storage rules look at in a page record. */
 export interface StoredPage {

@@ -452,6 +452,40 @@ describe("Outstanding work", () => {
     expect(library.hasUnsaved()).toBe(false);
   });
 
+  it("a page is held only as long as the device has nothing newer of it, whatever is to be done to it", async () => {
+    const { library, storage, id, first, second } = await storedPages();
+    const added: TestPage = { id: id.page(2), bookId: id.book, text: "Added" };
+    const records = async () => (await DB.pagesOf<TestPage>(id.book));
+    const pagesHeld = async (stored?: TestPage[]) => library.held(id.book, { pages: stored ?? await records() })?.pages ?? [];
+    storage.hold();
+    const work = [
+      library.keepPlace(id.book, { pageId: first.id, updated: 1 }, { pg: first, current: () => true }),
+      library.save(second), library.saveResult(second), library.save(added),
+    ];
+    expect(await pagesHeld(), "a page the device has never had is new").toEqual([first, second, added]);
+    const changed = (await records()).map(r => ({ ...r, revision: "another tab's" }));
+    expect(await pagesHeld(changed)).toEqual([added]);
+    expect(await pagesHeld([]), "deleted elsewhere").toEqual([added]);
+    await settle(); storage.release(); await Promise.all(work);
+  });
+
+  it("a page stored before pages had revisions is held while it still has none", async () => {
+    const { library, storage } = setup(), id = ids();
+    const pg: TestPage = { id: id.page(0), bookId: id.book, text: "Old", revision: "" };
+    storage.hold();
+    const saving = library.save(pg);
+    expect(library.held(id.book, { pages: [{ id: pg.id }] })?.pages).toEqual([pg]);
+    expect(library.held(id.book, { pages: [{ id: pg.id, revision: "r" }] })).toBeUndefined();
+    await settle(); storage.release(); await saving;
+  });
+
+  it("a page that failed to save is held in any case: it is nowhere else", async () => {
+    const { library, storage, id, first } = await storedPages();
+    storage.state.failing = true;
+    await library.save(first);
+    expect(library.held(id.book, { pages: [{ id: first.id, revision: "another tab's" }] })?.pages).toEqual([first]);
+  });
+
   it("where a book was left is no work to be lost", async () => {
     const { library, storage, id, first, progress } = await storedPages();
     storage.hold();

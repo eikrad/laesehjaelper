@@ -797,3 +797,45 @@ test("A correction still being saved asks before the tab closes; turning pages a
   expect(await asksBeforeLeaving(page)).toBe(false);
   await release();
 });
+
+/** Another tab with the same book, open in its workshop. */
+async function otherTab(page: Page) {
+  const other = await page.context().newPage();
+  await other.goto(page.url()); await openWorkshop(other);
+  return other;
+}
+/** Everything asked for in this tab has been stored. */
+const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+
+test("A check still waiting does not bring back the text another tab has corrected since", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  await goShelf(page);
+  await step(other, 1).click(); await checkText(other); await other.fill("#text", "Rettet i en anden fane");
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane");
+  await page.locator(".book").click(); await openWorkshop(page); await step(page, 1).click(); await checkText(page);
+  await expect(page.locator("#text")).toHaveValue("Rettet i en anden fane");
+  await page.locator("#text").press("ControlOrMeta+End"); await page.keyboard.type("!");
+  await encoding.release(); await allSaved(page);
+  expect((await storedPages(page))[0]).toMatchObject({ text: "Rettet i en anden fane!" });
+  expect(await storedChecks(page), "nobody has checked the new text").toEqual([false, false]);
+});
+
+test("A check still waiting does not bring back a page another tab has deleted since", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  await goShelf(page);
+  await pageAction(other, "deletePageBtn", 0);
+  await expect(other.locator(".thumb")).toHaveCount(1); await allSaved(other);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(1);
+  await encoding.release(); await allSaved(page);
+  await page.reload();
+  await expect(page.locator(".thumb")).toHaveCount(1);
+});
