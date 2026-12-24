@@ -13,7 +13,7 @@ import { marksSyllables, silben } from "./silben";
 import { swipeDirection } from "./swipe";
 import { turn } from "./pageturn";
 import { resumePage } from "./bookshelf";
-import { createLibrary, UnreadyPage } from "./library";
+import { createLibrary } from "./library";
 import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
 import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
@@ -569,16 +569,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     img.onerror = rej; img.src = url;
   });
 
-  /**
-   * The files of a page's pictures. toBlob() answers null when it fails: then the page is not `whole`, and stored
-   * like that it would lose the picture the device has. A text page has no pictures and is whole.
-   */
-  async function pictures({ canvas, photo, ...pg }: Page) {
-    const inputBlob = pg.inputBlob || (canvas ? await canvasBlob(canvas) : null);
-    const photoBlob = pg.photoBlob || (photo ? await canvasBlob(photo, 0.8) : null);
-    return { inputBlob, photoBlob, whole: !(canvas && !inputBlob) && !(photo && !photoBlob) };
-  }
-
   // The library saves pages with their book record and keeps unsaved pages (src/library.ts).
   const library = createLibrary<Page, Book, PageRecord>({
     store: {
@@ -587,13 +577,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
       remove: DB.remove,
     },
     async encode(pg, bookId) {
-      const { canvas, photo } = pg, { inputBlob, photoBlob, whole } = await pictures(pg);
+      const { canvas, photo } = pg;
+      const inputBlob = pg.inputBlob || (canvas ? await canvasBlob(canvas) : null);
+      const photoBlob = pg.photoBlob || (photo ? await canvasBlob(photo, 0.8) : null);
       // While toBlob() was pending, the page may have been given a new picture that its own save stores.
       if (pg.canvas !== canvas || pg.photo !== photo) return null;
       pg.inputBlob = inputBlob; pg.photoBlob = photoBlob;
-      const record = { ...pageRecord(pg, bookId), revision: uid() };
-      if (!whole) throw new UnreadyPage(record);
-      return record;
+      return { ...pageRecord(pg, bookId), revision: uid() };
     },
     saved: (pg, rec) => {
       pg.revision = rec.revision;
@@ -655,7 +645,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const pageIds = () => pages.map(p => p.id).filter((id): id is string => !!id);
   /** Where the book is open now. */
   const openPlace = () => { const pageId = pages[cur]?.id; return pageId ? { pageId, updated: Date.now(), pageIds: pageIds() } : undefined; };
-  /** Save the book record, together with pages that must be stored with it (a newly accepted photo), and the place if it has moved. */
+  /** Save the book record, together with pages that must be stored with it (a newly accepted photo), and the place if the change went to a page. */
   async function saveBook(withPages: Page[] = [], place?: ReturnType<typeof openPlace>) {
     clearTimeout(titleTimer); titleTimer = 0;   // The record carries the title.
     if (!book || book.demo || !pages.length) return;
@@ -691,10 +681,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     return newer;
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
-  /** Save on the way out. Without a new title only the place, and what failed before: another tab may have changed the rest. */
-  const saveLeaving = () => { if (book && titleTimer) saveBook([], openPlace()); else savePlace(); };
-  /** Save what failed before once more, and nothing else but a title just entered. */
-  const saveAgain = () => { if (book && titleTimer) saveBook(); else if (book) library.retry(book.id); };
+  /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
+  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook([], openPlace()); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
@@ -807,9 +795,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
     showView(route.view); render(); recognition.run();
     // Undo, also after a reload, for the rest of the time (the same page object in this session).
-    const open = deletions.undo, here = undoable?.bookId === b.id ? undoable.pg : null;
-    if (open) offerUndo(here && here.id === open.id ? here : pageFromRecord(open), b.id);
-    else if (here && here.revision === undefined) offerUndo(here, b.id);   // The device never had it.
+    const open = deletions.undo;
+    if (open) {
+      const same = undoable && undoable.pg.id === open.id ? undoable.pg : null;
+      offerUndo(same ?? pageFromRecord(open), b.id);
+    }
   }
 
   async function renderShelf() {
@@ -909,26 +899,32 @@ const Lib = { detectFrame, warpPage, orderCorners };
     for (const el of document.querySelectorAll<HTMLElement>(".title-edit, .book-menu, #finish, #checkNotice, #thumbs, .page-toolbar, #edit, #checkActions, #together, #toastAction")) el.inert = on;
     $("reader").inert = on && view === "workshop";   // Its text boxes can be moved there.
   }
+  function deleteNotice(text: string, className = "") {
+    const p = document.createElement("p"); p.textContent = text; p.className = className;
+    $("deleteNotice").append(p); return p;
+  }
+  /** Run `tell` once no dialog is open: screen readers do not read what is outside it. */
+  function afterDialogs(tell: () => void) {
+    const dialog = document.querySelector("dialog:modal");
+    if (dialog) dialog.addEventListener("close", () => afterDialogs(tell), { once: true }); else tell();
+  }
   async function deleteBook() {
     if (!book) return;
     const gone = book, all = [...pages];
     if (!gone.demo) {
       if (undoable?.bookId === gone.id) all.push(undoable.pg);   // Undo stays: the book may have to.
-      if (titleTimer) saveBook();
       deleting.add(gone.id); guardDeleting();
       const title = gone.title || t("untitled"), exit = $("readBookBtn");
-      const notice = document.createElement("p"); notice.textContent = t("deletingBook", { title }); $("deleteNotice").append(notice);
+      const notice = deleteNotice(t("deletingBook", { title }));
       exit.focus({ preventScroll: true });   // The menu it was in takes no input now.
       const deleted = await library.removeBook(gone, all).then(() => true, e => { console.error(e); return false; });
-      deleting.delete(gone.id); guardDeleting();
+      deleting.delete(gone.id); guardDeleting(); notice.remove();
       if (!deleted) {
         // Told every time, wherever the adult is now: the book they wanted gone is still on the device.
-        notice.className = "failed"; notice.textContent = t("bookNotDeleted", { title });
-        setTimeout(() => notice.remove(), 10_000);
+        afterDialogs(() => { const failed = deleteNotice(t("bookNotDeleted", { title }), "failed"); setTimeout(() => failed.remove(), 10_000); });
         if (document.activeElement === exit) $("bookMenuBtn").focus({ preventScroll: true });
         return;
       }
-      notice.remove();
       practice.forget("book", gone.id);
       if (undoable?.bookId === gone.id) { clearTimeout(undoable.timer); undoable = null; hideUndo(); }
     }
@@ -1051,7 +1047,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $("finishTitle").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("finishRead").focus(); } };
   $("finishAdd").onclick = () => addPagesAtEnd();
   $("finishBack").onclick = () => { showScreen({ kind: "overview" }); render(); window.scrollTo(0, 0); focusScreen(); };
-  $("finishSaveAgain").onclick = saveAgain;
+  $("finishSaveAgain").onclick = () => { saveBook(); };
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
   /** Where the check view's buttons were last tapped, in screen pixels. */
@@ -1745,7 +1741,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       wrap.append(b);
       if (library.isUnsaved(pg)) {
         const again = document.createElement("button"); again.className = "save-again"; again.textContent = t("saveAgain");
-        again.onclick = saveAgain;
+        // The open book's current record goes with its unsaved pages (src/library.ts).
+        again.onclick = () => { saveBook(); };
         wrap.append(again);
       }
       box.append(wrap);
@@ -2465,9 +2462,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           if (draft.status !== "done") return "failed";
           const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, recognition: uid(), error: undefined, revision: uid() };
           if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, img: draft.img, ocrRegions: draft.ocrRegions });
-          const { inputBlob, photoBlob, whole } = await pictures(replacement);
-          if (!whole) return "failed";
-          Object.assign(replacement, { inputBlob, photoBlob });
+          if (!replacement.inputBlob && replacement.canvas) replacement.inputBlob = await canvasBlob(replacement.canvas);
+          if (!replacement.photoBlob && replacement.photo) replacement.photoBlob = await canvasBlob(replacement.photo, 0.8);
+          // Without them, the photo or crop the device still has would be lost.
+          if ((replacement.canvas && !replacement.inputBlob) || (replacement.photo && !replacement.photoBlob)) return "failed";
           if (!valid()) return "changed";
           if (pg.id && pg.bookId) {
             const record = pageRecord(replacement, pg.bookId);

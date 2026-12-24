@@ -339,10 +339,12 @@ export async function holdStorage(page: Page) {
   return Object.assign(release, { active });
 }
 
-/** The browser cannot turn a picture into a file, as when it is short of memory, until `encodingWorks()` is called. */
-export const failEncoding = (page: Page) => page.evaluate(() => {
-  const toBlob = HTMLCanvasElement.prototype.toBlob;
-  HTMLCanvasElement.prototype.toBlob = done => done(null);
-  Object.assign(window, { encodingWorks: () => { HTMLCanvasElement.prototype.toBlob = toBlob; } });
+/** The browser cannot turn a picture into a file, as when it is short of memory. */
+export const failEncoding = (page: Page) => page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = done => done(null); });
+/** Making pictures ready for saving waits until `encodingGoesOn()` is called. */
+export const holdEncoding = (page: Page) => page.evaluate(() => {
+  const toBlob = HTMLCanvasElement.prototype.toBlob, waiting: (() => void)[] = [];
+  HTMLCanvasElement.prototype.toBlob = function (...args) { waiting.push(() => toBlob.apply(this, args)); };
+  Object.assign(window, { encodingGoesOn: () => { HTMLCanvasElement.prototype.toBlob = toBlob; for (const go of waiting) go(); } });
 });
-export const encodingWorks = (page: Page) => page.evaluate(() => (window as unknown as { encodingWorks: () => void }).encodingWorks());
+export const encodingGoesOn = (page: Page) => page.evaluate(() => (window as unknown as { encodingGoesOn: () => void }).encodingGoesOn());

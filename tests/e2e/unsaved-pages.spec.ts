@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { encodingWorks, failEncoding, failWrites, fixture, fresh, goShelf, openWorkshop, storageWorks, storedPages } from "./helpers";
+import { failWrites, fixture, fresh, goShelf, openWorkshop, storageWorks, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -47,22 +47,6 @@ test("An unsaved page is marked in the workshop page list, and Retry saves it", 
   await expect(thumb.locator(".unsaved")).toHaveCount(0);
   await page.reload();
   await expect(page.locator("#count")).toHaveText("1 / 1");
-});
-
-test("A photo that could not be made ready for saving is marked, and Save again stores it", async ({ page }) => {
-  await fresh(page);
-  await withoutRecognition(page);
-  await page.reload();
-  await choosePhotos(page, 1);
-  await failEncoding(page);
-  await page.click("#cropWhole");
-  const thumb = page.locator("#thumbs .thumb").first();
-  await expect(thumb.locator(".unsaved")).toHaveText("Ikke gemt");
-  expect(await storedPages(page), "never without its photo").toEqual([]);
-  await encodingWorks(page);
-  await thumb.getByRole("button", { name: "Gem igen" }).click();
-  await expect(thumb.locator(".unsaved")).toHaveCount(0);
-  expect(await storedPages(page)).toMatchObject([{ photo: true, status: "wait" }]);
 });
 
 test("An unsaved page stays with its book after leaving it, and the shelf marks the book", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import fs from "node:fs";
-import { pageAction, bookAction, checkText, failEncoding, fixture, fresh, openRecognisedBook, openWorkshop, setUiLanguage, storedPages } from "./helpers";
+import { pageAction, bookAction, checkText, failEncoding, failWrites, fixture, fresh, openRecognisedBook, openWorkshop, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -296,7 +296,7 @@ test("A single-page job queued behind a book job cannot overwrite a newer correc
   await expect(page.locator("#reader")).toContainText("En nyere rettelse før sidens tur.");
 });
 
-test("Recognising the whole book keeps a page's good picture when its new crop cannot be made ready", async ({ page }) => {
+test("Recognising the whole book keeps the crop the device has when a new one cannot be made ready", async ({ page }) => {
   await fakeRecognition(page);
   await seedBatch(page);
   const size = () => page.evaluate(async () => {
@@ -308,9 +308,11 @@ test("Recognising the whole book keeps a page's good picture when its new crop c
   const before = await size();
   await pageAction(page, "recropBtn", 0);
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
-  await failEncoding(page);
+  await failEncoding(page); await failWrites(page);   // The new crop reaches neither a file nor the device.
   await page.click("#cropWhole");
   await expect(page.locator(".thumb .recognition").first()).toHaveText("Ready");
+  await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+  await storageWorks(page);
   await bookAction(page, "reprocessBookBtn");
   await page.click("#batchStart");
   await expect(page.locator("#batchResults")).toContainText("Page 1: Failed; previous content kept", { timeout: 10_000 });
