@@ -32,6 +32,14 @@ _Avoid_: Lock, parental control
 The part of the workshop where an adult compares a page's photo with its recognised text, page by page. It is a view of the selected page, not a place of its own: links and Back lead to the workshop.
 _Avoid_: Editor, review mode
 
+**Guided check**:
+Going forwards through the pages that are not checked yet: newly added pages right after their last photo, or the whole book after “Continue checking”. It ends at the finish step. “Check text” is not guided: it goes through every page and ends at the overview.
+_Avoid_: Wizard, tour
+
+**Finish step**:
+The end of a guided check: the book's title, which may be left out, and the way into reading. Like the check view, it is not a place of its own, and a reload leads to the workshop.
+_Avoid_: Summary, completion page
+
 **Checked page**:
 A recognised page whose text an adult has confirmed against its photo. Recognising the page again takes the check back; correcting the text does not. A check is not a manual correction and does not protect the page when the whole book is recognised again.
 _Avoid_: Approved page, finished page

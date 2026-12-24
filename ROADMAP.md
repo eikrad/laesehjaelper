@@ -22,7 +22,6 @@ Last reviewed: 15 November 2026.
 
 | Issue | What | Epic | Note |
 |---|---|---|---|
-| [#209](https://github.com/eikrad/laesehjaelper/issues/209) | Guided finish for a new book: check each page, then add a title | Reading and making books | |
 | [#211](https://github.com/eikrad/laesehjaelper/issues/211) | Bookshelf for children: covers with progress, a "New book" tile, adult links in the footer | Reading and making books | |
 | [#213](https://github.com/eikrad/laesehjaelper/issues/213) | Settings show their effect: preview line in reading setup, A− / A+ in Aa | Tablet-first reading | |
 | [#214](https://github.com/eikrad/laesehjaelper/issues/214) | One name, one colour palette, one "selected" style | Clear, recognisable look | |
