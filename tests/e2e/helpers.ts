@@ -308,22 +308,28 @@ export async function failWrites(page: Page, store: "pages" | "books" = "pages")
 /** Let writes succeed again after failWrites(). */
 export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());
 
-/** Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. */
+/**
+ * Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. A second
+ * hold waits behind what was to be stored before it: once it is `active`, all of that is stored.
+ */
 export async function holdStorage(page: Page) {
-  await page.evaluate(async () => {
+  const hold = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
     });
-    const state = { release: false, finished: false };
-    Object.assign(window, { heldStorage: state });
-    const tx = db.transaction("pages", "readwrite");
-    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
+    const state = { release: false, finished: false, active: false };
+    const holds = ((window as unknown as Partial<Held>).heldStorage ??= []);
+    const tx = db.transaction(["books", "pages"], "readwrite");
+    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { state.active = true; if (!state.release) keepOpen(); }; };
     keepOpen();
     tx.oncomplete = () => { state.finished = true; db.close(); };
+    return holds.push(state) - 1;
   });
-  type Held = { heldStorage: { release: boolean; finished: boolean } };
-  return async () => {
-    await page.evaluate(() => { (window as unknown as Held).heldStorage.release = true; });
-    await page.waitForFunction(() => (window as unknown as Held).heldStorage.finished);
+  type Held = { heldStorage: { release: boolean; finished: boolean; active: boolean }[] };
+  const release = async () => {
+    await page.evaluate(hold => { (window as unknown as Held).heldStorage[hold].release = true; }, hold);
+    await page.waitForFunction(hold => (window as unknown as Held).heldStorage[hold].finished, hold);
   };
+  const active = async () => { await page.waitForFunction(hold => (window as unknown as Held).heldStorage[hold].active, hold); };
+  return Object.assign(release, { active });
 }

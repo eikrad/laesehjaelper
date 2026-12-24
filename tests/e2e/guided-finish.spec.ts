@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { addPhotos, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { addPhotos, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // The guided finish (#209): from the photos through every new page to a book ready to read.
 // The fake text recognition must not come from the service worker's cache.
@@ -33,6 +33,8 @@ async function holdEncoding(page: Page) {
     release: () => page.evaluate(() => (window as unknown as { releaseEncoding: () => void }).releaseEncoding()),
   };
 }
+/** Whether the browser asks before the tab is closed or reloaded: it does when the page cancels "beforeunload". */
+const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
 /** Recognition never finishes: the test is about something else. */
 async function withoutRecognition(page: Page) {
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
@@ -71,23 +73,50 @@ test("The sample page has nothing to be checked", async ({ page }) => {
   await openWorkshop(page);
   await expect(page.locator("#checkTextBtn")).toBeVisible();
   await expect(notice(page)).toBeHidden();
+  const asks = await page.evaluate(() => {
+    const title = document.querySelector<HTMLInputElement>("#bookTitle")!;
+    title.value = "Min prøve"; title.dispatchEvent(new Event("input", { bubbles: true }));
+    return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  });
+  expect(asks, "the sample is never saved, so nothing can be lost").toBe(false);
+});
+
+test("A book stored without a page list opens with its pages", async ({ page }) => {
+  await seedBooks(page, [{ id: "old", title: "Gammel bog", texts: ["En side."] }]);
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const r = indexedDB.open("laesehjaelper", 1);
+    r.onsuccess = () => {
+      const tx = r.result.transaction("books", "readwrite");
+      tx.objectStore("books").put({ id: "old", title: "Gammel bog" });
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+    };
+  }));
+  await page.reload();
+  await page.locator(".book").click();
+  await expect(page.locator("#reader")).toContainText("En side.");
 });
 
 test("While a check is being saved, the workshop says so; a page confirmed twice counts once", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
   await checkText(page);
-  const release = await holdStorage(page);
-  try {
-    await confirm(page);
-    await onPage(page, "Side 2 / 2");
-    await step(page, 1).click(); await confirm(page);
-    await leaveCheck(page);
-    await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
-    await expect(goOnChecking(page)).toBeHidden();
-  } finally { await release(); }
+  const first = await holdStorage(page);
+  await confirm(page);
+  await onPage(page, "Side 2 / 3");
+  const second = await holdStorage(page);
+  await confirm(page);
+  await onPage(page, "Side 3 / 3");
+  await step(page, 2).click(); await confirm(page);
+  await leaveCheck(page);
+  await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
+  await expect(goOnChecking(page)).toBeHidden();
+  await first(); await second.active();
+  await expect(step(page, 1), "the first one is stored").toContainText("Tjekket");
+  await expect(page.locator("#checkCount"), "the second one is not").toHaveText("Gemmer …");
+  await expect(goOnChecking(page)).toBeHidden();
+  await second();
   await expect(page.locator("#checkCount")).toHaveText("1 side er ikke tjekket endnu.");
   await expect(goOnChecking(page)).toBeVisible();
-  expect(await storedChecks(page)).toEqual([true, false]);
+  expect(await storedChecks(page)).toEqual([true, true, false]);
 });
 
 test("A page recognised again before its check is saved is not checked", async ({ page }) => {
@@ -332,10 +361,8 @@ test("A title still waiting to be saved is shown on the shelf and when its book 
   await page.click("#cropWhole"); await encoding.started();
   await goOnChecking(page).click(); await look(page); await page.click("#checkSkip");
   await expect(finish(page)).toBeVisible();
-  const asksBeforeLeaving = () => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
-  expect(await asksBeforeLeaving(), "nothing entered").toBe(false);
+  expect(await asksBeforeLeaving(page), "the new crop is on its way").toBe(true);
   await page.fill("#finishTitle", "Første titel");
-  expect(await asksBeforeLeaving(), "before it is on its way").toBe(true);
   await page.click("#finishRead");
   await page.goBack();
   await expect(page.locator(".book b")).toHaveText("Første titel");
@@ -345,13 +372,26 @@ test("A title still waiting to be saved is shown on the shelf and when its book 
   await expect(page.locator("#bookTitle")).toHaveValue("Første titel");
   await page.fill("#bookTitle", "Anden titel");
   await page.waitForTimeout(500);   // On its way, behind the first one.
-  expect(await asksBeforeLeaving(), "on its way").toBe(true);
+  expect(await asksBeforeLeaving(page), "on its way").toBe(true);
   expect(await storedTitles(page)).toEqual({ recognised: "Prøvebog" });
   await encoding.release();
   await expect.poll(() => storedTitles(page)).toEqual({ recognised: "Anden titel" });
-  await expect.poll(asksBeforeLeaving).toBe(false);
-  await goShelf(page);
-  await expect(page.locator(".book b")).toHaveText("Anden titel");
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  // Two more titles, each held on its own: storing the older one says nothing about the newer one.
+  const older = await holdStorage(page);
+  await page.fill("#bookTitle", "Tredje titel");
+  expect(await asksBeforeLeaving(page), "before it is on its way").toBe(true);
+  await readBook(page); await openWorkshop(page);
+  const newer = await holdStorage(page);
+  await page.fill("#bookTitle", "Fjerde titel");
+  await readBook(page);
+  await older(); await newer.active();
+  expect(await asksBeforeLeaving(page), "only the older one is stored").toBe(true);
+  await page.click("#homeBtn");
+  await newer();
+  await expect(page.locator(".book b")).toHaveText("Fjerde titel");
+  await expect.poll(() => storedTitles(page)).toEqual({ recognised: "Fjerde titel" });
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 });
 
 test("Deleting the last page still to be checked leads to the finish step, and Undo there counts it again", async ({ page }) => {
@@ -646,4 +686,110 @@ test.describe("With a finger", () => {
     await expect(page.locator("#count")).toHaveText("1 / 3");
     expect(await page.evaluate(() => (window as unknown as { taps: string[] }).taps)).toEqual(["savedPhotosBtn", "cropOk", "cropOk", "cropOk", "checkNext", "checkNext", "checkNext", "finishTitle", "finishRead"]);
   });
+});
+
+// ---------- What is still on its way to the device ----------
+
+/** A new crop of a page takes its time to be encoded; everything saved for the book after it waits. */
+async function holdNewCrop(page: Page, n: number) {
+  const encoding = await holdEncoding(page);
+  await pageAction(page, "recropBtn", n - 1);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.click("#cropWhole"); await encoding.started();
+  return encoding;
+}
+
+test("A new book still being saved says so, asks before the tab closes, and is on the shelf at once", async ({ page }) => {
+  await withoutRecognition(page); await page.reload();
+  await page.setInputFiles("#file", await image());
+  await expect(page.locator("#crop")).toBeVisible();
+  const encoding = await holdEncoding(page);
+  await crop(page); await encoding.started();
+  await skip(page);
+  await expect(finish(page)).toBeVisible();
+  await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
+  await expect(goOnChecking(page), "going on needs no saving").toBeVisible();
+  await page.click("#finishRead");
+  await expect(page, "without waiting").toHaveURL(/#read\//);
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await openWorkshop(page); await page.fill("#bookTitle", "Pindsvinet");
+  await goShelf(page);
+  await expect(page.locator(".book")).toHaveCount(1);
+  await expect(page.locator(".book b")).toHaveText("Pindsvinet");
+  await expect(page.locator(".book .unsaved"), "nothing has failed").toHaveCount(0);
+  await page.locator(".book").click();
+  await expect(page.locator("#count")).toHaveText("1 / 1");
+  await goShelf(page);
+  expect(await storedTitles(page)).toEqual({});
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await encoding.release();
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  expect(Object.values(await storedTitles(page))).toEqual(["Pindsvinet"]);
+  expect(await storedPages(page)).toHaveLength(1);
+  await expect(page.locator(".book b")).toHaveText("Pindsvinet");
+  await page.reload();
+  await expect(page.locator(".book b")).toHaveText("Pindsvinet");
+});
+
+test("A check still waiting behind a new crop asks before the tab closes, and is not lost by going on to read", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  await onPage(page, "Side 2 / 2"); await skip(page);
+  await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
+  await page.click("#finishRead");
+  await expect(page.locator("#reader .pageview")).toBeVisible();
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await encoding.release();
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  expect(await storedChecks(page)).toEqual([true, false]);
+});
+
+test("A check saved after its book was left and opened again counts there too", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
+  await encoding.release();
+  await expect(page.locator("#checkCount")).toHaveText("1 side er ikke tjekket endnu.");
+  expect(await storedChecks(page)).toEqual([true, false]);
+  await expect(step(page, 1)).toContainText("Tjekket");
+  await goOnChecking(page).click();
+  await onPage(page, "Side 2 / 2");
+});
+
+test("A page deleted while its book is still being saved stays away when the book is opened again", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  const encoding = await holdNewCrop(page, 2);
+  await pageAction(page, "deletePageBtn", 0);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await expect(page.locator("#toastAction"), "Undo is still offered").toBeVisible();
+  await encoding.release();
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  await expect(page.locator(".thumb")).toHaveCount(2);
+});
+
+test("A correction still being saved asks before the tab closes; turning pages and leaving a saved book do not", async ({ page }) => {
+  await openRecognisedBook(page, [photo, photo]);
+  await checkText(page);
+  let release = await holdStorage(page);
+  await page.fill("#text", "Min egen rettelse.");
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await release();
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  release = await holdStorage(page);
+  await page.click("#checkTextBtn"); await page.click("#next");
+  await readBook(page);
+  expect(await asksBeforeLeaving(page), "only the place is new").toBe(false);
+  await page.click("#homeBtn");
+  await expect(page.locator("#start")).toBeVisible();
+  expect(await asksBeforeLeaving(page)).toBe(false);
+  await release();
 });
