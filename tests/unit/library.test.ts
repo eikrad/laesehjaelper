@@ -47,16 +47,21 @@ function setup() {
   const changes: string[] = [];
   const superseded: [TestPage, TestRecord | null][] = [];
   const progress: string[] = [];
+  /** Pages whose picture cannot be made ready for saving. */
+  const broken = new Set<TestPage>();
   const library = createLibrary<TestPage, TestBook, TestRecord>({
     store: storage.store,
-    encode: async (pg, bookId) => ({ ...pg, bookId, revision: `r${++revisions}` }),
+    encode: async (pg, bookId) => {
+      if (broken.has(pg)) throw new Error("No picture");
+      return { ...pg, bookId, revision: `r${++revisions}` };
+    },
     saved: (pg, rec) => { pg.revision = rec.revision; pg.checked = rec.checked; },
     superseded: (pg, newer) => superseded.push([pg, newer]),
     failed: e => failures.push(e),
     changed: bookId => changes.push(bookId),
     progress: bookId => progress.push(bookId),
   });
-  return { library, storage, failures, changes, superseded, progress };
+  return { library, storage, failures, changes, superseded, progress, broken };
 }
 
 const storedPage = async (id: string) => (await DB.all<TestPage>("pages")).find(p => p.id === id);
@@ -210,6 +215,36 @@ describe("Library", () => {
     });
     expect(await library.save({ id: id.page(0), bookId: id.book, text: "" })).toBe("skipped");
     expect(storage.state.writes).toBe(0);
+  });
+
+  it("keeps a page unsaved when its picture could not be made ready for saving", async () => {
+    const { library, storage, failures, changes, broken } = setup();
+    const id = ids();
+    const pg = { id: id.page(0), bookId: id.book, text: "" };
+    broken.add(pg);
+    expect(await library.save(pg)).toBe("unsaved");
+    expect([library.isUnsaved(pg), failures.length, changes, storage.state.writes]).toEqual([true, 1, [id.book], 0]);
+    expect(await storedPage(pg.id), "never without its picture").toBeUndefined();
+  });
+
+  it("keeps the other pages and the book record unsaved when one page cannot be made ready", async () => {
+    const { library, storage, superseded, broken } = setup();
+    const id = ids();
+    const page = (i: number): TestPage => ({ id: id.page(i), bookId: id.book, text: `Page ${i}` });
+    const [before, bad, after] = [page(0), page(1), page(2)];
+    const book = { id: id.book, title: "Title", pageIds: [before.id, bad.id, after.id] };
+    await library.saveBook(book, [before, bad, after]);
+    for (const pg of [before, bad, after]) pg.text = "Corrected";
+    broken.add(bad);
+    expect(await library.saveBook({ ...book, title: "New" }, [before, bad, after])).toBe("unsaved");
+    expect(library.unsaved(id.book)).toEqual({ book: { ...book, title: "New" }, pages: [before, bad, after] });
+    expect(storage.state.writes).toBe(1);
+    // Every one of them is still an adult's change: it is stored although another tab has changed the page since.
+    for (const pg of [before, bad, after]) await DB.put("pages", { ...pg, text: "From another tab", revision: "other" });
+    broken.clear();
+    expect(await library.retry(id.book)).toBe("saved");
+    expect([(await DB.pagesOf<TestPage>(id.book)).map(p => p.text), (await storedBook(id.book))?.title, superseded]).toEqual([["Corrected", "Corrected", "Corrected"], "New", []]);
+    expect(library.hasUnsaved()).toBe(false);
   });
 
   it("a failed deletion is reported, and the page stays deleted", async () => {
