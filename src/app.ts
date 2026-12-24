@@ -760,6 +760,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { recs = await DB.pagesOf<PageRecord>(b.id); } catch (e) { storageFail(e); }
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
+    recs = recs.filter(r => !library.isRemoved(r));   // Deleted for good, only not on the device yet.
     // What of this book is unsaved or still on its way is used, unless another tab has stored something newer.
     const held = library.held(b.id, { book: b, pages: recs }), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
     // Store the record again if an older one of this tab is still to be stored over another tab's newer one,

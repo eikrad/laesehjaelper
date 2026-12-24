@@ -90,7 +90,7 @@ export interface Library<P, B, R> {
   retry(bookId: string): Promise<SaveResult>;
   remove(pg: P): Promise<void>;
   removeBook(book: B, pages: readonly P[]): Promise<void>;
-  isRemoved(pg: P): boolean;
+  isRemoved(pg: { id?: string }): boolean;
   isUnsaved(pg: P): boolean;
   /** What of a book has not been saved, or undefined when everything is saved. */
   unsaved(bookId: string): Unsaved<P, B> | undefined;
@@ -127,7 +127,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
   /** Pages with an adult's change that is not stored yet; weak, so that a deleted book's photos can go. */
   const edited = new WeakSet<P>();
 
-  const isRemoved = (pg: P) => !!pg.id && removedPages.has(pg.id);
+  const isRemoved = (pg: { id?: string }) => !!pg.id && removedPages.has(pg.id);
 
   /** Run after everything already asked for this book. */
   function queued<T>(bookId: string, job: () => Promise<T>): Promise<T> {

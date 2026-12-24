@@ -948,3 +948,17 @@ test("The keyboard stays where the adult has moved it while the last photo is be
   await page.waitForTimeout(200);   // The photos are done just after the last one is stored.
   expect(await focused()).toBe(moved);
 });
+
+test("A page deleted for good stays away while its book is still being saved", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  const encoding = await holdNewCrop(page, 3);
+  await pageAction(page, "deletePageBtn", 0);
+  await pageAction(page, "deletePageBtn", 0);   // Only the latest can be undone: the first is gone for good.
+  await expect(page.locator(".thumb")).toHaveCount(1);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(1);
+  await encoding.release(); await allSaved(page);
+  expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-2"]);
+});
