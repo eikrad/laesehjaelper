@@ -4,7 +4,7 @@ import { DB } from "../../src/db";
 import { createLibrary, type LibraryStore } from "../../src/library";
 
 interface TestPage { id: string; bookId: string; text: string; revision?: string; recognition?: string; checked?: boolean }
-interface TestBook { id: string; title: string; pageIds: string[]; lastPage?: number; updated?: number }
+interface TestBook { id: string; title: string; pageIds: string[]; lastPage?: number }
 type TestRecord = TestPage;
 
 let n = 0, revisions = 0;
@@ -456,7 +456,7 @@ describe("Outstanding work", () => {
     const { library, storage, id, first, second } = await storedPages();
     const added: TestPage = { id: id.page(2), bookId: id.book, text: "Added" };
     const records = async () => (await DB.pagesOf<TestPage>(id.book));
-    const pagesHeld = async (stored?: TestPage[]) => library.held(id.book, { pages: stored ?? await records() })?.pages ?? [];
+    const pagesHeld = async (stored?: TestPage[]) => library.held(id.book, stored ?? await records())?.pages ?? [];
     storage.hold();
     const work = [
       library.keepPlace(id.book, { pageId: first.id, updated: 1 }, { pg: first, current: () => true }),
@@ -474,8 +474,8 @@ describe("Outstanding work", () => {
     const pg: TestPage = { id: id.page(0), bookId: id.book, text: "Old", revision: "" };
     storage.hold();
     const saving = library.save(pg);
-    expect(library.held(id.book, { pages: [{ id: pg.id }] })?.pages).toEqual([pg]);
-    expect(library.held(id.book, { pages: [{ id: pg.id, revision: "r" }] })).toBeUndefined();
+    expect(library.held(id.book, [{ id: pg.id }])?.pages).toEqual([pg]);
+    expect(library.held(id.book, [{ id: pg.id, revision: "r" }])).toBeUndefined();
     await settle(); storage.release(); await saving;
   });
 
@@ -483,21 +483,7 @@ describe("Outstanding work", () => {
     const { library, storage, id, first } = await storedPages();
     storage.state.failing = true;
     await library.save(first);
-    expect(library.held(id.book, { pages: [{ id: first.id, revision: "another tab's" }] })?.pages).toEqual([first]);
-  });
-
-  it("a book record is held only as long as the device has no later one, unless it failed to save", async () => {
-    const { library, storage, id, book } = await storedPages();
-    const title = (updated?: number) => library.held(id.book, { pages: [], book: { ...book, title: "Another tab's", updated } })?.book?.title;
-    storage.hold();
-    const saving = library.saveBook({ ...book, title: "Mine", updated: 5 });
-    expect([title(), title(4), title(5), title(6)]).toEqual(["Mine", "Mine", "Mine", undefined]);
-    expect(library.held(id.book, { pages: [] })?.book?.title, "the device has none").toBe("Mine");
-    expect(library.heldBooks([{ ...book, updated: 6 }])).toEqual([]);
-    expect(library.heldBooks([{ ...book, updated: 4 }]).map(b => b.title)).toEqual(["Mine"]);
-    storage.state.failing = true;
-    await settle(); storage.release(); await saving;
-    expect(title(6), "it is nowhere else").toBe("Mine");
+    expect(library.held(id.book, [{ id: first.id, revision: "another tab's" }])?.pages).toEqual([first]);
   });
 
   it("where a book was left is no work to be lost", async () => {
