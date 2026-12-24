@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, cropFrame, expectCropFrame, fixture, fresh, storedPages, waitForText, waitForEditor } from "./helpers";
+import { pageAction, checkText, cropFrame, expectCropFrame, fixture, fresh, storedPages, waitForText, waitForEditor, leaveNewPages } from "./helpers";
 
 test("Curved page: drag an edge point and flatten the page", async ({ page }) => {
   await fresh(page);
@@ -22,6 +22,7 @@ test("Curved page: drag an edge point and flatten the page", async ({ page }) =>
   await drag(6, 600, 1490);   // Move the lower edge midpoint onto the curve.
   await expect(page.locator("#cropPoly")).toHaveAttribute("d", /Q/);
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await expect(page.locator("#reader .w").first()).toBeVisible({ timeout: 200_000 });
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("stor bjørn");
@@ -40,6 +41,7 @@ test("A curved page is suggested and straightened without dragging, and its fram
   expect(geometry.sag).toBeGreaterThan(40);
   const suggested = await cropFrame(page);
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Søren");
   await expect(page.locator("#reader")).toContainText("lille fugl");

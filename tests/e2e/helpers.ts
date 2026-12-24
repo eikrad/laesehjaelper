@@ -266,6 +266,12 @@ export async function leaveCheck(page: Page) {
   await expect(page.locator("#reader")).toBeVisible();
 }
 
+/** After new photos the app opens the first of them for checking (#209): wait for that, then go back to the book. */
+export async function leaveNewPages(page: Page) {
+  await expect(page.locator("#checkActions")).toBeVisible();
+  await leaveCheck(page);
+}
+
 /** Wait until the page in the check view has been recognised and its text can be edited. */
 export async function waitForEditor(page: Page) {
   await expect(page.locator("#text")).toBeVisible({ timeout: 200_000 });

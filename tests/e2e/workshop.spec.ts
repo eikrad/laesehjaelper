@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, bookAction, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, checkText } from "./helpers";
+import { pageAction, addPhotos, bookAction, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, checkText, leaveNewPages } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -191,6 +191,7 @@ test.describe("Workshop recognition recovery", () => {
     }));
     await page.reload();
     await addPhotos(page, ["side-da.jpg"]);
+    await leaveNewPages(page);
     await expect(page.locator("#reader")).toContainText("Genkendelsen mislykkedes.");
     await expect(page.locator("#reocrBtn")).toBeEnabled({ timeout: 1500 });
     await expect(page.locator("#recropBtn")).toBeEnabled();
@@ -270,6 +271,7 @@ test.describe("Recognition and Undo", () => {
     ` }));
     await page.reload();
     await addPhotos(page, ["side-da.jpg", "side-overskrift.jpg"]);
+    await leaveNewPages(page);
     await page.waitForFunction(() => "finishRecognition" in window);
     await openWorkshop(page);
     await pageAction(page, "deletePageBtn", 1);   // The second page, still waiting.

@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, bookAction, checkText, fixture, fresh, goShelf, openRecognisedBook, openWorkshop, readBook, storedPages, toggleReadingSetup, waitForText, leaveCheck } from "./helpers";
+import { pageAction, addPhotos, bookAction, checkText, fixture, fresh, goShelf, openRecognisedBook, openWorkshop, readBook, storedPages, toggleReadingSetup, waitForText, leaveCheck, leaveNewPages } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
 test("Photo → crop → text recognition → book page", async ({ page }) => {
   await addPhotos(page, ["side-da.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("Pindsvinet");
@@ -32,6 +33,7 @@ test("Photo → crop → text recognition → book page", async ({ page }) => {
 test("A picture-only page gets no text, so reading shows the picture instead of symbols from it", async ({ page }) => {
   await page.click('#langStart button[data-v="en"]');
   await addPhotos(page, ["side-eng-uden-tekst.jpg"]);
+  await leaveNewPages(page);
   // Recognition finds only shapes in the meadow; none of it is kept as text.
   await expect.poll(async () => (await storedPages(page))[0]?.status, { timeout: 200_000 }).toBe("done");
   expect((await storedPages(page))[0].text).toBe("");
@@ -43,6 +45,7 @@ test("A picture-only page gets no text, so reading shows the picture instead of 
 
 test("Recognizes text over an illustration while excluding the page number", async ({ page }) => {
   await addPhotos(page, ["side-illustration.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("Søren går en tur");
@@ -52,6 +55,7 @@ test("Recognizes text over an illustration while excluding the page number", asy
 
 test("Fills in the illustration under text on a picture, without a patch or a panel", async ({ page }) => {
   await addPhotos(page, ["side-eng.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   expect(await page.locator("#text").inputValue()).toContain("Engen er fuld af blomster");
   const box = page.locator("#reader .pageview .tbox").first();
@@ -84,6 +88,7 @@ test("Fills in the illustration under text on a picture, without a patch or a pa
 
 test("Keeps the first word of lines that start right beside an illustration", async ({ page }) => {
   await addPhotos(page, ["side-bjorn.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("Bjørne-far synger en sang");
@@ -92,6 +97,7 @@ test("Keeps the first word of lines that start right beside an illustration", as
 
 test("Bookshelf: save, reload, reorder and delete", async ({ page }) => {
   await addPhotos(page, ["side-da.jpg", "side-illustration.jpg"]);
+  await leaveNewPages(page);
   await page.fill("#bookTitle", "Min testbog");
   await waitForText(page);
   await page.click("#next");
@@ -135,6 +141,7 @@ test("Saves text corrections", async ({ page }) => {
 
 test("Keeps headings larger and bold words bold", async ({ page }) => {
   await addPhotos(page, ["side-overskrift.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("*meget*");

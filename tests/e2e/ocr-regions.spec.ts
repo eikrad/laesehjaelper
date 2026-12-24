@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { pageAction, bookAction, checkText, fixture, fresh, openRecognisedBook, leaveCheck, waitForEditor } from "./helpers";
+import { pageAction, bookAction, checkText, fixture, fresh, openRecognisedBook, leaveCheck, waitForEditor, leaveNewPages } from "./helpers";
 import type { Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
@@ -28,6 +28,7 @@ test("an adult excludes a footer, keeps the photo and can restore recognition", 
   await fresh(page); await page.click('#langStart button[data-v="en"]');
   await page.setInputFiles("#file", fixture("side-comic.jpg"));
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 90000 }); await page.click("#cropWhole");
+  await leaveNewPages(page);
   await expect(page.locator("#reader")).toContainText("Original test footer", { timeout: 90000 });
   const original = await sourceDigest(page);
   await checkText(page); await pageAction(page, "ocrRegionsBtn");

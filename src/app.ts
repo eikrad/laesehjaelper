@@ -843,7 +843,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (i === 0) book.cover = null;
     cur = Math.min(cur, pages.length - 1);
     offerUndo(pg, book.id);
-    if (guided()) goOn(i - 1);   // The page after it has taken its place.
+    if (guideOf(workshopScreen)) goOn(i - 1);   // The page after it has taken its place.
     render();
     if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
@@ -910,17 +910,19 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // Takacs, Swart & Bus (2015), doi:10.3102/0034654314566989; Bus et al. (2026),
   // doi:10.1080/10409289.2025.2571978.
   // Check text is the selected page's main action (#207); the secondary tools share its Page menu.
+  /** Which pages a guided check leads through: the whole book, or only newly added pages. */
+  type Guide = "book" | ReadonlySet<Page>;
   /** The check view (#208): the workshop shows the selected page's photo with its text, instead of the typeset page. */
   type WorkshopScreen =
     | { kind: "overview" }
-    /** `guided`: led through what is not checked yet (#209), not page by page as with "Check text". */
-    | { kind: "check"; guided: boolean }
+    /** `guide`: led through what is not checked yet (#209); null: page by page, as with "Check text". */
+    | { kind: "check"; guide: Guide | null }
     /** The end of a guided check: the book's title and the way into reading. */
     | { kind: "finish" };
   /** What the workshop shows. Every change of screen is a new object, also to the same kind of screen. */
   let workshopScreen: WorkshopScreen = { kind: "overview" };
   const checking = () => workshopScreen.kind === "check";
-  const guided = () => workshopScreen.kind === "check" && workshopScreen.guided;
+  const guideOf = (screen: WorkshopScreen) => (screen.kind === "check" ? screen.guide : null);
   const finishing = () => workshopScreen.kind === "finish";
   /** Change the workshop's screen. The caller draws the page: a book may be changing meanwhile. */
   function showScreen(next: WorkshopScreen) {
@@ -933,7 +935,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (checking()) { comparing = false; setCompareBtn(); }
   }
   // The focus stays on the button: in the text field, the on-screen keyboard would cover the photo.
-  $("checkTextBtn").onclick = () => { showScreen(checking() ? { kind: "overview" } : { kind: "check", guided: false }); render(); window.scrollTo(0, 0); };
+  $("checkTextBtn").onclick = () => { showScreen(checking() ? { kind: "overview" } : { kind: "check", guide: null }); render(); window.scrollTo(0, 0); };
   /** The page whose new text is being stored right now: the text on screen is out of date (see reprocessBook). */
   let replacing: Page | null = null;
   const taps = createTapGuard<Page>(() => performance.now());
@@ -949,8 +951,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Go on checking after page `from`. After the last one comes the overview, or the finish step for an adult who is led. */
   function goOn(from: number) {
-    const next = guided() ? nextUnchecked(pages, from) : nextToCheck(pages, from);
-    if (next === null) showScreen({ kind: guided() ? "finish" : "overview" }); else cur = next;
+    const guide = guideOf(workshopScreen);
+    const next = guide ? nextUnchecked(pages, from, guide === "book" ? undefined : guide) : nextToCheck(pages, from);
+    if (next === null) showScreen({ kind: guide ? "finish" : "overview" }); else cur = next;
   }
   /** Confirm or skip the page being checked, and go on. */
   function passPage(confirm: boolean) {
@@ -987,7 +990,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const first = nextUnchecked(pages, -1);
     if (first === null) return;
     cur = first;
-    showScreen({ kind: "check", guided: true });
+    showScreen({ kind: "check", guide: "book" });
     render(); savePlace(); window.scrollTo(0, 0);
     focusScreen();
   };
@@ -1833,7 +1836,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** `language`: a new book's language, still to be checked beside its first photo (#266). */
   type PhotoInput = { source: Blob | HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
   type PreparedPhoto = { canvas: HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
-  type PhotoAcceptance = (photo: HTMLCanvasElement, crop: CropResult) => Promise<void>;
+  type PhotoAcceptance = (photo: HTMLCanvasElement, crop: CropResult, position: { index: number; total: number }) => Promise<void>;
   let photoNavigation = 0;
   const photoBatches = new PhotoBatches({
     load: async ({ source, start, language }: PhotoInput, signal: AbortSignal): Promise<PreparedPhoto> => ({
@@ -1843,7 +1846,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       cropFlow(canvas, start, total > 1 ? t("cropOf", { a: index + 1, b: total }) : "", signal, language),
     // The acceptance callback captures the originating book. It starts its writes synchronously;
     // the library then owns them even when this batch's remaining preparation is cancelled.
-    accept: (accept: PhotoAcceptance, { canvas }: PreparedPhoto, crop: CropResult) => accept(canvas, crop),
+    accept: (accept: PhotoAcceptance, { canvas }: PreparedPhoto, crop: CropResult, position) => accept(canvas, crop, position),
     error: (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
   });
   function preparePhotos(accept: PhotoAcceptance, inputs: PhotoInput[]) {
@@ -1913,9 +1916,24 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // for new books stays as it was (#266). Photos added to a saved book are read in its language,
     // also when inserted beside a page in another language.
     const language = !pages.length ? firstPhotoLanguage(S.lang as Language) : undefined;
+    const origin = workshopScreen;
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
-    const result = await preparePhotos(async (photo, { canvas, corners }) => {
+    // The overview now shown, with its page: the batch may go on from there only while the adult has not moved on.
+    const overview = workshopScreen;
+    let selected = pages[cur];
+    /** Lead on from the photos into checking the new pages, or back to where the adult was if none was added (#209). */
+    const leadOn = () => {
+      const left = added.filter(pg => pages.includes(pg)), guide = guideOf(origin);
+      if (owner.demo) return;   // The sample is never stored or checked for good.
+      if (left.length) {
+        cur = pages.indexOf(left[0]);
+        showScreen({ kind: "check", guide: guide === "book" ? guide : new Set([...(guide ?? []), ...left]) });
+      } else if (guide || origin.kind === "finish") showScreen({ ...origin });
+      else return;
+      render(); window.scrollTo(0, 0); focusScreen();
+    };
+    const result = await preparePhotos(async (photo, { canvas, corners }, { index, total }) => {
       let lang = bookLanguage(owner, pages, S.lang);
       if (language) {
         const first = language.asking;
@@ -1929,17 +1947,19 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const at = insertIndex(pages, added, target, placement);
       pages.splice(at, 0, pg); added.push(pg); recognition.enqueue(pg);
       if (at === 0) owner.cover = null;
-      cur = selectedIndex(pages, added[0], cur); render();
-      // Capture the accepted page and book record before yielding to navigation.
-      await saveBook([pg]);
+      cur = selectedIndex(pages, added[0], cur); selected = pages[cur];
+      // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
+      const saving = saveBook([pg]);
+      // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
+      if (index === total - 1 && !owner.demo) leadOn(); else render();
+      await saving;
       recognition.run();
     }, list.map(source => ({ source, start: null, language })));
     if (result.status === "cancelled") return;
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
     if (!pages.length) { goHome(); return; }
-    if (!added.length) return;
-    cur = selectedIndex(pages, added[0], cur);
-    render();
+    // The last photo was skipped or broken.
+    if (workshopScreen === overview && pages[cur] === selected) leadOn();
   }
 
   /** Give a page a new photo: same page, position and link; its text is recognised again. */
@@ -2687,7 +2707,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function enterWorkshop(correct = false) {
     if (!book) return;
     show(nav.go({ to: "workshop", bookId: book.id, pageId: pages[cur]?.id }));
-    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check", guided: false }); render(); $<HTMLTextAreaElement>("text").focus(); }
+    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check", guide: null }); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
   // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).

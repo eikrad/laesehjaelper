@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { checkText, failWrites, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { addPhotos, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 // The guided finish (#209): from the photos through every new page to a book ready to read.
 // The fake text recognition must not come from the service worker's cache.
@@ -406,4 +407,243 @@ test("A second quick tap on the last confirmation stays at the finish step", asy
   await page.fill("#finishTitle", "Pindsvinet"); await page.keyboard.press("Enter");
   await expect(page.locator("#finishRead"), "Enter ends the title, not the step").toBeFocused();
   await expect(finish(page)).toBeVisible();
+});
+
+// ---------- From the photos into checking ----------
+
+type Photos = Parameters<ReturnType<Page["locator"]>["setInputFiles"]>[0];
+const photo = "side-da.jpg";
+const broken = { name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("This is no photo.") };
+/** Answer the crop screen once it has looked for the page. */
+async function crop(page: Page, answer: "cropOk" | "cropCancel" = "cropOk") {
+  await expect(page.locator("#crop")).toBeVisible();
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.click(`#${answer}`);
+}
+const checkingPage = (page: Page) => page.locator("#checkActions");
+const skip = async (page: Page) => { await look(page); await page.click("#checkSkip"); };
+/** Choose saved photos after opening one of the workshop's photo actions. */
+async function choosePhotos(page: Page, open: () => Promise<void>, files: Photos) {
+  await open();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+  await chooser.setFiles(files as Parameters<typeof chooser.setFiles>[0]);
+}
+const addAtEnd = (page: Page, files: Photos) => choosePhotos(page, () => page.click("#thumbs .add"), files);
+async function image(name = photo) {
+  return { name, mimeType: "image/jpeg", buffer: await readFile(fixture(photo)) };
+}
+/** The browser takes its time to decode the broken photo. */
+async function holdBrokenPhoto(page: Page) {
+  await page.evaluate(() => {
+    const create = URL.createObjectURL.bind(URL), src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+    let brokenUrl = "";
+    URL.createObjectURL = object => {
+      const url = create(object);
+      if (object instanceof File && object.name === "broken.jpg") brokenUrl = url;
+      return url;
+    };
+    Object.defineProperty(HTMLImageElement.prototype, "src", { ...src, set(value: string) {
+      if (value === brokenUrl && brokenUrl) Object.assign(window, { releaseBroken: () => src.set!.call(this, value) });
+      else src.set!.call(this, value);
+    } });
+  });
+  return {
+    started: () => page.waitForFunction(() => "releaseBroken" in window),
+    release: () => page.evaluate(() => (window as unknown as { releaseBroken: () => void }).releaseBroken()),
+  };
+}
+
+test("Using the last photo opens its new pages for checking at once, and a slow save pulls nobody back", async ({ page }) => {
+  await withoutRecognition(page); await page.reload();
+  await page.setInputFiles("#file", [await image(), await image(), await image()]);
+  await crop(page); await crop(page);
+  await expect(page.locator("#crop")).toBeVisible();
+  await expect(checkingPage(page), "not before the last photo").toBeHidden();
+  const encoding = await holdEncoding(page);
+  await crop(page);
+  await onPage(page, "Side 1 / 3");
+  await expect(page.locator("#checkTextBtn"), "the keyboard keeps a place").toBeFocused();
+  await encoding.started();
+  await skip(page);
+  await onPage(page, "Side 2 / 3");
+  await encoding.release();
+  await expect.poll(async () => (await storedPages(page)).length).toBe(3);
+  await page.waitForTimeout(300);
+  await onPage(page, "Side 2 / 3");
+  await skip(page); await onPage(page, "Side 3 / 3"); await skip(page);
+  await expect(finish(page)).toBeVisible();
+  await expect(page.locator("#checkCount")).toHaveText("3 sider er ikke tjekket endnu.");
+});
+
+for (const [last, files, answer] of [["skipped", photo, "cropCancel"], ["broken", "broken.jpg", null]] as const) {
+  test(`When the last photo is ${last}, the pages before it open for checking`, async ({ page }) => {
+    await withoutRecognition(page); await page.reload();
+    await page.setInputFiles("#file", [await image(), last === "broken" ? broken : await image(files)]);
+    await crop(page);
+    if (answer) await crop(page, answer);
+    await onPage(page, "Side 1 / 1");
+    await skip(page);
+    await expect(finish(page)).toBeVisible();
+  });
+}
+
+for (const [meanwhile, act] of [
+  ["looked at a page's text and gone back", async (page: Page) => {
+    await step(page, 1).click(); await checkText(page); await leaveCheck(page);
+    await step(page, 2).click();   // The same page as before, but the adult has moved on.
+  }],
+  ["chosen another page", async (page: Page) => { await step(page, 1).click(); }],
+  ["deleted the new page", async (page: Page) => { await pageAction(page, "deletePageBtn"); await expect(step(page, 2)).toHaveCount(0); }],
+] as const) {
+  test(`A broken last photo opens nothing once the adult has ${meanwhile}`, async ({ page }) => {
+    await withoutRecognition(page);
+    await openRecognisedBook(page, [photo]); await openWorkshop(page);
+    const decoding = await holdBrokenPhoto(page);
+    await addAtEnd(page, [await image(), broken]);
+    await crop(page); await decoding.started();
+    await expect(step(page, 2)).toHaveAttribute("aria-current", "step");
+    await act(page);
+    const at = page.url();
+    await decoding.release();
+    await expect(page.locator("#toast")).toHaveClass(/show/);
+    await page.waitForTimeout(200);
+    await expect(checkingPage(page)).toBeHidden();
+    expect(page.url()).toBe(at);
+  });
+}
+
+test("The last photo is saved even if its page cannot be shown", async ({ page }) => {
+  await withoutRecognition(page); await page.reload();
+  await page.setInputFiles("#file", await image());
+  await expect(page.locator("#crop")).toBeVisible();
+  await page.evaluate(() => { document.getElementById("checkNotice")!.remove(); });   // Drawing the workshop fails without it.
+  await crop(page);
+  await expect(page.locator("#toast")).toHaveClass(/show/);
+  await page.reload();
+  expect(await storedPages(page)).toHaveLength(1);
+  await expect(page.locator(".thumb")).toHaveCount(1);
+});
+
+test("Pages added to a book lead through just themselves, also when put between others", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  await addAtEnd(page, [await image(), await image()]);
+  await crop(page); await crop(page);
+  await onPage(page, "Side 3 / 4"); await skip(page);
+  await onPage(page, "Side 4 / 4"); await skip(page);
+  await expect(page.locator("#checkCount")).toHaveText("4 sider er ikke tjekket endnu.");
+  await page.click("#finishBack");
+  await step(page, 2).click();
+  await choosePhotos(page, () => pageAction(page, "insertBeforeBtn"), await image());
+  await crop(page);
+  await onPage(page, "Side 2 / 5"); await skip(page);
+  await expect(finish(page)).toBeVisible();
+});
+
+test("A page added while being led through the book joins in; one given up changes nothing", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  await goOnChecking(page).click(); await confirm(page);
+  await onPage(page, "Side 2 / 3");
+  const insertAfter = () => pageAction(page, "insertAfterBtn");
+  await choosePhotos(page, insertAfter, await image());
+  await crop(page, "cropCancel");
+  await onPage(page, "Side 2 / 3");
+  await expect(page.locator("#checkTextBtn")).toBeFocused();
+  await choosePhotos(page, insertAfter, await image());
+  await crop(page);
+  await onPage(page, "Side 3 / 4"); await skip(page);
+  await onPage(page, "Side 4 / 4"); await confirm(page);   // The rest of the book is still to come.
+  await expect(finish(page)).toBeVisible();
+  await expect(page.locator("#checkCount")).toHaveText("2 sider er ikke tjekket endnu.");
+});
+
+for (const [reason, files] of [["cropping is cancelled", photo], ["the photo is broken", "broken.jpg"]] as const) {
+  test(`Adding a page from the finish step leads back there when ${reason}`, async ({ page }) => {
+    await openFinish(page);
+    await page.fill("#finishTitle", "Pindsvinet");
+    await choosePhotos(page, () => page.click("#finishAdd"), files === "broken.jpg" ? broken : await image());
+    if (files === photo) await crop(page, "cropCancel"); else await expect(page.locator("#toast")).toHaveClass(/show/);
+    await expect(finish(page)).toBeVisible();
+    await expect(page.locator("#finishHeading")).toBeFocused();
+    await expect(page.locator("#finishTitle")).toHaveValue("Pindsvinet");
+    await page.click("#finishRead");
+    await expect(page).toHaveURL(/#read\/recognised\/recognised-0$/);
+  });
+}
+
+test("Pages added from the finish step are checked next and lead back to it", async ({ page }) => {
+  await withoutRecognition(page);
+  await openFinish(page);
+  await choosePhotos(page, () => page.click("#finishAdd"), await image());
+  await crop(page);
+  await onPage(page, "Side 3 / 3"); await skip(page);
+  await expect(finish(page)).toBeVisible();
+});
+
+test("A new book: photos, checking with a break, title and reading", async ({ page }) => {
+  await addPhotos(page, [photo, photo, photo]);
+  await onPage(page, "Side 1 / 3");
+  await expect(page.locator("#text")).toBeVisible({ timeout: 200_000 });
+  await confirm(page);
+  await onPage(page, "Side 2 / 3");
+  await page.click("#checkTextBtn");   // Back to the book: later is fine too.
+  await expect(page.locator("#checkCount")).toHaveText("2 sider er ikke tjekket endnu.");
+  await page.reload();
+  expect(await storedChecks(page)).toEqual([true, false, false]);
+  await goOnChecking(page).click();
+  for (const n of [2, 3]) {
+    await onPage(page, `Side ${n} / 3`);
+    await expect(page.locator("#text")).toBeVisible({ timeout: 200_000 });
+    await confirm(page);
+  }
+  await page.fill("#finishTitle", "Pindsvinet");
+  await page.click("#finishRead");
+  await expect(page.locator("#count")).toHaveText("1 / 3");
+  await expect(page.locator("#readingTitle")).toHaveText("Pindsvinet");
+  await expect(page.locator("#reader .pageview")).toBeVisible();
+  await expect.poll(() => storedChecks(page)).toEqual([true, true, true]);
+});
+
+test.describe("With a finger", () => {
+  test.use({ hasTouch: true });
+  test("Three photos become a titled book in nine taps, without scrolling", async ({ page }) => {
+    await page.evaluate(() => {
+      const taps: string[] = [];
+      Object.assign(window, { taps });
+      document.addEventListener("click", e => { if (e.isTrusted) taps.push((e.target as Element).closest("button, input")?.id ?? "nothing"); }, true);
+    });
+    /** Tap a button that can be seen and reached as the screen stands. */
+    const tap = async (id: string) => {
+      const reached = await page.locator(`#${id}`).evaluate(el => {
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return { scrolled: window.scrollY, whole: r.top >= 0 && r.bottom <= window.innerHeight, free: el.contains(document.elementFromPoint(x, y)), x, y };
+      });
+      expect(reached, id).toMatchObject({ scrolled: 0, whole: true, free: true });
+      await page.touchscreen.tap(reached.x, reached.y);
+    };
+    const fits = () => expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), tap("savedPhotosBtn")]);
+    await chooser.setFiles([await image(), await image(), await image()]);
+    for (let i = 1; i <= 3; i++) {
+      await expect(page.locator("#crop")).toContainText(`Billede ${i} af 3`);
+      await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+      await tap("cropOk");
+      await expect(page.locator("#thumbs .thumb")).toHaveCount(i);
+    }
+    for (let n = 1; n <= 3; n++) {
+      await onPage(page, `Side ${n} / 3`);
+      await expect(page.locator("#text"), "the hidden field may still hold the page before").toBeVisible({ timeout: 200_000 });
+      await expect(page.locator("#text")).toHaveValue(/pindsvin/i);
+      await look(page); await fits();
+      await tap("checkNext");
+    }
+    await expect(finish(page)).toBeVisible(); await fits();
+    await tap("finishTitle");
+    await page.keyboard.type("Pindsvinet");
+    await tap("finishRead");
+    await expect(page.locator("#readingTitle")).toHaveText("Pindsvinet");
+    await expect(page.locator("#count")).toHaveText("1 / 3");
+    expect(await page.evaluate(() => (window as unknown as { taps: string[] }).taps)).toEqual(["savedPhotosBtn", "cropOk", "cropOk", "cropOk", "checkNext", "checkNext", "checkNext", "finishTitle", "finishRead"]);
+  });
 });

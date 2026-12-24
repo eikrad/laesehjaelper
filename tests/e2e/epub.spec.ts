@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
-import { pageAction, addPhotos, bookAction, checkText, fresh, openRecognisedBook, openWorkshop, seedBooks, toggleReadingSetup, waitForText, waitForEditor } from "./helpers";
+import { pageAction, addPhotos, bookAction, checkText, fresh, openRecognisedBook, openWorkshop, seedBooks, toggleReadingSetup, waitForText, waitForEditor, leaveNewPages } from "./helpers";
 
 test("Exported page layout is independent of the screen orientation", async ({ page }, info) => {
   await fresh(page);
@@ -24,6 +24,7 @@ test("Exported page layout is independent of the screen orientation", async ({ p
 test("Exports and reimports an e-book", async ({ page }, info) => {
   await fresh(page);
   await addPhotos(page, ["side-da.jpg"]);
+  await leaveNewPages(page);
   await page.fill("#bookTitle", "Eksport");
   await waitForText(page);
   const [download] = await Promise.all([page.waitForEvent("download"), bookAction(page, "exportBtn")]);
