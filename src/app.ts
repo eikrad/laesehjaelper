@@ -1920,7 +1920,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
     // A broken last photo can take its time: checking then opens only if the adult has done nothing else since.
-    let since = adultSteps;
+    let since = adultSteps, lastAccepted = false;
     /** Lead on from the photos into checking the new pages, or back to where the adult was if none was added (#209). */
     const leadOn = () => {
       const left = added.filter(pg => pages.includes(pg)), guide = guideOf(origin);
@@ -1950,15 +1950,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
       const saving = saveBook([pg]);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
-      if (index === total - 1 && !owner.demo) leadOn(); else render();
+      lastAccepted = index === total - 1;
+      if (lastAccepted && !owner.demo) leadOn(); else render();
       await saving;
       recognition.run();
     }, list.map(source => ({ source, start: null, language })));
     if (result.status === "cancelled") return;
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
     if (!pages.length) { goHome(); return; }
-    // The last photo was skipped or broken.
-    if (since === adultSteps) leadOn();
+    // The last photo was skipped or broken; after an accepted one, checking is open already.
+    if (!lastAccepted && since === adultSteps) leadOn();
   }
 
   /** Give a page a new photo: same page, position and link; its text is recognised again. */
