@@ -191,6 +191,8 @@ body.workshop .thumb { display: flex; flex-direction: column; align-items: cente
 .entry-menu .danger.armed { background: #c9372c; color: #fff; }
 .batch-notice { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
 .batch-notice:empty { display: none; }
+.check-notice { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 48px; margin: 0 0 12px; padding: 4px 4px 4px 14px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 15px; font-weight: 600; }
+.check-notice .btn-ghost { min-height: 48px; white-space: normal; }
 #readingTitle { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 body:not(.workshop) .title-edit,
 body:not(.workshop) #edit, body:not(.workshop) #thumbs,
@@ -850,6 +852,11 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       </div>
     </section>
     <p class="workshop-only batch-notice" id="batchNotice" role="status"></p>
+    <!-- What is still to be checked, and the way on (#209). -->
+    <div class="check-notice workshop-only" id="checkNotice" hidden>
+      <span id="checkCount" role="status"></span>
+      <button class="btn-ghost small" id="continueChecking" data-t="continueChecking"></button>
+    </div>
     <div class="workshop-grid">
     <div class="thumbs" id="thumbs"></div>
     <section class="selected-page">
