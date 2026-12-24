@@ -762,8 +762,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     newBook();
     // What of this book is unsaved or still on its way is used, unless another tab has stored something newer.
     const held = library.held(b.id, { book: b, pages: recs }), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
-    // An older record of this tab is still to be stored over the other tab's: the newer one must follow it.
-    const again = !held?.book && !!library.held(b.id)?.book;
+    // Store the record again if an older one of this tab is still to be stored over another tab's newer one,
+    // or if it had no page list (books from older versions).
+    const again = !held?.book && (!b.pageIds || !!library.held(b.id)?.book);
     b = held?.book ?? b;
     book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
     recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });

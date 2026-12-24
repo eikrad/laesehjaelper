@@ -94,6 +94,13 @@ test("A book stored without a page list opens with its pages", async ({ page }) 
   await page.reload();
   await page.locator(".book").click();
   await expect(page.locator("#reader")).toContainText("En side.");
+  await expect.poll(async () => (await storedPages(page)).map(p => p.id), "the list is stored for good").toEqual(["old-0"]);
+  await goShelf(page);
+  await expect(page.locator(".book")).toBeVisible();
+  await page.waitForTimeout(400);   // Time enough to save the place.
+  await expect(page.locator("#toast"), "nothing went wrong").not.toHaveClass(/show/);
+  await page.locator(".book").click();
+  await expect(page.locator("#reader")).toContainText("En side.");
 });
 
 test("While a check is being saved, the workshop says so; a page confirmed twice counts once", async ({ page }) => {
