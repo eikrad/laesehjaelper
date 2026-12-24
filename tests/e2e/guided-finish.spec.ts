@@ -116,8 +116,16 @@ test("Opening a book without a page list keeps the title another tab has given i
   await other.goto(page.url()); await other.locator(".book").click();
   await openWorkshop(other); await other.fill("#bookTitle", "Ny titel");
   await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
+  await other.close();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put, written: string[] = [];
+    IDBObjectStore.prototype.put = function (...args) { written.push(this.name); return put.apply(this, args); };
+    Object.assign(window, { written });
+  });
   await page.locator(".book").click();
   await expect(page.locator("#reader")).toContainText("Første side.");
+  await storedBook(page);   // Behind anything opening the book would have asked for.
+  expect(await page.evaluate(() => (window as unknown as { written: string[] }).written), "opening a book writes nothing").toEqual([]);
   await page.click("#next");
   await expect.poll(async () => (await storedBook(page)).lastPage).toBe(1);
   await goShelf(page);
@@ -592,8 +600,9 @@ test("The last photo is saved even if its page cannot be shown", async ({ page }
   await page.evaluate(() => { document.getElementById("checkNotice")!.remove(); });   // Drawing the workshop fails without it.
   await crop(page);
   await expect(page.locator("#toast")).toHaveClass(/show/);
+  await expect.poll(() => storedPages(page), "drawing failed, saving goes on").toHaveLength(1);
+  await allSaved(page);
   await page.reload();
-  expect(await storedPages(page)).toHaveLength(1);
   await expect(page.locator(".thumb")).toHaveCount(1);
 });
 
@@ -867,6 +876,25 @@ test("A check still waiting does not bring back a page another tab has deleted s
   await encoding.release(); await allSaved(page);
   await page.reload();
   await expect(page.locator(".thumb")).toHaveCount(1);
+});
+
+test("A book opens on the page it was left on although another tab has deleted an earlier one", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  const encoding = await holdNewCrop(page, 3);
+  await pageAction(other, "deletePageBtn", 0);
+  await expect(other.locator(".thumb")).toHaveCount(2); await allSaved(other);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await encoding.release(); await allSaved(page);
+  await step(page, 1).click(); await goShelf(page);
+  // The list this tab had still to store has the deleted page in it, so the page left is the second there.
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: three, lastPage: 1 });
+  await page.reload();
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await expect(step(page, 1)).toHaveAttribute("aria-current", /.+/);
 });
 
 /** The stored book, as far as an adult or a child changes it. */

@@ -90,6 +90,9 @@ describe("Saving where a book was left and which page was checked", () => {
     await seed({ ...book, title: "New title", pageIds: undefined }, [page("a"), page("b")]);
     await DB.keepPlace("shared", place);
     expect((await stored())[0]).toEqual({ ...book, title: "New title", pageIds: ["a", "b"], lastPage: 1, updated: 7 });
+    await seed({ ...book, pageIds: [] }, [page("a"), page("b")]);
+    await DB.keepPlace("shared", place);
+    expect((await stored())[0], "an empty list is no better than none").toEqual({ ...book, pageIds: ["a", "b"], lastPage: 1, updated: 7 });
     await seed(book, [page("a"), page("b")]);
     await DB.keepPlace("shared", place);
     expect((await stored())[0], "a stored list stays as it is").toEqual({ ...book, updated: 7 });
