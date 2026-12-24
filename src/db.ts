@@ -1,7 +1,7 @@
 // Browser storage for books and pages (IndexedDB). Data stays on the device.
 
 import { resumePage } from "./bookshelf";
-import { type DeletedMark, sameMark } from "./page-undo";
+import type { DeletedMark } from "./page-undo";
 
 type StoreName = "books" | "pages";
 
@@ -68,9 +68,10 @@ export interface StoredPage {
 }
 /**
  * A page record to store, and the revision this tab made it from (undefined if it knows of none stored).
- * `ifCurrent`: store it only if that is still the stored revision.
+ * `ifCurrent`: store it only if that is still the stored revision. `markOnly`: also only then, and of the
+ * record only whether the page is deleted, for one that lacks a picture: the stored page keeps all it has.
  */
-export interface PageChange<R> { page: R; base: string | undefined; ifCurrent?: boolean }
+export interface PageChange<R> { page: R; base: string | undefined; ifCurrent?: boolean; markOnly?: boolean }
 /** The page record as it is stored now, or what kept it from being stored: a newer one, or null if the page was deleted. */
 export type PageOutcome<R> = { page: R } | { newer: R | null };
 
@@ -78,16 +79,7 @@ export type PageOutcome<R> = { page: R } | { newer: R | null };
 export interface Place { pageId: string; updated: number; pageIds?: string[] }
 
 /** What the storage rules look at in a book record; older versions stored it without a page list. */
-export interface StoredBook { id: string; pageIds?: string[]; lastPage?: number; updated?: number; cover?: string | null }
-
-/**
- * A deleted page whose undo time is over, to be removed for good: only with exactly this mark, so that a page
- * brought back in another tab stays. `own` is for a deletion of this tab that the device has refused to mark:
- * the page may then also be removed as this tab last knew it to be stored. A check changes no revision.
- */
-export interface FinalDeletion { id: string; bookId: string; mark: DeletedMark; own?: { base: string | undefined; checked: boolean } }
-/** "gone": the device has no such page (any more). "kept": it has another version of it. "alone": the book has no other page stored yet. */
-export type DeletionOutcome = "gone" | "kept" | "alone";
+export interface StoredBook { id: string; pageIds?: string[]; lastPage?: number; updated?: number }
 
 /** Whether a stored record is a page of this book: not missing, not deleted, not another book's. */
 const isPageOf = (bookId: string, page: (StoredPage & { bookId?: string }) | undefined) => page?.bookId === bookId && !page.deleted;
@@ -103,21 +95,6 @@ function leftAt<B extends StoredBook>(book: B, place: Place): B {
 function samePlace(before: StoredBook, pageIds: string[]): number {
   const at = pageIds.indexOf(before.pageIds?.[before.lastPage ?? 0] ?? "");
   return at >= 0 ? at : resumePage(before.lastPage, pageIds.length);
-}
-
-/** Remove a page for good, and one the device could not mark from its book's list as well. That book is changed as it is stored now. */
-async function remove(books: IDBObjectStore, pages: IDBObjectStore, { id, bookId, mark, own }: FinalDeletion): Promise<DeletionOutcome> {
-  const page = await answer<(StoredPage & { bookId?: string }) | undefined>(pages.get(id));
-  if (!page) return "gone";
-  if (page.bookId === bookId && sameMark(page.deleted, mark)) { pages.delete(id); return "gone"; }
-  const book = await answer<StoredBook | undefined>(books.get(bookId));
-  if (!own || !book || !isPageOf(bookId, page) || revisionOf(page) !== own.base || !!page.checked !== own.checked) return "kept";
-  const all = await answer<StoredPage[]>(pages.index("book").getAll(bookId));
-  if (!all.some(other => other.id !== id && isPageOf(bookId, other))) return "alone";
-  pages.delete(id);
-  const pageIds = (book.pageIds ?? []).filter(other => other !== id);
-  books.put({ ...book, pageIds, lastPage: samePlace(book, pageIds), ...(book.pageIds?.[0] === id ? { cover: null } : {}) });
-  return "gone";
 }
 
 export const DB = {
@@ -158,19 +135,25 @@ export const DB = {
    * same recognition. Returns for each page what became of it.
    *
    * Where the book is open is no part of the record: a stored book stays on its page, wherever that is in the
-   * new order, unless `at` names another page the book has once this is stored. `deletions` are removed with it.
+   * new order, unless `at` names another page the book has once this is stored.
    */
-  saveBook: <R extends StoredPage, B extends StoredBook>(book: B | null, changes: readonly PageChange<R>[], at?: Place & { bookId: string }, deletions: readonly FinalDeletion[] = []): Promise<PageOutcome<R>[]> =>
+  saveBook: <R extends StoredPage, B extends StoredBook>(book: B | null, changes: readonly PageChange<R>[], at?: Place & { bookId: string }): Promise<PageOutcome<R>[]> =>
     transact(async (books, pages) => {
       const outcomes: PageOutcome<R>[] = [];
-      for (const { page, base, ifCurrent } of changes) {
+      for (const { page, base, ifCurrent, markOnly } of changes) {
         const stored = await answer<R | undefined>(pages.get(page.id!)), current = revisionOf(stored) === base;
+        if (markOnly) {
+          if (!stored || !current) { outcomes.push({ newer: stored ?? null }); continue; }
+          const same = stored.deleted?.until === page.deleted?.until;
+          const marked = same ? stored : { ...stored, deleted: page.deleted, revision: page.revision };
+          if (!same) pages.put(marked);
+          outcomes.push({ page: marked }); continue;
+        }
         if (ifCurrent && !current) { outcomes.push({ newer: stored && !stored.deleted ? stored : null }); continue; }
         const checked = current && stored?.checked && stored.recognition === page.recognition;
         const saved = checked ? { ...page, checked: true } : page;
         pages.put(saved); outcomes.push({ page: saved });
       }
-      for (const deletion of deletions) await remove(books, pages, deletion);
       const bookId = book?.id ?? at?.bookId;
       if (!bookId) return outcomes;
       const before = await answer<StoredBook | undefined>(books.get(bookId));
@@ -181,11 +164,9 @@ export const DB = {
       } else if (before && moved) books.put(leftAt(before, at));
       return outcomes;
     }),
-  /** Remove one deleted page for good, if the device still has it as it was deleted. */
-  removePage: (deletion: FinalDeletion): Promise<DeletionOutcome> => transact((books, pages) => remove(books, pages, deletion)),
-  /** Delete a book and these pages of it: all of them or none. */
-  removeBook: (bookId: string, pageIds: readonly string[]): Promise<void> =>
-    transact(async (books, pages) => { for (const id of pageIds) pages.delete(id); books.delete(bookId); }),
+  /** Delete these pages and, if given, their book: all of them or none. */
+  remove: (pageIds: readonly string[], bookId?: string): Promise<void> =>
+    transact(async (books, pages) => { for (const id of pageIds) pages.delete(id); if (bookId) books.delete(bookId); }),
   /** One stored page. */
   page: <T>(id: string) => run("pages", "readonly", (o) => o.get(id) as IDBRequest<T | undefined>),
   /**
