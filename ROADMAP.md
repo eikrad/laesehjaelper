@@ -34,6 +34,8 @@ Last reviewed: 15 November 2026.
 | Issue | What | Epic | Note |
 |---|---|---|---|
 | [#285](https://github.com/eikrad/laesehjaelper/issues/285) | Protect edits and book details when the same book is open in two tabs | Reading and making books | |
+| [#288](https://github.com/eikrad/laesehjaelper/issues/288) | The sample is sometimes not ready for the first offline visit (unreliable test) | First family reading session | |
+| [#289](https://github.com/eikrad/laesehjaelper/issues/289) | The "Short lines" test counts words before the sample is open (unreliable test) | Maintenance and security | |
 | [#210](https://github.com/eikrad/laesehjaelper/issues/210) | Mark words the recognition was unsure about while checking a page | Photo to book page | |
 | [#220](https://github.com/eikrad/laesehjaelper/issues/220) | Help by ear for children who cannot read yet | Reading and making books | |
 | [#221](https://github.com/eikrad/laesehjaelper/issues/221) | "Who is reading?" on the bookshelf | Reading and making books | Open question: reading position per child |
