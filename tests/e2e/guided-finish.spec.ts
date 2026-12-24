@@ -879,3 +879,49 @@ test("A page just deleted stays away although another tab has given the book a n
   await encoding.release(); await allSaved(page);
   expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", "recognised-2"]);
 });
+
+/** From now on, note which of the app's image addresses still hold their picture in memory. */
+async function watchImages(page: Page) {
+  await page.addInitScript(() => {
+    const images = new Set<string>(), create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = source => { const url = create(source); images.add(url); return url; };
+    URL.revokeObjectURL = url => { images.delete(url); revoke(url); };
+    Object.assign(window, { images });
+  });
+  return () => page.evaluate(() => (window as unknown as { images: Set<string> }).images.size);
+}
+
+test("A book left while a check is waiting keeps no pictures in memory, and shows them when it is opened again", async ({ page }) => {
+  await withoutRecognition(page);
+  const images = await watchImages(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  await expect.poll(images, "photo and cleaned page of both pages").toBe(4);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  const openSample = async () => { await goShelf(page); await page.click("#demoBtn"); await expect(page.locator("#reader")).toBeVisible(); };
+  await openSample();
+  await expect.poll(images).toBe(0);
+  await goShelf(page); await page.locator(".book").click(); await openWorkshop(page); await step(page, 1).click();
+  const pictures = () => page.locator("#orig img, .thumb img").evaluateAll(all => all.length > 0 && (all as HTMLImageElement[]).every(img => img.complete && img.naturalWidth > 0));
+  await expect.poll(pictures).toBe(true);
+  await expect.poll(images).toBe(2);
+  await openSample();
+  await encoding.release(); await allSaved(page);
+  expect(await images()).toBe(0);
+});
+
+test("A page another tab has corrected leaves no pictures in memory when a check of it comes too late", async ({ page }) => {
+  await withoutRecognition(page);
+  const images = await watchImages(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  const encoding = await holdNewCrop(page, 2);
+  await goOnChecking(page).click(); await confirm(page);
+  await goShelf(page);
+  await step(other, 1).click(); await checkText(other); await other.fill("#text", "Rettet i en anden fane");
+  await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane");
+  await page.click("#demoBtn"); await expect.poll(images).toBe(0);
+  await encoding.release(); await allSaved(page);
+  await page.waitForTimeout(200);   // The answer to the check comes after it has settled.
+  expect(await images()).toBe(0);
+});
