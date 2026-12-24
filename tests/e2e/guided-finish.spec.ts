@@ -839,3 +839,43 @@ test("A check still waiting does not bring back a page another tab has deleted s
   await page.reload();
   await expect(page.locator(".thumb")).toHaveCount(1);
 });
+
+test("A new page still being saved does not bring back a title another tab has changed since", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  await addAtEnd(page, [await image()]);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  const encoding = await holdEncoding(page);
+  await crop(page); await encoding.started();
+  await other.fill("#bookTitle", "Ny titel");
+  await pageAction(other, "deletePageBtn", 0);
+  await expect.poll(() => storedTitles(page)).toEqual({ recognised: "Ny titel" });
+  await expect(other.locator(".thumb")).toHaveCount(1); await allSaved(other);
+  await goShelf(page);
+  await expect(page.locator(".book b")).toHaveText("Ny titel");
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#bookTitle")).toHaveValue("Ny titel");
+  await expect(page.locator(".thumb"), "one from the other tab, one from here").toHaveCount(2);
+  await encoding.release(); await allSaved(page);
+  expect(await storedTitles(page)).toEqual({ recognised: "Ny titel" });
+  expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", expect.any(String)]);
+  await page.reload();
+  await expect(page.locator(".thumb")).toHaveCount(2);
+});
+
+test("A page just deleted stays away although another tab has given the book a new title", async ({ page }) => {
+  await withoutRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  const other = await otherTab(page);
+  const encoding = await holdNewCrop(page, 2);
+  await pageAction(page, "deletePageBtn", 0);
+  await other.fill("#bookTitle", "Ny titel");
+  await expect.poll(() => storedTitles(page)).toEqual({ recognised: "Ny titel" });
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#bookTitle")).toHaveValue("Ny titel");
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await encoding.release(); await allSaved(page);
+  expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", "recognised-2"]);
+});

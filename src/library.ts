@@ -99,18 +99,20 @@ export interface Library<P, B, R> {
   hasUnsaved(): boolean;
   /**
    * What of a book is not settled yet, or undefined when the device has everything. With the page records
-   * stored now: only pages none of them is newer than, or which failed to save. A page the device has lost
-   * was deleted in another tab.
+   * or book record stored now: only what none of them is newer than, or what failed to save. A page the
+   * device has lost was deleted in another tab.
    */
-  held(bookId: string, stored?: { pages: readonly PageLike[] }): Held<P, B> | undefined;
-  /** The latest records of all books whose record the device does not hold yet. */
-  heldBooks(): B[];
+  held(bookId: string, stored?: Stored<B>): Held<P, B> | undefined;
+  /** The latest records of all books whose record the device does not hold yet, or, given the stored ones, has no newer one of. */
+  heldBooks(stored?: readonly B[]): B[];
   /** Whether work for a book is on its way: a check among it, only other work, or none. */
   saving(bookId: string): "check" | "other" | null;
 }
 
 interface PageLike { id?: string; bookId?: string | null; checked?: boolean; revision?: string }
-interface BookLike { id: string; pageIds: string[] }
+interface BookLike { id: string; pageIds: string[]; updated?: number }
+/** What the device holds of a book now. */
+interface Stored<B> { book?: B; pages?: readonly PageLike[] }
 
 export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B, R> {
   interface Work { book?: B; pages: readonly P[]; check?: boolean }
@@ -150,12 +152,13 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return settled;
   }
 
-  function held(bookId: string, stored?: { pages: readonly PageLike[] }): Held<P, B> | undefined {
+  function held(bookId: string, stored: Stored<B> = {}): Held<P, B> | undefined {
     const failed = unsaved.get(bookId), work = [...(outstanding.get(bookId) ?? [])];
     // Later work is newer, and all of it is newer than what failed before.
-    const book = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
+    const latest = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
+    const book = latest && !failed?.book && (stored.book?.updated ?? 0) > (latest.updated ?? 0) ? null : latest;
     const pages = [...new Set([...(failed?.pages ?? []), ...work.flatMap(w => w.pages)])]
-      .filter(p => !isRemoved(p) && (!stored || failed?.pages.includes(p) || revisionOf(stored.pages.find(r => r.id === p.id)) === p.revision));
+      .filter(p => !isRemoved(p) && (!stored.pages || failed?.pages.includes(p) || revisionOf(stored.pages.find(r => r.id === p.id)) === p.revision));
     return book || pages.length ? { book, pages } : undefined;
   }
 
@@ -290,7 +293,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     unsavedBookIds: () => [...unsaved.keys()],
     hasUnsaved: () => unsaved.size > 0 || outstanding.size > 0,
     held,
-    heldBooks: () => [...new Set([...unsaved.keys(), ...outstanding.keys()])].flatMap(id => held(id)?.book ?? []),
+    heldBooks: (stored = []) => [...new Set([...unsaved.keys(), ...outstanding.keys()])].flatMap(id => held(id, { book: stored.find(b => b.id === id) })?.book ?? []),
     saving(bookId) {
       const work = outstanding.get(bookId);
       return !work ? null : [...work].some(w => w.check) ? "check" : "other";
