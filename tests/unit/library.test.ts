@@ -35,6 +35,9 @@ function deviceStorage() {
     store, state,
     hold() { state.holding = true; },
     release() { state.holding = false; held.splice(0).forEach(r => r()); },
+    /** Let the oldest held write through; later ones are still held. */
+    next() { held.shift()?.(); },
+    waiting: () => held.length,
   };
 }
 
@@ -43,6 +46,7 @@ function setup() {
   const failures: unknown[] = [];
   const changes: string[] = [];
   const superseded: [TestPage, TestRecord | null][] = [];
+  const progress: string[] = [];
   const library = createLibrary<TestPage, TestBook, TestRecord>({
     store: storage.store,
     encode: async (pg, bookId) => ({ ...pg, bookId, revision: `r${++revisions}` }),
@@ -50,8 +54,9 @@ function setup() {
     superseded: (pg, newer) => superseded.push([pg, newer]),
     failed: e => failures.push(e),
     changed: bookId => changes.push(bookId),
+    progress: bookId => progress.push(bookId),
   });
-  return { library, storage, failures, changes, superseded };
+  return { library, storage, failures, changes, superseded, progress };
 }
 
 const storedPage = async (id: string) => (await DB.all<TestPage>("pages")).find(p => p.id === id);
@@ -201,7 +206,7 @@ describe("Library", () => {
     const storage = deviceStorage();
     const id = ids();
     const library = createLibrary<TestPage, TestBook, TestRecord>({
-      store: storage.store, encode: async () => null, saved: () => {}, superseded: () => {}, failed: () => {}, changed: () => {},
+      store: storage.store, encode: async () => null, saved: () => {}, superseded: () => {}, failed: () => {}, changed: () => {}, progress: () => {},
     });
     expect(await library.save({ id: id.page(0), bookId: id.book, text: "" })).toBe("skipped");
     expect(storage.state.writes).toBe(0);
@@ -212,7 +217,7 @@ describe("Library", () => {
     const id = ids();
     const library = createLibrary<TestPage, TestBook, TestRecord>({
       store: { write: async () => [], keepPlace: async () => undefined, remove: async () => { throw new Error("blocked"); } },
-      encode: async pg => pg, saved: () => {}, superseded: () => {}, failed: e => failures.push(e), changed: () => {},
+      encode: async pg => pg, saved: () => {}, superseded: () => {}, failed: e => failures.push(e), changed: () => {}, progress: () => {},
     });
     const pg = { id: id.page(0), bookId: id.book, text: "" };
     await library.remove(pg);
@@ -382,5 +387,111 @@ describe("Library", () => {
     storage.release();
     expect([await result, await edit, superseded]).toEqual(["superseded", "saved", []]);
     expect(await storedPage(first.id)).toMatchObject({ text: "Corrected" });
+  });
+});
+
+describe("Outstanding work", () => {
+  /** A book with two stored pages. */
+  async function storedPages() {
+    const all = setup(), id = ids();
+    const first: TestPage = { id: id.page(0), bookId: id.book, text: "First" }, second: TestPage = { id: id.page(1), bookId: id.book, text: "Second" };
+    const book = { id: id.book, title: "Stored", pageIds: [first.id, second.id] };
+    await all.library.saveBook(book, [first, second]);
+    all.progress.length = 0;
+    return { ...all, id, first, second, book };
+  }
+  /** Let the write that is held now through, and hold the next one. */
+  async function releaseOne(storage: ReturnType<typeof deviceStorage>) { await settle(); storage.next(); await expect.poll(() => storage.waiting()).toBe(1); }
+
+  it("a new book and its page are held from the moment saving is asked for until it is stored", async () => {
+    const { library, storage, progress } = setup(), id = ids();
+    const pg = { id: id.page(0), bookId: id.book, text: "" };
+    storage.hold();
+    const saving = library.saveBook({ id: id.book, title: "New", pageIds: [pg.id] }, [pg]);
+    expect(library.hasUnsaved()).toBe(true);
+    expect(library.held(id.book)).toEqual({ book: { id: id.book, title: "New", pageIds: [pg.id] }, pages: [pg] });
+    expect(library.held(id.book)!.pages[0], "the very page, not a copy").toBe(pg);
+    expect(library.heldBooks().map(b => b.id)).toEqual([id.book]);
+    expect([library.saving(id.book), library.isUnsaved(pg), library.unsaved(id.book)], "on its way, not failed").toEqual(["other", false, undefined]);
+    await settle(); storage.release();
+    await saving;
+    expect([library.hasUnsaved(), library.held(id.book), library.heldBooks(), library.saving(id.book)]).toEqual([false, undefined, [], null]);
+    expect(progress).toEqual([id.book, id.book]);
+  });
+
+  it("a newer title stays held when an older one has been stored", async () => {
+    const { library, storage, book, id } = await storedPages();
+    storage.hold();
+    const older = library.saveBook({ ...book, title: "Older" }), newer = library.saveBook({ ...book, title: "Newer" });
+    expect(library.held(id.book)?.book?.title).toBe("Newer");
+    await releaseOne(storage); await older;
+    expect((await storedBook(id.book))?.title).toBe("Older");
+    expect([library.hasUnsaved(), library.held(id.book)?.book?.title]).toEqual([true, "Newer"]);
+    storage.release(); await newer;
+    expect([library.hasUnsaved(), library.held(id.book)]).toEqual([false, undefined]);
+  });
+
+  it("checks are told apart from other work, also while only one of two is stored, and keep their pages held", async () => {
+    const { library, storage, id, first, second } = await storedPages();
+    storage.hold();
+    const check = (pg: TestPage) => library.keepPlace(id.book, { pageId: pg.id, updated: 1 }, { pg, current: () => true });
+    const one = check(first), two = check(second);
+    expect(library.saving(id.book)).toBe("check");
+    await releaseOne(storage); await one;
+    expect([first.checked, library.saving(id.book), library.held(id.book)?.pages]).toEqual([true, "check", [second]]);
+    storage.release(); await two;
+    expect([library.saving(id.book), library.hasUnsaved()]).toEqual([null, false]);
+  });
+
+  it("corrections and recognition results are held as well", async () => {
+    const { library, storage, id, first, second } = await storedPages();
+    storage.hold();
+    const saves = [library.save(first), library.saveResult(second)];
+    expect([library.hasUnsaved(), library.held(id.book)]).toEqual([true, { book: null, pages: [first, second] }]);
+    await settle(); storage.release(); await Promise.all(saves);
+    expect(library.hasUnsaved()).toBe(false);
+  });
+
+  it("where a book was left is no work to be lost", async () => {
+    const { library, storage, id, first, progress } = await storedPages();
+    storage.hold();
+    const place = library.keepPlace(id.book, { pageId: first.id, updated: 1 });
+    expect([library.hasUnsaved(), library.held(id.book), library.saving(id.book), progress]).toEqual([false, undefined, null, []]);
+    await settle(); storage.release(); await place;
+  });
+
+  it("work that fails goes over to the unsaved pages without a gap, and newer work comes before it", async () => {
+    const { library, storage, id, book, first } = await storedPages();
+    storage.state.failing = true;
+    expect(await library.saveBook({ ...book, title: "Failed" }, [first])).toBe("unsaved");
+    expect([library.hasUnsaved(), library.saving(id.book), library.held(id.book)?.book?.title]).toEqual([true, null, "Failed"]);
+    storage.state.failing = false; storage.hold();
+    const again = library.saveBook({ ...book, title: "Newer" });
+    expect(library.held(id.book)).toMatchObject({ book: { title: "Newer" }, pages: [first] });
+    await settle(); storage.release(); await again;
+    expect([library.hasUnsaved(), library.held(id.book)]).toEqual([false, undefined]);
+  });
+
+  it("work is stored and settles even if showing its progress fails", async () => {
+    const storage = deviceStorage(), id = ids();
+    const library = createLibrary<TestPage, TestBook, TestRecord>({
+      store: storage.store, encode: async pg => pg, saved: () => {}, superseded: () => {}, failed: () => {}, changed: () => {},
+      progress: () => { throw new Error("Cannot draw"); },
+    });
+    const pg = { id: id.page(0), bookId: id.book, text: "" };
+    await expect(library.saveBook({ id: id.book, title: "", pageIds: [pg.id] }, [pg])).rejects.toThrow("Cannot draw");
+    await expect.poll(() => library.hasUnsaved()).toBe(false);
+    expect(await storedPage(pg.id)).toBeDefined();
+  });
+
+  it("one book's work says nothing about another book, and a deleted book has none", async () => {
+    const { library, storage, id, book } = await storedPages();
+    storage.hold();
+    const saving = library.saveBook(book);
+    expect([library.saving("another"), library.held("another")]).toEqual([null, undefined]);
+    const removed = library.removeBook(book, []);
+    expect([library.hasUnsaved(), library.held(id.book), library.heldBooks()]).toEqual([false, undefined, []]);
+    await settle(); storage.release(); await Promise.all([saving, removed]);
+    expect(library.hasUnsaved()).toBe(false);
   });
 });

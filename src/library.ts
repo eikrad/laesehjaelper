@@ -14,6 +14,10 @@
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
 //
+// What was asked for and is not settled yet is outstanding work, held per book until storage has answered:
+// it can still be lost with the tab, and it is newer than what the device holds. Leaving and reopening a
+// book meanwhile therefore starts from it (`held`), with the same page objects.
+//
 // A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
 
@@ -50,12 +54,21 @@ export interface LibraryDeps<P, B, R> {
   failed(error: unknown): void;
   /** The unsaved state of a book changed. */
   changed(bookId: string): void;
+  /** Work for a book was asked for, or has settled. */
+  progress(bookId: string): void;
 }
 
 export interface Unsaved<P, B> {
   /** The latest book record that failed to save, or null when the stored one is current. */
   book: B | null;
   /** Unsaved pages, in the order they first failed. */
+  pages: P[];
+}
+
+/** What of a book is newer here than on the device: unsaved, or still on its way. */
+export interface Held<P, B> {
+  /** The latest book record asked for, or null when the stored one is current. */
+  book: B | null;
   pages: P[];
 }
 
@@ -81,17 +94,27 @@ export interface Library<P, B, R> {
   /** What of a book has not been saved, or undefined when everything is saved. */
   unsaved(bookId: string): Unsaved<P, B> | undefined;
   unsavedBookIds(): string[];
+  /** Whether anything would be lost with this tab: unsaved, or still on its way. A place alone does not count. */
   hasUnsaved(): boolean;
+  /** What of a book the device does not hold yet, or undefined when it has everything. */
+  held(bookId: string): Held<P, B> | undefined;
+  /** The latest records of all books whose record the device does not hold yet. */
+  heldBooks(): B[];
+  /** Whether work for a book is on its way: a check among it, only other work, or none. */
+  saving(bookId: string): "check" | "other" | null;
 }
 
 interface PageLike { id?: string; bookId?: string | null; checked?: boolean; revision?: string }
 interface BookLike { id: string; pageIds: string[] }
 
 export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B, R> {
+  interface Work { book?: B; pages: readonly P[]; check?: boolean }
   const unsaved = new Map<string, Unsaved<P, B>>();
   const removedPages = new Set<string>();
   const removedBooks = new Set<string>();
   const queues = new Map<string, Promise<unknown>>();
+  /** Per book, the work that has not settled yet, in the order it was asked for. */
+  const outstanding = new Map<string, Set<Work>>();
   /** Per book, the latest place that is not stored yet. */
   const places = new Map<string, Place>();
   /** Pages with an adult's change that is not stored yet; weak, so that a deleted book's photos can go. */
@@ -106,6 +129,28 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     queues.set(bookId, tail);
     tail.then(() => { if (queues.get(bookId) === tail) queues.delete(bookId); });
     return next;
+  }
+
+  /** Run like `queued`, and hold what it is about until it has settled. A failed write is unsaved by then. */
+  function tracked<T>(bookId: string, work: Work, job: () => Promise<T>): Promise<T> {
+    const all = outstanding.get(bookId) ?? new Set();
+    outstanding.set(bookId, all.add(work));
+    const settled = queued(bookId, job).finally(() => {
+      all.delete(work);
+      if (!all.size && outstanding.get(bookId) === all) outstanding.delete(bookId);
+      deps.progress(bookId);
+    });
+    // Told only once it is under way: an error in showing it must not keep the work from being stored.
+    try { deps.progress(bookId); } catch (e) { settled.catch(() => {}); return Promise.reject(e); }
+    return settled;
+  }
+
+  function held(bookId: string): Held<P, B> | undefined {
+    const failed = unsaved.get(bookId), work = [...(outstanding.get(bookId) ?? [])];
+    // Later work is newer, and all of it is newer than what failed before.
+    const book = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
+    const pages = [...new Set([...(failed?.pages ?? []), ...work.flatMap(w => w.pages)])].filter(p => !isRemoved(p));
+    return book || pages.length ? { book, pages } : undefined;
   }
 
   function entry(bookId: string): Unsaved<P, B> {
@@ -180,7 +225,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     const bookId = pg.bookId;
     if (!bookId || !pg.id || isRemoved(pg) || removedBooks.has(bookId)) return Promise.resolve("skipped");
     if (edit) edited.add(pg);
-    return queued(bookId, () => write(bookId, null, [pg]));
+    return tracked(bookId, { pages: [pg] }, () => write(bookId, null, [pg]));
   };
 
   async function storePlace(bookId: string, place: Place, checked?: P) {
@@ -196,10 +241,10 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
       if (removedBooks.has(book.id)) return Promise.resolve("skipped");
       const snapshot = { ...book, pageIds: [...book.pageIds] };
       for (const pg of pages) edited.add(pg);
-      return queued(book.id, () => write(book.id, snapshot, pages));
+      return tracked(book.id, { book: snapshot, pages: [...pages] }, () => write(book.id, snapshot, pages));
     },
     keepPlace(bookId, place, check) {
-      return queued(bookId, async () => {
+      const job = async () => {
         if (removedBooks.has(bookId)) return undefined;
         if (unsaved.has(bookId)) await write(bookId, null, []);
         places.set(bookId, place);
@@ -208,7 +253,8 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
         const newer = await storePlace(bookId, place, pg);
         if (pg && newer === undefined && check?.current()) pg.checked = true;
         return newer;
-      });
+      };
+      return check && !removedBooks.has(bookId) ? tracked(bookId, { pages: [check.pg], check: true }, job) : queued(bookId, job);
     },
     retry(bookId) {
       return queued(bookId, () => write(bookId, null, []));
@@ -223,6 +269,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     },
     removeBook(book, pages) {
       removedBooks.add(book.id);
+      outstanding.delete(book.id);
       const ids = new Set(book.pageIds);
       for (const pg of [...pages, ...(unsaved.get(book.id)?.pages ?? [])]) if (pg.id) { ids.add(pg.id); removedPages.add(pg.id); }
       if (unsaved.delete(book.id)) deps.changed(book.id);
@@ -235,6 +282,12 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
       return e && { book: e.book, pages: [...e.pages] };
     },
     unsavedBookIds: () => [...unsaved.keys()],
-    hasUnsaved: () => unsaved.size > 0,
+    hasUnsaved: () => unsaved.size > 0 || outstanding.size > 0,
+    held,
+    heldBooks: () => [...new Set([...unsaved.keys(), ...outstanding.keys()])].flatMap(id => held(id)?.book ?? []),
+    saving(bookId) {
+      const work = outstanding.get(bookId);
+      return !work ? null : [...work].some(w => w.check) ? "check" : "other";
+    },
   };
 }

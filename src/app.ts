@@ -603,9 +603,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (book?.id === bookId) renderThumbs();
       if (!$("start").hidden) renderShelf();
     },
+    progress: bookId => { if (book?.id === bookId) renderUnchecked(); },
   });
-  // Unsaved pages and titles live only in this tab: ask before it is reloaded or closed.
-  window.addEventListener("beforeunload", e => { if (library.hasUnsaved() || enteredTitles.size) e.preventDefault(); });
+  // What is unsaved or still on its way lives only in this tab: ask before it is reloaded or closed.
+  window.addEventListener("beforeunload", e => { if (library.hasUnsaved() || titleTimer) e.preventDefault(); });
   const isRemoved = (pg: Page) => library.isRemoved(pg);
 
   let book: Book | null = null;
@@ -627,9 +628,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (titleTimer) saveBook();   // A title just entered belongs to the book being left.
     closeEditEntry(); showScreen({ kind: "overview" }); hideUndo(); waitingMessage = null;
     // Pages still to be recognised keep their images; the scheduler lets them go when they are done.
-    // Unsaved pages keep theirs too: reopening the book shows them again.
-    const recognising = new Set(recognitionPages());
-    pages.forEach(pg => { if (!recognising.has(pg) && !library.isUnsaved(pg)) releasePageImages(pg); });
+    // Pages the device does not hold yet keep theirs too: reopening the book shows them again.
+    const kept = new Set([...recognitionPages(), ...(book && library.held(book.id)?.pages) ?? []]);
+    pages.forEach(pg => { if (!kept.has(pg)) releasePageImages(pg); });
     const fromSample = !demo && !!book?.demo && !$("app").hidden;
     book = { id: demo ? "sample" : uid(), title: "", pageIds: [], lastPage: 0, cover: null, created: Date.now(), demo };
     pages.length = 0; cur = 0;
@@ -652,17 +653,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
       c.getContext("2d")!.drawImage(first.canvas, 0, 0, c.width, c.height);
       book.cover = c.toDataURL("image/jpeg", 0.8);
     }
-    const { id } = book, entered = enteredTitles.get(id);
     await library.saveBook(book, withPages);
-    // Stored, or kept by the library as unsaved; a title entered meanwhile waits for its own save.
-    if (entered && enteredTitles.get(id) === entered) enteredTitles.delete(id);
     askToKeep();
   }
-  /** Per book, the latest title entered, until the library has stored it or keeps it as unsaved. Every input is a new object. */
-  const enteredTitles = new Map<string, { title: string }>();
+  /** Set while a title just entered is not on its way to the library yet. */
   let titleTimer = 0;
-  /** A book from device storage with the title entered for it since. */
-  const withEnteredTitle = (b: Book): Book => ({ ...b, ...enteredTitles.get(b.id) });
   /** Ask the browser to keep books when storage is low. */
   function askToKeep() {
     if (!persistAsked && navigator.storage?.persist) { persistAsked = true; navigator.storage.persist().catch(() => {}); }
@@ -680,19 +675,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     return newer;
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
+  /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
+  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook(); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
-    const id = book?.id ?? "";
-    savingChecks.set(id, (savingChecks.get(id) ?? 0) + 1);
-    try { await storeCheck(pg); } finally {
-      savingChecks.set(id, savingChecks.get(id)! - 1);
-      renderUnchecked();
-    }
-  }
-  /** Per book, how many checks are on their way to the device. A page counts as checked only once that is stored. */
-  const savingChecks = new Map<string, number>();
-  async function storeCheck(pg: Page) {
     const version = pg.changeVersion, current = () => pg.changeVersion === version;
     let newer: PageRecord | null | undefined;
     try { newer = await keepPlace({ pg, current }); } catch (e) { console.error(e); tellAboutPage(pg, "checkNotSaved"); return; }
@@ -768,21 +755,22 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { recs = await DB.pagesOf<PageRecord>(b.id); } catch (e) { storageFail(e); }
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
-    // What of this book is unsaved is newer than what device storage holds.
-    const held = library.unsaved(b.id);
-    if (held?.book) b = { ...held.book, pageIds: [...held.book.pageIds] };
-    b = withEnteredTitle(b);
-    book = b;
+    // What of this book is unsaved or still on its way is newer than what device storage holds.
+    const held = library.held(b.id), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
+    b = held?.book ?? b;
+    book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
+    recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
     // Deleted pages wait out their undo time (src/page-undo.ts): only the latest open deletion can be
     // undone, and every other one is final now. Neither is a page of the book, nor a page to recover.
     const deletions = pendingDeletions(recs, Date.now());
     for (const r of deletions.final) library.remove({ ...r, progress: 0, img: null });
     const live = recs.filter(r => !r.deleted);
     const byId = new Map(live.map(r => [r.id as string, r]));
-    const ids = (b.pageIds || []).filter(id => byId.has(id) || held?.pages.some(pg => pg.id === id));
+    const ids = (b.pageIds || []).filter(id => byId.has(id) || heldPages.has(id));
     live.forEach(r => { if (r.id && !ids.includes(r.id)) ids.push(r.id); });
-    // A page still waiting for or in recognition from an earlier visit, or still unsaved, stays the
-    // same object: a second copy of it could save its older state over the page shown now.
+    // A page still waiting for or in recognition from an earlier visit, or not on the device yet, stays the
+    // same object: a second copy of it could save its older state over the page shown now, and would not
+    // learn that the page's check has been stored.
     const kept = new Map([...recognitionPages(), ...(held?.pages ?? [])].filter(pg => pg.id).map(pg => [pg.id, pg]));
     pages.push(...ids.map(id => kept.get(id) ?? pageFromRecord(byId.get(id)!)));
     cur = resumePage(b.lastPage, pages.length);
@@ -800,13 +788,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
   async function renderShelf() {
     let books: Book[] = [];
     try { books = await DB.all<Book>("books"); } catch { /* No storage available: show only books in memory. */ }
-    // A book whose record is unsaved is shown as it is in memory, also when storage has none of it yet.
+    // A book whose record is unsaved or on its way is shown as it is in memory, also when storage has none of it yet.
+    for (const held of library.heldBooks()) books = [...books.filter(b => b.id !== held.id), held];
     const unsavedIds = library.unsavedBookIds();
-    for (const id of unsavedIds) {
-      const held = library.unsaved(id)?.book;
-      if (held) books = [...books.filter(b => b.id !== id), held];
-    }
-    books = books.map(withEnteredTitle);
     books.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     $("shelf").hidden = !books.length;
     $("start").classList.toggle("has-books", books.length > 0);
@@ -892,7 +876,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   async function deleteBook() {
     if (book && undoable?.bookId === book.id) finishDeletion();
     clearTimeout(titleTimer); titleTimer = 0;
-    if (book) { practice.forget("book", book.id); enteredTitles.delete(book.id); }
+    if (book) practice.forget("book", book.id);
     pages.forEach(releasePageImages);
     if (book && !book.demo) await library.removeBook(book, pages);
     pages.length = 0; book = null; goHome();
@@ -902,7 +886,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   for (const field of titleFields) field.oninput = () => {
     if (!book) return;
     book.title = field.value.trim();
-    if (!book.demo && pages.length) enteredTitles.set(book.id, { title: book.title });
+    if (book.demo || !pages.length) return;   // The sample is never stored; a new book is, with its first page.
     clearTimeout(titleTimer); titleTimer = window.setTimeout(saveBook, 400);
   };
   // Reading has one quiet entry into the adult workshop.
@@ -978,12 +962,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Say how many pages of the book are not checked yet, and offer to go on with them (#209). */
   function renderUnchecked() {
-    const n = book && !book.demo ? uncheckedCount(pages) : 0, saving = !!book && !!savingChecks.get(book.id);
-    $("checkNotice").hidden = checking() || (!n && !saving);
-    // How many are left is known once every check is stored.
-    const text = saving ? t("saving") : n === 1 ? t("unchecked1") : t("uncheckedN", { n });
+    const n = book && !book.demo ? uncheckedCount(pages) : 0, saving = book && library.saving(book.id);
+    // How many are left is known once every check is stored. At the end, everything else on its way counts too.
+    const tell = saving === "check" || (finishing() && !!saving);
+    $("checkNotice").hidden = checking() || (!n && !tell);
+    const text = tell ? t("saving") : n === 1 ? t("unchecked1") : t("uncheckedN", { n });
     if ($("checkCount").textContent !== text) $("checkCount").textContent = text;   // Announced only when it changes.
-    $("continueChecking").hidden = saving;
+    $("continueChecking").hidden = saving === "check" || !n;
     $("finishUnsaved").hidden = !book || !library.unsaved(book.id);
   }
   $("continueChecking").onclick = () => {
@@ -999,8 +984,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!book) return;
     $<HTMLButtonElement>("finishRead").disabled = true;   // A second tap would go back one step too many.
     cur = 0;
-    // Without anything new, only the place is saved: another tab may have changed the rest.
-    if (enteredTitles.has(book.id) || library.unsaved(book.id)) saveBook(); else savePlace();
+    saveLeaving();
     show(nav.go({ to: "reading", bookId: book.id, pageId: pages[0]?.id }));
   };
   // Enter ends the title and goes to the main button; it does not leave the step.
@@ -1828,8 +1812,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (pg.changeVersion === version) await recognise(pg);
     },
     released: pg => {
-      // No attempt remains in the scheduler. An open book, an unsaved page or Undo may still own it.
-      if (!pages.includes(pg) && !library.isUnsaved(pg) && pg !== undoable?.pg) releasePageImages(pg);
+      // No attempt remains in the scheduler. An open book, the library or Undo may still own it.
+      if (!pages.includes(pg) && !library.held(pg.bookId ?? "")?.pages.includes(pg) && pg !== undoable?.pg) releasePageImages(pg);
     },
     failed: e => console.error(e),
   });
@@ -2665,10 +2649,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (!saved) {
       try { saved = (await DB.all<Book>("books")).find(b => b.id === route.bookId); } catch (e) { storageFail(e); }
       if (!nav.isCurrent(route.ticket)) return;
-      saved ??= library.unsaved(route.bookId)?.book ?? undefined;
+      saved = library.held(route.bookId)?.book ?? saved;
     }
     if (!saved) { showShelf(); return; }
-    await openBook(withEnteredTitle(saved), route);
+    await openBook(saved, route);
   }
   function restoreLocation() {
     const open = book && { bookId: book.id, view, pageIds: pages.map(pg => pg.id) };
@@ -2687,7 +2671,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     $("shelfUiLanguage").append($("uiLang"));
     $("app").hidden = true; $("start").hidden = false; $("dock").hidden = true; showSettings(false);
     writeLocation({ view: "shelf" }, false);
-    saveBook(); renderShelf(); window.scrollTo(0, 0);
+    saveLeaving(); renderShelf(); window.scrollTo(0, 0);
   }
   /** Close the book-tools entry, ending any hold on it. */
   function closeEditEntry() { gate.close(); renderEditEntry(false); }
@@ -2769,7 +2753,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   document.addEventListener("keydown", e => { if (e.key === "Escape" && gate.active) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
   $("readBookBtn").onclick = () => {
     if (!book) return;
-    saveBook(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));
+    saveLeaving(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));
   };
   $<HTMLButtonElement>("homeBtn").onclick = () => goHome();
   $("home").onclick = () => goHome();
