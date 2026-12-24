@@ -15,9 +15,10 @@
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
 //
 // What was asked for and is not settled yet is outstanding work, held per book until storage has answered:
-// it can still be lost with the tab. Leaving and reopening a book meanwhile therefore goes on with the same
-// page objects (`held`), but only while the device holds nothing newer from another tab: that something is
-// still to be done to a page, a check for example, says nothing about whose text is the latest.
+// it can still be lost with the tab. Leaving and reopening a book meanwhile therefore goes on with it (`held`):
+// with the latest book record asked for, because that is what the device will hold in the end, and with the
+// same page objects, but only while the device holds nothing newer from another tab. That something is still to
+// be done to a page, a check for example, says nothing about whose text is the latest.
 //
 // A page whose latest write failed is an unsaved page (GLOSSARY.md). It stays in memory for the
 // session, attached to its book, until a later write of that book succeeds or it is deleted.
@@ -99,20 +100,18 @@ export interface Library<P, B, R> {
   hasUnsaved(): boolean;
   /**
    * What of a book is not settled yet, or undefined when the device has everything. With the page records
-   * or book record stored now: only what none of them is newer than, or what failed to save. A page the
-   * device has lost was deleted in another tab.
+   * stored now: only pages none of them is newer than, or which failed to save. A page the device has lost
+   * was deleted in another tab.
    */
-  held(bookId: string, stored?: Stored<B>): Held<P, B> | undefined;
-  /** The latest records of all books whose record the device does not hold yet, or, given the stored ones, has no newer one of. */
-  heldBooks(stored?: readonly B[]): B[];
+  held(bookId: string, stored?: readonly PageLike[]): Held<P, B> | undefined;
+  /** The latest records of all books whose record the device does not hold yet. */
+  heldBooks(): B[];
   /** Whether work for a book is on its way: a check among it, only other work, or none. */
   saving(bookId: string): "check" | "other" | null;
 }
 
 interface PageLike { id?: string; bookId?: string | null; checked?: boolean; revision?: string }
-interface BookLike { id: string; pageIds: string[]; updated?: number }
-/** What the device holds of a book now. */
-interface Stored<B> { book?: B; pages?: readonly PageLike[] }
+interface BookLike { id: string; pageIds: string[] }
 
 export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: LibraryDeps<P, B, R>): Library<P, B, R> {
   interface Work { book?: B; pages: readonly P[]; check?: boolean }
@@ -152,13 +151,12 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return settled;
   }
 
-  function held(bookId: string, stored: Stored<B> = {}): Held<P, B> | undefined {
+  function held(bookId: string, stored?: readonly PageLike[]): Held<P, B> | undefined {
     const failed = unsaved.get(bookId), work = [...(outstanding.get(bookId) ?? [])];
     // Later work is newer, and all of it is newer than what failed before.
-    const latest = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
-    const book = latest && !failed?.book && (stored.book?.updated ?? 0) > (latest.updated ?? 0) ? null : latest;
+    const book = work.reduce((latest, w) => w.book ?? latest, failed?.book ?? null);
     const pages = [...new Set([...(failed?.pages ?? []), ...work.flatMap(w => w.pages)])]
-      .filter(p => !isRemoved(p) && (!stored.pages || failed?.pages.includes(p) || revisionOf(stored.pages.find(r => r.id === p.id)) === p.revision));
+      .filter(p => !isRemoved(p) && (!stored || failed?.pages.includes(p) || revisionOf(stored.find(r => r.id === p.id)) === p.revision));
     return book || pages.length ? { book, pages } : undefined;
   }
 
@@ -293,7 +291,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     unsavedBookIds: () => [...unsaved.keys()],
     hasUnsaved: () => unsaved.size > 0 || outstanding.size > 0,
     held,
-    heldBooks: (stored = []) => [...new Set([...unsaved.keys(), ...outstanding.keys()])].flatMap(id => held(id, { book: stored.find(b => b.id === id) })?.book ?? []),
+    heldBooks: () => [...new Set([...unsaved.keys(), ...outstanding.keys()])].flatMap(id => held(id)?.book ?? []),
     saving(bookId) {
       const work = outstanding.get(bookId);
       return !work ? null : [...work].some(w => w.check) ? "check" : "other";

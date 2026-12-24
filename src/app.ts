@@ -761,11 +761,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
     recs = recs.filter(r => !library.isRemoved(r));   // Deleted for good, only not on the device yet.
-    // What of this book is unsaved or still on its way is used, unless another tab has stored something newer.
-    const held = library.held(b.id, { book: b, pages: recs }), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
-    // Store the record again if an older one of this tab is still to be stored over another tab's newer one,
-    // or if it had no page list (books from older versions).
-    const again = !held?.book && (!b.pageIds || !!library.held(b.id)?.book);
+    // Go on with what of this book is unsaved or still on its way, except pages another tab has stored a newer version of.
+    const held = library.held(b.id, recs), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
+    // Store the record again if it had no page list (books from older versions).
+    const again = !held?.book && !b.pageIds;
     b = held?.book ?? b;
     book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
     recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
@@ -775,9 +774,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     for (const r of deletions.final) library.remove({ ...r, progress: 0, img: null });
     const live = recs.filter(r => !r.deleted);
     const byId = new Map(live.map(r => [r.id as string, r]));
-    const known = new Set([...live, ...(held?.pages ?? []).filter(pg => !pg.deleted)].flatMap(pg => pg.id ?? []));
-    // Pages the list does not have, such as a new one another tab knows nothing of yet, come at the end.
-    const ids = [...new Set([...b.pageIds.filter(id => known.has(id)), ...known])];
+    const ids = b.pageIds.filter(id => byId.has(id) || heldPages.has(id));
+    live.forEach(r => { if (r.id && !ids.includes(r.id)) ids.push(r.id); });
     // A page still waiting for or in recognition from an earlier visit, or not on the device yet, stays the
     // same object: a second copy of it could save its older state over the page shown now, and would not
     // learn that the page's check has been stored.
@@ -803,7 +801,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     let books: Book[] = [];
     try { books = await DB.all<Book>("books"); } catch { /* No storage available: show only books in memory. */ }
     // A book whose record is unsaved or on its way is shown as it is in memory, also when storage has none of it yet.
-    for (const held of library.heldBooks(books)) books = [...books.filter(b => b.id !== held.id), held];
+    for (const held of library.heldBooks()) books = [...books.filter(b => b.id !== held.id), held];
     const unsavedIds = library.unsavedBookIds();
     books.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     $("shelf").hidden = !books.length;
@@ -2666,7 +2664,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (!saved) {
       try { saved = (await DB.all<Book>("books")).find(b => b.id === route.bookId); } catch (e) { storageFail(e); }
       if (!nav.isCurrent(route.ticket)) return;
-      saved = library.held(route.bookId, { book: saved })?.book ?? saved;
+      saved = library.held(route.bookId)?.book ?? saved;
     }
     if (!saved) { showShelf(); return; }
     await openBook(saved, route);
