@@ -46,13 +46,16 @@ export interface LibraryStore<P, B, R> {
 
 export interface LibraryDeps<P, B, R> {
   store: LibraryStore<P, B, R>;
-  /** The record to store for a page; null when the page changed meanwhile and a newer save follows. */
+  /**
+   * The record to store for a page; null when the page changed meanwhile and a newer save follows. Rejects when
+   * it cannot be made whole, a picture for example: nothing of that write is stored then.
+   */
   encode(pg: P, bookId: string): Promise<R | null>;
   /** A page's record is stored now, as given: perhaps with a check from another tab. */
   saved(pg: P, rec: R): void;
   /** What recognition did to a page was not stored: here is the newer page, or null if it was deleted. */
   superseded(pg: P, newer: R | null): void;
-  /** A write or deletion failed. */
+  /** A write or deletion failed, or a page could not be made ready for it. */
   failed(error: unknown): void;
   /** The unsaved state of a book changed. */
   changed(bookId: string): void;
@@ -183,28 +186,31 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     // A newer book record replaces an unsaved older one.
     const record = book ?? e?.book ?? null;
     const pages = [...new Set([...asked, ...(e?.pages ?? [])])].filter(p => p.id && !isRemoved(p));
-    const encoded: { pg: P; change: PageChange<R> }[] = [];
-    for (const pg of pages) {
-      // Taken off before the page is read: a change that comes later is marked again, for its own save.
-      const base = pg.revision, ifCurrent = !edited.delete(pg), page = await deps.encode(pg, bookId);
-      if (page !== null) encoded.push({ pg, change: { page, base, ifCurrent } });
-      else if (!ifCurrent) edited.add(pg);
-    }
-    // Pages or the book may have been deleted while their records were being made.
-    if (removedBooks.has(bookId)) return "skipped";
-    const written = encoded.filter(({ pg }) => !isRemoved(pg));
-    if (!record && !written.length) return "skipped";
+    const written: { pg: P; change: PageChange<R> }[] = [];
+    /** Pages with an adult's change that this write has taken on. */
+    const adults: P[] = [];
     let outcomes: PageOutcome<R>[];
     try {
+      const encoded: typeof written = [];
+      for (const pg of pages) {
+        // Taken off before the page is read: a change that comes later is marked again, for its own save.
+        const base = pg.revision, ifCurrent = !edited.delete(pg);
+        if (!ifCurrent) adults.push(pg);
+        const page = await deps.encode(pg, bookId);
+        if (page !== null) encoded.push({ pg, change: { page, base, ifCurrent } });
+        else if (!ifCurrent) edited.add(pg);
+      }
+      // Pages or the book may have been deleted while their records were being made.
+      if (removedBooks.has(bookId)) return "skipped";
+      written.push(...encoded.filter(({ pg }) => !isRemoved(pg)));
+      if (!record && !written.length) return "skipped";
       outcomes = await deps.store.write(record, written.map(w => w.change));
     } catch (err) {
       if (removedBooks.has(bookId)) return "skipped";
+      // All of it stays together, also the pages that were ready or had not had their turn yet.
       const u = entry(bookId);
-      for (const { pg, change } of written) {
-        if (isRemoved(pg)) continue;
-        if (!change.ifCurrent) edited.add(pg);
-        if (!u.pages.includes(pg)) u.pages.push(pg);
-      }
+      for (const pg of adults) edited.add(pg);
+      for (const pg of pages) if (!isRemoved(pg) && !u.pages.includes(pg)) u.pages.push(pg);
       if (record) u.book = record;
       deps.failed(err);
       deps.changed(bookId);

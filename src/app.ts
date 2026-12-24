@@ -580,6 +580,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
       // While toBlob() was pending, the page may have been given a new picture that its own save stores.
       if (pg.canvas !== canvas || pg.photo !== photo) return null;
       pg.inputBlob = inputBlob; pg.photoBlob = photoBlob;
+      // toBlob() answers null when it fails. Stored without its picture, the page would lose the one the device has.
+      if ((canvas && !inputBlob) || (photo && !photoBlob)) throw new Error("A page picture could not be made ready for saving");
       return { ...pageRecord(pg, bookId), revision: uid() };
     },
     saved: (pg, rec) => {

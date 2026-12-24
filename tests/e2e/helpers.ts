@@ -333,3 +333,11 @@ export async function holdStorage(page: Page) {
   const active = async () => { await page.waitForFunction(hold => (window as unknown as Held).heldStorage[hold].active, hold); };
   return Object.assign(release, { active });
 }
+
+/** The browser cannot turn a picture into a file, as when it is short of memory, until `encodingWorks()` is called. */
+export const failEncoding = (page: Page) => page.evaluate(() => {
+  const toBlob = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = done => done(null);
+  Object.assign(window, { encodingWorks: () => { HTMLCanvasElement.prototype.toBlob = toBlob; } });
+});
+export const encodingWorks = (page: Page) => page.evaluate(() => (window as unknown as { encodingWorks: () => void }).encodingWorks());
