@@ -18,7 +18,7 @@ import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
 import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
 import { pageActions } from "./page-actions";
-import { allChecked, createTapGuard, nextToCheck, pageState, restarted, type PageState } from "./page-check";
+import { allChecked, createTapGuard, nextToCheck, nextUnchecked, pageState, restarted, uncheckedCount, type PageState } from "./page-check";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
 import { insertIndex, selectedIndex, type Placement } from "./pagelist";
@@ -208,7 +208,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", uncheckedN: "{n} sider er ikke tjekket endnu.", unchecked1: "1 side er ikke tjekket endnu.", continueChecking: "Fortsæt med at tjekke", saving: "Gemmer …", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -257,7 +257,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", uncheckedN: "{n} pages are not checked yet.", unchecked1: "1 page is not checked yet.", continueChecking: "Continue checking", saving: "Saving …", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -306,7 +306,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", uncheckedN: "{n} Seiten sind noch nicht geprüft.", unchecked1: "1 Seite ist noch nicht geprüft.", continueChecking: "Weiter prüfen", saving: "Wird gespeichert …", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -673,13 +673,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
+    const id = book?.id ?? "";
+    savingChecks.set(id, (savingChecks.get(id) ?? 0) + 1);
+    try { await storeCheck(pg); } finally {
+      savingChecks.set(id, savingChecks.get(id)! - 1);
+      renderUnchecked();
+    }
+  }
+  /** Per book, how many checks are on their way to the device. A page counts as checked only once that is stored. */
+  const savingChecks = new Map<string, number>();
+  async function storeCheck(pg: Page) {
     const version = pg.changeVersion, current = () => pg.changeVersion === version;
     let newer: PageRecord | null | undefined;
     try { newer = await keepPlace({ pg, current }); } catch (e) { console.error(e); tellAboutPage(pg, "checkNotSaved"); return; }
     if (newer === undefined) {
       renderThumbStatus(pg);
       // A message on screen is worth more than this one: Undo after deleting a page, or a full device.
-      if (!checking() && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
+      if (!checking() && pages.includes(pg) && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
       return;
     }
     // Another tab has changed the page: the adult has not seen that text yet.
@@ -881,7 +891,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // doi:10.1080/10409289.2025.2571978.
   // Check text is the selected page's main action (#207); the secondary tools share its Page menu.
   /** The check view (#208): the workshop shows the selected page's photo with its text, instead of the typeset page. */
-  type WorkshopScreen = { kind: "overview" } | { kind: "check" };
+  type WorkshopScreen =
+    | { kind: "overview" }
+    /** `guided`: led through what is not checked yet (#209), not page by page as with "Check text". */
+    | { kind: "check"; guided: boolean };
   /** What the workshop shows. Every change of screen is a new object, also to the same kind of screen. */
   let workshopScreen: WorkshopScreen = { kind: "overview" };
   const checking = () => workshopScreen.kind === "check";
@@ -893,7 +906,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (checking()) { comparing = false; setCompareBtn(); }
   }
   // The focus stays on the button: in the text field, the on-screen keyboard would cover the photo.
-  $("checkTextBtn").onclick = () => { showScreen({ kind: checking() ? "overview" : "check" }); render(); window.scrollTo(0, 0); };
+  $("checkTextBtn").onclick = () => { showScreen(checking() ? { kind: "overview" } : { kind: "check", guided: false }); render(); window.scrollTo(0, 0); };
   /** The page whose new text is being stored right now: the text on screen is out of date (see reprocessBook). */
   let replacing: Page | null = null;
   const taps = createTapGuard<Page>(() => performance.now());
@@ -916,15 +929,35 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
     // A job that is already running must not replace the text the adult has just checked, though.
     if (confirm) touchPage(pg);
-    const next = nextToCheck(pages, cur);
+    const next = workshopScreen.kind === "check" && workshopScreen.guided ? nextUnchecked(pages, cur) : nextToCheck(pages, cur);
     if (next === null) showScreen({ kind: "overview" }); else cur = next;
     if (confirm) saveCheck(pg); else savePlace();
     render(); window.scrollTo(0, 0);
     if (next !== null) return;
+    focusPageTools();
+  }
+  /** The keyboard goes on at the top of the page; the page's step can be far down a long list. */
+  function focusPageTools() {
     const toggle = $<HTMLButtonElement>("checkTextBtn");
-    // Both are at the top of the page; the page's step can be far down a long list.
     (toggle.disabled ? pageMenuButton : toggle).focus({ preventScroll: true });
   }
+  /** Say how many pages of the book are not checked yet, and offer to go on with them (#209). */
+  function renderUnchecked() {
+    const n = book && !book.demo ? uncheckedCount(pages) : 0, saving = !!book && !!savingChecks.get(book.id);
+    $("checkNotice").hidden = checking() || (!n && !saving);
+    // How many are left is known once every check is stored.
+    const text = saving ? t("saving") : n === 1 ? t("unchecked1") : t("uncheckedN", { n });
+    if ($("checkCount").textContent !== text) $("checkCount").textContent = text;   // Announced only when it changes.
+    $("continueChecking").hidden = saving;
+  }
+  $("continueChecking").onclick = () => {
+    const first = nextUnchecked(pages, -1);
+    if (first === null) return;
+    cur = first;
+    showScreen({ kind: "check", guided: true });
+    render(); savePlace(); window.scrollTo(0, 0);
+    focusPageTools();
+  };
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
   /** Where the check view's buttons were last tapped, in screen pixels. */
@@ -1595,6 +1628,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** The buttons that open the pages, in book order; an unsaved page also has a "Save again" button. */
   const steps = () => [...$("thumbs").querySelectorAll<HTMLElement>(".thumb > button:first-child")];
   function renderThumbs() {
+    renderUnchecked();
     const box = $("thumbs"), { scrollLeft, scrollTop } = box;
     // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
     const focused = steps().indexOf(document.activeElement as HTMLElement);
@@ -1640,6 +1674,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Show a page's new recognition status without redrawing every thumbnail. */
   function renderThumbStatus(pg: Page) {
+    renderUnchecked();
     const b = steps()[pages.indexOf(pg)];
     if (b) setThumbStatus(b, pg);
   }
@@ -2603,7 +2638,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function enterWorkshop(correct = false) {
     if (!book) return;
     show(nav.go({ to: "workshop", bookId: book.id, pageId: pages[cur]?.id }));
-    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check" }); render(); $<HTMLTextAreaElement>("text").focus(); }
+    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check", guided: false }); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
   // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).

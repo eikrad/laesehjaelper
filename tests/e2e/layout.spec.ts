@@ -1246,10 +1246,11 @@ test("The compact page list leaves the page and Check text visible on a portrait
   expect(check.y).toBeGreaterThanOrEqual(0);
   expect(check.y + check.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   if (page.viewportSize()!.width === 820) {
+    // The bottom bar covers the end of the screen: the page ends above it.
     await expect.poll(async () => {
-      const photo = (await page.locator("#reader .pageview").boundingBox())!;
-      return photo.y + photo.height;
-    }).toBeLessThanOrEqual(page.viewportSize()!.height);
+      const photo = (await page.locator("#reader .pageview").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+      return photo.y + photo.height - bar.y;
+    }).toBeLessThanOrEqual(0);
   }
   await page.click("#pageMenuBtn");
   const menu = (await page.locator("#pageMenu").boundingBox())!;
@@ -1354,5 +1355,21 @@ test("The actions for checking fit the bottom bar in every language", async ({ p
     expect(label, `${lang}: the label is centred`).toBeLessThanOrEqual(2);
     expect(await sidewaysScroll(page), lang).toBe(0);
     await expect.poll(() => smallControls(page), { message: lang }).toEqual([]);
+  }
+});
+
+test("How many pages are not checked yet fits above the page list in every language (#209)", async ({ page }) => {
+  await openRecognisedBook(page, Array.from({ length: 12 }, () => "side-da.jpg"));
+  await openWorkshop(page);
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    const count = (await page.locator("#checkCount").boundingBox())!, go = (await page.locator("#continueChecking").boundingBox())!;
+    const list = (await page.locator("#thumbs").boundingBox())!;
+    expect(count.x, lang).toBeGreaterThanOrEqual(0);
+    expect(count.x + count.width, `${lang}: the count ends before its button`).toBeLessThanOrEqual(go.x);
+    expect(go.x + go.width, lang).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(go.y + go.height, lang).toBeLessThanOrEqual(list.y);
+    expect(await sidewaysScroll(page), lang).toBe(0);
+    await expect.poll(() => smallControls(page, 48, "#checkNotice"), { message: lang }).toEqual([]);
   }
 });

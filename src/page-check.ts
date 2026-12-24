@@ -37,6 +37,19 @@ export function nextToCheck(pages: readonly unknown[], at: number): number | nul
   return turn({ page: at, end: false }, "next", pages.length, false)?.page ?? null;
 }
 
+/** How many pages no adult has checked, among them those still without a text. */
+export const uncheckedCount = (pages: readonly CheckedPage[]) => pages.filter(page => pageState(page) !== "checked").length;
+
+/**
+ * Where an adult is led from `at` (-1: from the start) when only what is left is to be checked (#209): the
+ * next page not checked yet, or null. Only forwards, like nextToCheck, so that a page passed over does not
+ * come back at once. With `only`, just those pages count, such as newly photographed ones.
+ */
+export function nextUnchecked<P extends CheckedPage>(pages: readonly P[], at: number, only?: ReadonlySet<P>): number | null {
+  const next = pages.findIndex((page, i) => i > at && pageState(page) !== "checked" && (!only || only.has(page)));
+  return next < 0 ? null : next;
+}
+
 /** Whether an adult has checked every page; reaching the last page alone does not say so. */
 export const allChecked = (pages: readonly CheckedPage[]) => pages.length > 0 && pages.every(page => pageState(page) === "checked");
 
