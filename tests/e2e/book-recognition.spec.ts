@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import fs from "node:fs";
-import { pageAction, bookAction, checkText, fixture, fresh, openRecognisedBook, openWorkshop, setUiLanguage, storedPages } from "./helpers";
+import { pageAction, bookAction, checkText, failEncoding, fixture, fresh, openRecognisedBook, openWorkshop, setUiLanguage, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -294,4 +294,26 @@ test("A single-page job queued behind a book job cannot overwrite a newer correc
   await expect.poll(async () => (await storedPages(page))[2]?.text).toBe("En nyere rettelse før sidens tur.");
   await page.reload();
   await expect(page.locator("#reader")).toContainText("En nyere rettelse før sidens tur.");
+});
+
+test("Recognising the whole book keeps a page's good picture when its new crop cannot be made ready", async ({ page }) => {
+  await fakeRecognition(page);
+  await seedBatch(page);
+  const size = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+    const r = db.transaction("pages").objectStore("pages").get("recognised-0");
+    await new Promise(resolve => { r.onsuccess = resolve; }); db.close();
+    return (r.result as { inputBlob?: Blob }).inputBlob?.size;
+  });
+  const before = await size();
+  await pageAction(page, "recropBtn", 0);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await failEncoding(page);
+  await page.click("#cropWhole");
+  await expect(page.locator(".thumb .recognition").first()).toHaveText("Ready");
+  await bookAction(page, "reprocessBookBtn");
+  await page.click("#batchStart");
+  await expect(page.locator("#batchResults")).toContainText("Page 1: Failed; previous content kept", { timeout: 10_000 });
+  expect(before).toBeGreaterThan(0);
+  expect(await size()).toBe(before);
 });

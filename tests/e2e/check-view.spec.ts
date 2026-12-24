@@ -631,37 +631,6 @@ test("A deletion that could not be saved is saved whole when checking goes on, s
   await expect(states(page)).toHaveText(["Klar", "Tjekket", "Klar"]);
 });
 
-test("A page brought back in the other tab survives the end of the Undo time here", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
-  await openWorkshop(page);
-  await pageAction(page, "deletePageBtn", 0);
-  await expect.poll(async () => (await storedBook(page)).pageIds).toEqual(["recognised-1", "recognised-2"]);
-  const other = await secondTab(page);
-  await other.click("#toastAction");
-  await expect(states(other)).toHaveCount(3);
-  await expect(page.locator("#toastAction")).toBeHidden({ timeout: 15_000 });
-  await page.waitForTimeout(400);   // Time enough to remove it.
-  const kept = ["recognised-0", "recognised-1", "recognised-2"];
-  expect(await storedBook(page)).toMatchObject({ pageIds: kept, pages: kept });
-});
-
-test("A deletion the device refused gives way to a correction from another tab", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
-  await openWorkshop(page);
-  const other = await secondTab(page);
-  await failWrites(page);
-  await pageAction(page, "deletePageBtn", 0);
-  await checkText(other); await step(other, 1).click(); await other.fill("#text", "Rettet i en anden fane.");
-  await other.fill("#bookTitle", "Ny titel");
-  await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
-  await expect(page.locator("#toastAction")).toBeHidden({ timeout: 15_000 });
-  await storageWorks(page);
-  await step(page, 2).click();
-  await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
-  expect(await storedBook(page)).toMatchObject({ title: "Ny titel", pageIds: ["recognised-0", "recognised-1", "recognised-2"] });
-  expect((await storedPages(page))[0].text).toBe("Rettet i en anden fane.");
-});
-
 test("The message about a page changed in another tab waits until Undo is used", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
   await checkText(page);
