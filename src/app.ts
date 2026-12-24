@@ -903,7 +903,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     | { kind: "check"; guide: Guide | null }
     /** The end of a guided check: the book's title and the way into reading. */
     | { kind: "finish" };
-  /** What the workshop shows. Every change of screen is a new object, also to the same kind of screen. */
+  /** What the workshop shows. */
   let workshopScreen: WorkshopScreen = { kind: "overview" };
   const checking = () => workshopScreen.kind === "check";
   const guideOf = (screen: WorkshopScreen) => (screen.kind === "check" ? screen.guide : null);
@@ -1891,6 +1891,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     };
   }
 
+  /** Counts what the adult does in the app, by tap, swipe, key or typing. Answering the crop screen is part of adding photos. */
+  let adultSteps = 0;
+  for (const type of ["click", "input"]) document.addEventListener(type, e => { if (!$("crop").contains(e.target as Node)) adultSteps++; }, true);
   /** Add photos as new pages: at the end, or before or after a page. A batch stays together and in order. */
   async function addFiles(files: FileList | File[] | null, target: Page | null = null, placement: Placement = "end") {
     const list = [...(files || [])].filter(f => f.type.startsWith("image/"));
@@ -1903,9 +1906,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const origin = workshopScreen;
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
-    // The overview now shown, with its page: the batch may go on from there only while the adult has not moved on.
-    const overview = workshopScreen;
-    let selected = pages[cur];
+    // A broken last photo can take its time: checking then opens only if the adult has done nothing else since.
+    let since = adultSteps;
     /** Lead on from the photos into checking the new pages, or back to where the adult was if none was added (#209). */
     const leadOn = () => {
       const left = added.filter(pg => pages.includes(pg)), guide = guideOf(origin);
@@ -1913,7 +1915,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (left.length) {
         cur = pages.indexOf(left[0]);
         showScreen({ kind: "check", guide: guide === "book" ? guide : new Set([...(guide ?? []), ...left]) });
-      } else if (guide || origin.kind === "finish") showScreen({ ...origin });
+      } else if (guide || origin.kind === "finish") showScreen(origin);
       else return;
       render(); window.scrollTo(0, 0); focusScreen();
     };
@@ -1931,7 +1933,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const at = insertIndex(pages, added, target, placement);
       pages.splice(at, 0, pg); added.push(pg); recognition.enqueue(pg);
       if (at === 0) owner.cover = null;
-      cur = selectedIndex(pages, added[0], cur); selected = pages[cur];
+      cur = selectedIndex(pages, added[0], cur); since = adultSteps;
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
       const saving = saveBook([pg]);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
@@ -1943,7 +1945,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
     if (!pages.length) { goHome(); return; }
     // The last photo was skipped or broken.
-    if (workshopScreen === overview && pages[cur] === selected) leadOn();
+    if (since === adultSteps) leadOn();
   }
 
   /** Give a page a new photo: same page, position and link; its text is recognised again. */
