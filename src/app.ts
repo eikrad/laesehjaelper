@@ -639,11 +639,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
 
   let persistAsked = false;
+  const pageIds = () => pages.map(p => p.id).filter((id): id is string => !!id);
   /** Save the book record, together with pages that must be stored with it (a newly accepted photo). */
   async function saveBook(withPages: Page[] = []) {
     clearTimeout(titleTimer); titleTimer = 0;   // The record carries the title.
     if (!book || book.demo || !pages.length) return;
-    book.pageIds = pages.map(p => p.id).filter((id): id is string => !!id);
+    book.pageIds = pageIds();
     book.lastPage = cur;
     book.updated = Date.now();
     const first = pages[0];
@@ -670,7 +671,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (book.demo) { if (check) check.pg.checked = true; return undefined; }   // The sample is never stored.
     book.lastPage = cur;
     book.updated = Date.now();
-    const newer = await library.keepPlace(book.id, { pageId, updated: book.updated }, check);
+    const newer = await library.keepPlace(book.id, { pageId, updated: book.updated, pageIds: pageIds() }, check);
     askToKeep();
     return newer;
   }
@@ -763,8 +764,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     recs = recs.filter(r => !library.isRemoved(r));   // Deleted for good, only not on the device yet.
     // Go on with what of this book is unsaved or still on its way, except pages another tab has stored a newer version of.
     const held = library.held(b.id, recs), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
-    // Store the record again if it had no page list (books from older versions).
-    const again = !held?.book && !b.pageIds;
     b = held?.book ?? b;
     book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
     recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
@@ -788,7 +787,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
     showView(route.view); render(); recognition.run();
-    if (again) saveBook();
     // Undo, also after a reload, for the rest of the time (the same page object in this session).
     const open = deletions.undo;
     if (open) {
