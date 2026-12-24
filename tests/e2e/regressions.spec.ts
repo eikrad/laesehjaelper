@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 import type { Para } from "../../src/types";
-import { pageAction, checkText, fresh, goShelf, openBookOptions, toggleReadingSetup, leaveCheck } from "./helpers";
+import { pageAction, checkText, fresh, goShelf, openBookOptions, toggleReadingSetup, leaveCheck, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -141,6 +141,7 @@ test("A page deleted during OCR stays deleted after reopening", async ({ page })
   await page.reload();
   const { addPhotos, openWorkshop, waitForText } = await import("./helpers");
   await addPhotos(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await leaveNewPages(page);
   await page.waitForFunction(() => "finishRecognition" in window);
   await openWorkshop(page);
   await pageAction(page, "deletePageBtn", 0);

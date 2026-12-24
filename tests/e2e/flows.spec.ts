@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText, leaveCheck, waitForEditor } from "./helpers";
+import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText, leaveCheck, waitForEditor, leaveNewPages } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -8,6 +8,7 @@ test("Photo of a page on a table: detect and straighten the page", async ({ page
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).toHaveText(/Siden er fundet/, { timeout: 120_000 });
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await waitForText(page);
   const text = await page.locator("#text").inputValue();
   expect(text).toContain("Pindsvinet");
@@ -18,6 +19,7 @@ test("Photo of a page on a table: detect and straighten the page", async ({ page
 
 test("Crops the page again and reruns text recognition", async ({ page }) => {
   await addPhotos(page, ["side-da.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   await checkText(page);
   await pageAction(page, "recropBtn");
@@ -33,6 +35,7 @@ test("Crops the page again and reruns text recognition", async ({ page }) => {
 
 test("Book with multiple pages: navigate, add, reorder and delete pages", async ({ page }) => {
   await addPhotos(page, ["side-da.jpg", "side-overskrift.jpg"]);
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#count")).toHaveText("1 / 2");
   await page.click("#next");
@@ -47,6 +50,7 @@ test("Book with multiple pages: navigate, add, reorder and delete pages", async 
   await expect(page.locator("#crop")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await expect(page.locator(".thumb")).toHaveCount(3);
   // Edit pages: move the first page to the right, then delete it.
   await openWorkshop(page);

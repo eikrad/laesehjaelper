@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { fixture, fresh, goShelf, holdStorage, openWorkshop, pageAction, seedBooks, storedPages, waitForText } from "./helpers";
+import { fixture, fresh, goShelf, holdStorage, openWorkshop, pageAction, seedBooks, storedPages, waitForText, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -70,6 +70,7 @@ for (const [button, position] of [["#insertBeforeBtn", 1], ["#insertAfterBtn", 2
     await openOriginalBook(page);
     await page.locator(".thumb > button").nth(1).click();
     await choosePhoto(page, button, ["side-da.jpg"]);
+    await leaveNewPages(page);
     await waitForText(page);
     await expect(page.locator("#count")).toHaveText(`${position + 1} / 4`);
     await expect(page.locator("#reader")).toContainText("Pindsvinet");
@@ -130,6 +131,7 @@ test("A superseded recognition job cannot write old text over the replacement ph
   await page.reload();
   await page.setInputFiles("#file", fixture("side-da.jpg"));
   await acceptCrop(page);
+  await leaveNewPages(page);
   await page.waitForFunction(() => (window as unknown as { ocrCalls: number }).ocrCalls === 1, undefined, { timeout: 20_000 });
   const original = await storedPages(page);
   await choosePhoto(page, "#replacePhotoBtn", ["side-overskrift.jpg"]);
@@ -366,6 +368,7 @@ test("A photo taken with the camera is inserted after the selected page", async 
   const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.click("#takePagePhotoBtn")]);
   await camera.setFiles(fixture("side-da.jpg"));
   await acceptCrop(page);
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#count")).toHaveText("2 / 4");
   await expect(page.locator("#reader")).toContainText("Pindsvinet");
@@ -385,6 +388,7 @@ test("The add-pages tile after the thumbnails offers the camera and adds the pho
   expect(await camera.element().getAttribute("capture")).toBe("environment");
   await camera.setFiles(fixture("side-da.jpg"));
   await acceptCrop(page);
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#count")).toHaveText("4 / 4");
   await expect(page.locator("#reader")).toContainText("Pindsvinet");

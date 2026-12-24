@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText, waitForEditor } from "./helpers";
+import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText, waitForEditor, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -73,6 +73,7 @@ test("A corrected automatic frame and its curved edge survive cropping and reloa
   expect(corrected).not.toBe(detected);
   const frame = await cropFrame(page);
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Pindsvinet");
   // Wait for the finished page's transaction before testing restoration from disk.
@@ -256,6 +257,7 @@ test("Finds the main page of an illustrated spread across a fading fold", async 
     expect(Math.abs(y - expected[i][1])).toBeLessThan(35);
   });
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await waitForText(page);
   await expect(page.locator("#reader")).toContainText("Den er blå.");
 });

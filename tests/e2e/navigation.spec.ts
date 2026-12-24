@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, fresh, openWorkshop, seedBooks } from "./helpers";
+import { bookAction, checkText, fresh, openWorkshop, seedBooks, leaveNewPages } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -57,6 +57,7 @@ test("Back during the first photo crop keeps the pending workshop usable", async
   await expect(page.locator("#app")).toBeVisible();
   await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
   await page.click("#cropOk");
+  await leaveNewPages(page);
   await waitForText(page);
   await page.click("#readBookBtn");
   await expect(page).toHaveURL(/#read\//);
