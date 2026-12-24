@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, addPhotos, bookAction, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, checkText, leaveNewPages } from "./helpers";
+import { pageAction, addPhotos, bookAction, chooseAddedPages, encodingWorks, failEncoding, failWrites, fresh, goShelf, holdStorage, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storageWorks, storedPages, checkText, leaveNewPages } from "./helpers";
 
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
@@ -336,6 +336,275 @@ test("Only the latest deletion can be undone; deleting another page makes the ea
   await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
   await expect.poll(async () => (await storedPages(page, "three")).map(p => p.id)).toEqual(["three-1", "three-2"]);
   await expect.poll(async () => (await pageRecords(page)).map(r => r.id)).toEqual(["three-1", "three-2"]);
+});
+
+/** Three text pages, open in the workshop. */
+async function openThreePages(page: Page) {
+  await seedBooks(page, [{ id: "three", title: "Tre sider", texts: ["Første side.", "Anden side.", "Tredje side."] }]);
+  await page.locator(".book").click();
+  await openWorkshop(page);
+}
+const pageIds = async (page: Page) => (await pageRecords(page)).map(r => r.id);
+const listed = async (page: Page) => (await storedPages(page, "three")).map(p => p.id);
+const all = ["three-0", "three-1", "three-2"];
+/** The clock says the undo time is over, but its timer has not run yet, as after the tablet was asleep. */
+const sleepThroughUndo = (page: Page) => page.evaluate(() => { const now = Date.now; Date.now = () => now() + 11_000; });
+/** The middle of an element, also of one that takes no input now. */
+const middle = async (page: Page, selector: string): Promise<[number, number]> => { const box = (await page.locator(selector).boundingBox())!; return [box.x + box.width / 2, box.y + box.height / 2]; };
+const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+
+test("Undo is not accepted after its time, even if the timer is late", async ({ page }) => {
+  await openThreePages(page);
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(async () => (await pageRecords(page)).map(r => r.deleted)).toEqual([true, false, false]);
+  await sleepThroughUndo(page);
+  await undo(page).click();
+  await expect(undo(page)).toBeHidden();
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+  await expect.poll(() => pageIds(page), "gone for good").toEqual(["three-1", "three-2"]);
+});
+
+test("Undo stays in reach when the device refuses to store the deletion, and the warning comes after it", async ({ page }) => {
+  await openThreePages(page);
+  await page.click("#pageMenuBtn");
+  await failWrites(page, "all");   // Only now: the warning comes once, and choosing a page is stored as well.
+  await page.click("#deletePageBtn");
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+  await page.waitForTimeout(400);   // Time enough for the save to fail.
+  await expect(page.locator("#toast")).toContainText("Siden er slettet");
+  await undo(page).click();
+  await expect(page.locator("#toast")).toHaveText("Bøgerne kan ikke gemmes i denne browser.");
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  // The Undo could not be saved either. Opened again, the book shows the page once, and offers no Undo.
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  await expect(undo(page)).toBeHidden();
+  await storageWorks(page);
+  await page.fill("#bookTitle", "Ny titel");
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  expect([await listed(page), (await pageRecords(page)).map(r => r.deleted)]).toEqual([all, [false, false, false]]);
+});
+
+test("An Undo that could not be saved shows the page once when the book is reopened", async ({ page }) => {
+  await openThreePages(page);
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(async () => (await pageRecords(page)).map(r => r.deleted)).toEqual([true, false, false]);
+  await failWrites(page);
+  await undo(page).click();
+  await expect(page.locator("#thumbs .unsaved")).toHaveCount(1);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  await expect(undo(page)).toBeHidden();
+});
+
+test("A deletion the device has no room to mark is stored on its own at the end of its Undo time", async ({ page }) => {
+  await openThreePages(page);
+  await failWrites(page);   // Whole pages are refused; the small book record still fits.
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(true);
+  expect(await listed(page), "until then everything stays").toEqual(all);
+  await sleepThroughUndo(page); await undo(page).click();
+  await expect.poll(() => pageIds(page)).toEqual(["three-1", "three-2"]);
+  expect(await listed(page)).toEqual(["three-1", "three-2"]);
+  await expect.poll(() => asksBeforeLeaving(page), "nothing is left to save").toBe(false);
+  await page.reload();
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+});
+
+test("A deletion that could not be saved is still a deletion after the Undo time, and is stored with the next save", async ({ page }) => {
+  await openThreePages(page);
+  await failWrites(page, "all", ["put", "delete"]);
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(true);
+  await sleepThroughUndo(page); await undo(page).click();
+  await page.waitForTimeout(400);   // Time enough to be refused again.
+  expect([await pageIds(page), await listed(page)], "the page and the list stay together").toEqual([all, all]);
+  expect(await asksBeforeLeaving(page), "it can still be lost").toBe(true);
+  await goShelf(page);
+  await page.locator(".book").click(); await openWorkshop(page);
+  await expect(page.locator("#thumbs .thumb"), "also when the book is opened again").toHaveCount(2);
+  await expect(undo(page), "Undo is over").toBeHidden();
+  await storageWorks(page);
+  await page.fill("#bookTitle", "Ny titel");
+  await expect.poll(() => pageIds(page)).toEqual(["three-1", "three-2"]);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  expect(await listed(page)).toEqual(["three-1", "three-2"]);
+  await page.reload();
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+  await expect(page.locator("#bookTitle")).toHaveValue("Ny titel");
+});
+
+test.describe("Pictures that cannot be made ready for saving", () => {
+  test.use({ serviceWorkers: "block" });
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
+      "window.Tesseract = { createWorker: async () => new Promise(() => {}) };",
+    }));
+    await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"]);
+    await openWorkshop(page);
+  });
+  const recognised = ["recognised-0", "recognised-1"];
+  const reopen = async (page: Page) => { await goShelf(page); await page.locator(".book").click(); await openWorkshop(page); };
+  /** Crop the first page again; its new picture cannot be made ready. */
+  async function cropWithoutPicture(page: Page) {
+    await pageAction(page, "recropBtn", 0);
+    await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+    await failEncoding(page);
+    await page.click("#cropWhole");
+    await expect(page.locator("#thumbs .unsaved")).toHaveCount(1);
+  }
+
+  test("A new picture that cannot be stored never replaces the good one, also when the page is deleted and brought back", async ({ page }) => {
+    const before = await pageRecords(page);
+    await cropWithoutPicture(page);
+    await pageAction(page, "deletePageBtn", 0);
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(1);
+    await page.waitForTimeout(400);   // Time enough to be refused.
+    expect(await pageRecords(page), "no mark without its picture").toEqual(before);
+    await reopen(page);
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(1);
+    await undo(page).click();
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+    await expect(page.locator("#thumbs .thumb img").first()).toBeVisible();
+    expect(await pageRecords(page)).toEqual(before);
+    await encodingWorks(page);
+    await page.locator(".save-again").click();
+    await expect.poll(async () => (await pageRecords(page))[0]).toMatchObject({ photo: true, input: true, status: "wait", deleted: false });
+  });
+
+  test("The page goes at the end of its Undo time, and what waited behind it is stored", async ({ page }) => {
+    await cropWithoutPicture(page);
+    await pageAction(page, "deletePageBtn", 0);
+    await page.fill("#bookTitle", "Ny titel");
+    await page.waitForTimeout(800);   // Time enough to be refused.
+    expect((await pageRecords(page)).map(r => [r.id, r.deleted])).toEqual(recognised.map(id => [id, false]));
+    await sleepThroughUndo(page); await undo(page).click();
+    await expect.poll(async () => (await pageRecords(page)).map(r => r.id)).toEqual(["recognised-1"]);
+    await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+    await page.reload();
+    await expect(page.locator("#bookTitle")).toHaveValue("Ny titel");
+    await expect(page.locator("#thumbs .thumb")).toHaveCount(1);
+  });
+
+  for (const undone of [true, false]) {
+    test(`A photo that never reached the device ${undone ? "can be brought back after the book was opened again" : "leaves nothing behind when it is deleted"}`, async ({ page }) => {
+      await chooseAddedPages(page, ["side-da.jpg"]);
+      await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+      await failEncoding(page);
+      await page.click("#cropWhole");
+      await leaveNewPages(page);
+      await expect(page.locator("#thumbs .unsaved")).toHaveCount(1);
+      await pageAction(page, "deletePageBtn", 2);
+      await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+      await reopen(page);
+      await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+      if (undone) {
+        await undo(page).click();
+        await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+        await expect(page.locator("#thumbs .thumb img").nth(2)).toBeVisible();
+        await encodingWorks(page);
+        await page.locator(".save-again").click();
+        await expect.poll(async () => (await pageRecords(page)).map(r => r.photo)).toEqual([true, true, true]);
+      } else {
+        await sleepThroughUndo(page); await undo(page).click();
+        await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+        expect((await pageRecords(page)).map(r => r.id)).toEqual(recognised);
+      }
+    });
+  }
+});
+
+/** Practice words kept for the book of three pages. */
+const practiceWords = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem("laesehjaelper-word-practice") ?? "[]") as { word: string }[]).map(w => w.word));
+const deleteBook = async (page: Page) => { await bookAction(page, "delBookBtn"); await page.click("#delBookBtn"); };
+
+test("A book that could not be deleted stays open with all its pages and practice words, and Undo still works", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem("laesehjaelper-word-practice", JSON.stringify([
+    { readerId: "r", bookId: "three", pageId: "three-1", lang: "da", word: "Anden", source: "Anden side.", start: 0, familiar: false },
+  ])));
+  await openThreePages(page);
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(() => listed(page)).toEqual(["three-1", "three-2"]);
+  await failWrites(page, "books", ["delete"]);   // The last step.
+  await deleteBook(page);
+  await expect(page.locator("#bookMenuBtn"), "the keyboard goes on where it was").toBeFocused();
+  await page.waitForTimeout(400);
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(2);
+  expect([await pageIds(page), await practiceWords(page)]).toEqual([all, ["Anden"]]);
+  await expect(page.locator("#toast"), "the warning waits").toContainText("Siden er slettet");
+  await undo(page).click();
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  await page.fill("#bookTitle", "Ny titel");
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+  await page.reload();
+  await expect(page.locator("#bookTitle")).toHaveValue("Ny titel");
+  await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+  await deleteBook(page);
+  await expect(page.locator("#start")).toBeVisible();
+  await expect(page.locator(".book")).toHaveCount(0);
+  expect([await pageIds(page), await practiceWords(page)]).toEqual([[], []]);
+});
+
+for (const fails of [false, true]) {
+  test(`While a book is being deleted it takes no changes and is not opened again; ${fails ? "if that fails, it is all there" : "then it is gone, and the adult stays where they are"}`, async ({ page }) => {
+    await seedBooks(page, [{ id: "three", title: "Tre sider", texts: ["Første side.", "Anden side.", "Tredje side."] }, { id: "other", title: "Anden bog", texts: ["En anden bog."] }]);
+    const book = (title: string) => page.locator(".book").filter({ hasText: title });
+    await book("Tre sider").click(); await checkText(page);
+    if (fails) await failWrites(page, "books", ["delete"]);
+    const release = await holdStorage(page);
+    await page.fill("#bookTitle", "Ny titel");   // Still waiting to be saved.
+    await deleteBook(page);
+    for (const field of ["#text", "#bookTitle"]) {
+      const before = await page.locator(field).inputValue();
+      await page.mouse.click(...await middle(page, field)); await page.keyboard.type("X");
+      expect(await page.locator(field).inputValue(), field).toBe(before);
+    }
+    await page.click("#readBookBtn"); await page.click("#homeBtn");
+    await expect(page.locator("#start")).toBeVisible();
+    // The shelf itself waits for the held storage, so the book is opened by its link.
+    await page.evaluate(() => { location.hash = "#edit/three/three-0"; });
+    await page.waitForTimeout(400);
+    await expect(page.locator("#thumbs")).toBeHidden();
+    await release();
+    if (fails) {
+      await expect(book("Ny titel"), "the title was saved first").toBeVisible();
+      await book("Ny titel").click(); await openWorkshop(page);
+      await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+      await page.fill("#bookTitle", "Nyeste titel");
+      await expect(page.locator("#bookTitle")).toHaveValue("Nyeste titel");
+    } else {
+      await expect(page.locator(".book")).toHaveCount(1);
+      await expect(page.locator("#start")).toBeVisible();
+      expect(await pageIds(page)).toEqual(["other-0"]);
+    }
+  });
+}
+
+test("A book opened while another one is being deleted stays open and untouched", async ({ page }) => {
+  await seedBooks(page, [{ id: "three", title: "Tre sider", texts: ["Første side.", "Anden side."] }, { id: "other", title: "Anden bog", texts: ["En anden bog.", "Slut."] }]);
+  await page.locator(".book").filter({ hasText: "Tre sider" }).click(); await openWorkshop(page);
+  // Only the deletion waits: another book can be opened meanwhile.
+  await page.evaluate(() => {
+    const remove = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function (this: IDBObjectStore, key) {
+      const request = remove.call(this, key);
+      if (this.name === "books") { const keep = () => { if (!("go" in window)) this.get("held").onsuccess = keep; }; keep(); }
+      return request;
+    };
+  });
+  await deleteBook(page);
+  await page.click("#readBookBtn"); await page.click("#homeBtn");
+  await page.evaluate(() => { location.hash = "#edit/other/other-1"; });
+  await page.evaluate(() => { Object.assign(window, { go: true }); });
+  await expect(page.locator("#reader")).toContainText("Slut.");
+  await page.waitForTimeout(400);
+  await expect(page.locator("#reader")).toContainText("Slut.");
+  await page.fill("#bookTitle", "Ny titel");
+  await expect.poll(() => pageIds(page)).toEqual(["other-0", "other-1"]);
+  await goShelf(page);
+  await expect(page.locator(".book b")).toHaveText(["Ny titel"]);
 });
 
 test("The only page cannot be deleted; deleting the book still asks to tap again", async ({ page }) => {

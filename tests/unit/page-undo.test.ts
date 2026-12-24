@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deletionMark, pendingDeletions, restoreIndex, UNDO_MS, undoLeft } from "../../src/page-undo";
+import { deletionMark, pendingDeletions, restoreIndex, sameMark, UNDO_MS, undoLeft } from "../../src/page-undo";
 
 describe("Marking a deleted page", () => {
   it("Remembers its neighbours, its position and when the undo ends", () => {
@@ -58,5 +58,18 @@ describe("How long a deletion can be undone", () => {
     expect(pendingDeletions([older, kept, latest, expired], 5000)).toEqual({ undo: latest, final: [older, expired] });
     expect(pendingDeletions([expired, kept], 5000)).toEqual({ undo: null, final: [expired] });
     expect(pendingDeletions([kept], 5000)).toEqual({ undo: null, final: [] });
+  });
+
+  it("Offers no deletion again whose Undo has ended before its time", () => {
+    const older = { id: "p1", deleted: { index: 0, until: 9000 } }, latest = { id: "p2", deleted: { index: 1, until: 9500 } };
+    expect(pendingDeletions([older, latest], 5000, pg => pg === latest)).toEqual({ undo: older, final: [latest] });
+    expect(pendingDeletions([latest], 5000, () => true)).toEqual({ undo: null, final: [latest] });
+  });
+
+  it("Tells one deletion of a page from another by everything in its mark", () => {
+    const mark = { until: 5, index: 1, after: "a", before: "c" };
+    expect(sameMark(mark, { ...mark })).toBe(true);
+    for (const change of [{ until: 6 }, { index: 2 }, { after: "b" }, { before: undefined }]) expect(sameMark(mark, { ...mark, ...change })).toBe(false);
+    expect([sameMark(mark, undefined), sameMark(undefined, undefined)]).toEqual([false, false]);
   });
 });

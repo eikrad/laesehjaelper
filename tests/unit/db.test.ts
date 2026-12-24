@@ -162,6 +162,90 @@ describe("Where a book is open when its record is saved", () => {
   });
 });
 
+describe("Removing a deleted page for good", () => {
+  const mark = { until: 9, index: 1, after: "a", before: "c" };
+  const page = (id: string, more: object = {}) => ({ id, bookId: "purged", revision: `${id}1`, text: id, ...more });
+  const book = { id: "purged", title: "Title", lang: "de", pageIds: ["a", "b", "c"], lastPage: 1, cover: "a's picture", updated: 1 };
+  const seed = async (record: object | null, pages: { id: string }[]) => {
+    await DB.del("books", "purged");
+    for (const p of await DB.pagesOf<{ id: string }>("purged")) await DB.del("pages", p.id);
+    await DB.putBook(record, pages);
+  };
+  const stored = async () => [(await DB.all<{ id: string }>("books")).find(b => b.id === "purged"), await DB.pagesOf("purged")];
+  const deletion = { id: "b", bookId: "purged", mark };
+  /** This tab's own deletion, which the device has refused to mark. */
+  const own = { ...deletion, own: { base: "b1", checked: false } };
+
+  it("removes the page only, and only with exactly this mark", async () => {
+    const short = { ...book, pageIds: ["a", "c"] };
+    await seed(short, [page("a"), page("b", { deleted: { ...mark } })]);
+    expect(await DB.removePage(deletion)).toBe("gone");
+    expect(await stored()).toEqual([short, [page("a")]]);
+    expect(await DB.removePage(deletion), "the device has no such page").toBe("gone");
+    const others = [{ until: 10 }, { index: 0 }, { after: "x" }, { before: "x" }, { after: undefined }, { before: undefined }].map(change => ({ ...mark, ...change }));
+    for (const deleted of [...others, undefined]) {
+      const pages = [page("a"), page("b", { deleted })];
+      await seed(short, pages);
+      expect(await DB.removePage(deletion), JSON.stringify(deleted)).toBe("kept");
+      expect(await stored()).toEqual([short, pages]);
+    }
+    await DB.put("pages", { ...page("b"), bookId: "another", deleted: mark });
+    expect(await DB.removePage(deletion)).toBe("kept");
+    expect(await DB.page("b")).toMatchObject({ bookId: "another" });
+    await DB.del("pages", "b");
+  });
+  it("removes a page the device could not mark together with its place in the list, and changes nothing else in the book", async () => {
+    await seed(book, [page("a"), page("b"), page("c")]);
+    expect(await DB.removePage(own)).toBe("gone");
+    expect(await stored()).toEqual([{ ...book, pageIds: ["a", "c"] }, [page("a"), page("c")]]);
+    await seed({ ...book, pageIds: ["b", "a", "c"], lastPage: 2 }, [page("a"), page("b", { revision: undefined, checked: true }), page("c")]);
+    expect(await DB.removePage({ ...deletion, own: { base: "", checked: true } }), "stored before pages had revisions").toBe("gone");
+    expect((await stored())[0], "its picture was the cover").toEqual({ ...book, pageIds: ["a", "c"], lastPage: 1, cover: null });
+  });
+  it("leaves a page alone that another tab has changed, checked, deleted or taken into another book since", async () => {
+    for (const more of [{ revision: "b2" }, { checked: true }, { deleted: { ...mark, until: 10 } }, { bookId: "another" }]) {
+      const pages = [page("a"), page("b", more)];
+      await seed(book, pages);
+      expect(await DB.removePage(own), JSON.stringify(more)).toBe("kept");
+      expect([(await stored())[0], await DB.page("b")]).toEqual([book, pages[1]]);
+    }
+    await DB.del("pages", "b");
+    await seed(null, [page("a"), page("b")]);
+    expect(await DB.removePage(own), "the book was deleted").toBe("kept");
+    expect(await stored()).toEqual([undefined, [page("a"), page("b")]]);
+  });
+  it("never leaves a book without a page: it goes with the save that stores another one", async () => {
+    const deleted = page("a", { deleted: mark });
+    await seed(book, [deleted, page("b")]);
+    expect(await DB.removePage(own)).toBe("alone");
+    expect(await stored()).toEqual([book, [deleted, page("b")]]);
+    const record = { ...book, pageIds: ["new"] };
+    await expect(DB.saveBook(record, [{ page: page("new", { text: () => {} }), base: undefined }], undefined, [own])).rejects.toMatchObject({ name: "DataCloneError" });
+    expect(await stored(), "all of it or nothing").toEqual([book, [deleted, page("b")]]);
+    await DB.saveBook(record, [{ page: page("new"), base: undefined }], undefined, [own]);
+    expect(await stored()).toEqual([{ ...record, lastPage: 0 }, [deleted, page("new")]]);
+  });
+});
+
+describe("Deleting a book", () => {
+  const page = (id: string) => ({ id, bookId: "deleted-book", text: id });
+  const stored = async () => [(await DB.all<{ id: string }>("books")).filter(b => b.id === "deleted-book").length, (await DB.pagesOf<{ id: string }>("deleted-book")).map(p => p.id)];
+
+  it("removes the book and its pages together, or nothing", async () => {
+    await DB.putBook({ id: "deleted-book" }, [page("p1"), page("p2")]);
+    await expect(DB.removeBook("deleted-book", ["p1", {} as string])).rejects.toMatchObject({ name: "DataError" });
+    expect(await stored()).toEqual([1, ["p1", "p2"]]);
+    await DB.removeBook("deleted-book", ["p1", "p2", "never stored"]);
+    expect(await stored()).toEqual([0, []]);
+  });
+  it("leaves a page alone that this tab never saw", async () => {
+    await DB.putBook({ id: "deleted-book" }, [page("p1"), page("unseen")]);
+    await DB.removeBook("deleted-book", ["p1"]);
+    expect(await stored()).toEqual([0, ["unseen"]]);
+    await DB.del("pages", "unseen");
+  });
+});
+
 it("Does not replace a page that was checked since its recognition began", async () => {
   await DB.put("pages", { id: "checked-page", bookId: "checked-book", text: "Checked", revision: "r1", checked: true });
   const page = { id: "checked-page", bookId: "checked-book", text: "New result", revision: "r2" };

@@ -88,6 +88,8 @@ interface Page {
   manualEdits?: boolean;
   /** The revision this tab last loaded or saved, to notice changes and deletion in another tab; "" if it was stored without one, missing until it is stored. */
   revision?: string;
+  /** Whether it was checked there, at that time; `checked` can already be another one here. */
+  storedCheck?: boolean;
   changeVersion?: number;
   batchDraft?: boolean;
   id?: string;
@@ -552,7 +554,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   // ---------- Book storage (IndexedDB, on this device only) ----------
   let storageWarned = false;
-  const storageFail = (e: unknown) => { console.error(e); if (!storageWarned) { storageWarned = true; toast(t("noStorage")); } };
+  const storageFail = (e: unknown) => {
+    console.error(e);
+    if (storageWarned) return;
+    // Told after Undo as well: right now it would take the button away, and with it the page.
+    waitingMessage ??= () => { storageWarned = true; toast(t("noStorage")); };
+    if ($("toastAction").hidden) tellWaiting();
+  };
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const ctx2d = (c: HTMLCanvasElement) => c.getContext("2d")!;
@@ -566,12 +574,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // The library saves pages with their book record and keeps unsaved pages (src/library.ts).
   const library = createLibrary<Page, Book, PageRecord>({
     store: {
-      write: (b, changes, at) => DB.saveBook(b, changes, at),
+      write: DB.saveBook,
       keepPlace: (bookId, place, pg) => DB.keepPlace<PageRecord>(bookId, place, pg && { id: pg.id!, revision: pg.revision }),
-      async remove(pageIds, bookId) {
-        for (const id of pageIds) await DB.del("pages", id);
-        if (bookId) await DB.del("books", bookId);
-      },
+      removePage: DB.removePage,
+      removeBook: DB.removeBook,
     },
     async encode(pg, bookId) {
       const { canvas, photo } = pg;
@@ -585,7 +591,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       return { ...pageRecord(pg, bookId), revision: uid() };
     },
     saved: (pg, rec) => {
-      pg.revision = rec.revision;
+      pg.revision = rec.revision; pg.storedCheck = !!rec.checked;
       // Another tab had checked this text. Meanwhile it may be recognised again here: that takes the check back.
       if (rec.checked && !pg.checked && pg.recognition === rec.recognition) { pg.checked = true; renderThumbStatus(pg); }
     },
@@ -752,6 +758,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     return {
       ...r,
       revision: r.revision ?? "",
+      storedCheck: !!r.checked,
       progress: 0,
       status: r.status === "done" ? "done" : "wait",
       img: r.inputBlob ? URL.createObjectURL(r.inputBlob) : null,
@@ -765,7 +772,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { recs = await DB.pagesOf<PageRecord>(b.id); } catch (e) { storageFail(e); }
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
-    recs = recs.filter(r => !library.isRemoved(r));   // Deleted for good, only not on the device yet.
     // Go on with what of this book is unsaved or still on its way, except pages another tab has stored a newer version of.
     const held = library.held(b.id, recs), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
     b = held?.book ?? b;
@@ -773,11 +779,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
     recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
     // Deleted pages wait out their undo time (src/page-undo.ts): only the latest open deletion can be
     // undone, and every other one is final now. Neither is a page of the book, nor a page to recover.
-    const deletions = pendingDeletions(recs, Date.now());
-    for (const r of deletions.final) library.remove({ ...r, progress: 0, img: null });
+    // One the device has refused to store is only here.
+    const known = new Set(recs.map(r => r.id)), onlyHere = (held?.pages ?? []).filter(pg => !known.has(pg.id));
+    const deletions = pendingDeletions<Pick<Page, "id" | "bookId" | "deleted">>([...recs, ...onlyHere], Date.now(), library.isFinal);
+    for (const pg of deletions.final) library.purge(pg);
     const live = recs.filter(r => !r.deleted);
     const byId = new Map(live.map(r => [r.id as string, r]));
-    const ids = b.pageIds.filter(id => byId.has(id) || heldPages.has(id));
+    const isHeld = (id: string) => { const pg = heldPages.get(id); return !!pg && !pg.deleted; };
+    const ids = b.pageIds.filter(id => byId.has(id) || isHeld(id));
     live.forEach(r => { if (r.id && !ids.includes(r.id)) ids.push(r.id); });
     // A page still waiting for or in recognition from an earlier visit, or not on the device yet, stays the
     // same object: a second copy of it could save its older state over the page shown now, and would not
@@ -796,8 +805,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // Undo, also after a reload, for the rest of the time (the same page object in this session).
     const open = deletions.undo;
     if (open) {
-      const same = undoable && undoable.pg.id === open.id ? undoable.pg : null;
-      offerUndo(same ?? pageFromRecord(open), b.id);
+      const same = undoable && undoable.pg.id === open.id ? undoable.pg : null, mine = heldPages.get(open.id);
+      offerUndo(same ?? (mine ? shownAgain(mine) : pageFromRecord(recs.find(r => r.id === open.id)!)), b.id);
     }
   }
 
@@ -837,6 +846,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // The only page goes only with its book: "Delete book", which asks to tap again.
     if (!pg || !book || pages.length < 2) return;
     finishDeletion();   // Only the latest deletion can be undone.
+    if (titleTimer) saveBook();   // A change of its own: this one says only that the page is gone.
     pg.deleted = deletionMark(pages.map(p => p.id), i, Date.now());
     pages.splice(i, 1);
     recognition.discard(pg);
@@ -861,6 +871,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function undoDelete() {
     const u = undoable;
     if (!u || book?.id !== u.bookId || !u.pg.deleted) return;
+    if (!undoLeft(u.pg.deleted, Date.now())) { finishDeletion(); return; }   // The timer is late.
     clearTimeout(u.timer); undoable = null;
     const pg = u.pg, at = restoreIndex(pages.map(p => p.id), u.pg.deleted);
     pg.deleted = undefined;
@@ -875,8 +886,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const u = undoable;
     if (!u) return;
     clearTimeout(u.timer); undoable = null; hideUndo();
+    touchPage(u.pg);   // No text is stored for it any more.
     if (!pages.includes(u.pg) && !recognitionPages().includes(u.pg)) releasePageImages(u.pg);
-    library.remove(u.pg);
+    library.purge(u.pg);
   }
   /** Take the Undo button away (leaving the book); the deletion stays open until its time ends. */
   function hideUndo() { if (!$("toastAction").hidden) hideToast(); }
@@ -889,13 +901,34 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if ((i === 0 || j === 0) && book) book.cover = null;
     saveBook(); render();
   }
+  /** Books being deleted, by ID. Until the device has answered, such a book can still come back whole. */
+  const deleting = new Set<string>();
+  /** A book being deleted takes no changes: they would be lost with it. Leaving it stays possible. */
+  function guardDeleting() {
+    const on = !!book && deleting.has(book.id);
+    for (const el of document.querySelectorAll<HTMLElement>(".title-edit, .book-menu, .reading-entry, #finish, #checkNotice, .workshop-grid, #dock, #toast")) el.inert = on;
+  }
   async function deleteBook() {
-    if (book && undoable?.bookId === book.id) finishDeletion();
-    clearTimeout(titleTimer); titleTimer = 0;
-    if (book) practice.forget("book", book.id);
-    pages.forEach(releasePageImages);
-    if (book && !book.demo) await library.removeBook(book, pages);
-    pages.length = 0; book = null; goHome();
+    if (!book) return;
+    const gone = book, all = [...pages];
+    if (!gone.demo) {
+      if (undoable?.bookId === gone.id) all.push(undoable.pg);   // Undo stays: the book may have to.
+      if (titleTimer) saveBook();
+      deleting.add(gone.id); guardDeleting();
+      const deleted = await library.removeBook(gone, all);
+      deleting.delete(gone.id); guardDeleting();
+      if (!deleted) { if (book === gone && view === "workshop") $("bookMenuBtn").focus(); return; }
+      practice.forget("book", gone.id);
+      if (undoable?.bookId === gone.id) { clearTimeout(undoable.timer); undoable = null; hideUndo(); }
+    }
+    all.forEach(releasePageImages);
+    // The adult may have gone to the shelf or into another book meanwhile, and stays there.
+    if (book?.id === gone.id) {
+      clearTimeout(titleTimer); titleTimer = 0;
+      pages.length = 0; book = null;
+      if (!$("app").hidden) goHome();
+    }
+    if (!$("start").hidden) renderShelf();
   }
 
   const titleFields = [$<HTMLInputElement>("bookTitle"), $<HTMLInputElement>("finishTitle")];
@@ -1913,7 +1946,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Add photos as new pages: at the end, or before or after a page. A batch stays together and in order. */
   async function addFiles(files: FileList | File[] | null, target: Page | null = null, placement: Placement = "end") {
     const list = [...(files || [])].filter(f => f.type.startsWith("image/"));
-    if (!list.length || !book) return;
+    if (!list.length || !book || deleting.has(book.id)) return;
     const owner = book;
     // A new book's language is checked beside its first photo; until a photo is accepted, the choice
     // for new books stays as it was (#266). Photos added to a saved book are read in its language,
@@ -2420,7 +2453,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           await recognise(draft, valid);
           if (!valid()) return "changed";
           if (draft.status !== "done") return "failed";
-          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, recognition: uid(), error: undefined, revision: uid() };
+          const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, storedCheck: false, recognition: uid(), error: undefined, revision: uid() };
           if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, img: draft.img, ocrRegions: draft.ocrRegions });
           if (!replacement.inputBlob && replacement.canvas) replacement.inputBlob = await canvasBlob(replacement.canvas);
           if (!replacement.photoBlob && replacement.photo) replacement.photoBlob = await canvasBlob(replacement.photo, 0.8);
@@ -2647,7 +2680,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     document.body.classList.toggle("workshop", view === "workshop");
     comparing = false; setCompareBtn();
     $("start").hidden = true; $("app").hidden = false; $("dock").hidden = false; window.scrollTo(0, 0);
-    syncLocation();
+    syncLocation(); guardDeleting();
     bookMenu.close(); pageMenu.close();
     window.scrollTo(0, 0);
     wake.keepOn(true);
@@ -2659,6 +2692,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (!nav.isCurrent(photoNavigation)) photoBatches.cancel();
     if (route.to === "stay") return;
     if (route.to === "shelf") { showShelf(); return; }
+    // From the shelf, a book being deleted is not opened again, whether it is still at hand or not.
+    const opened = route.to === "load" ? route.bookId : route.to === "open" && $("app").hidden ? book?.id : undefined;
+    if (opened && deleting.has(opened)) { showShelf(); return; }
     if (route.to === "open") {
       if (route.pageId) cur = pages.findIndex(pg => pg.id === route.pageId);
       showView(route.view); render(); return;
