@@ -52,8 +52,13 @@ Last reviewed: 15 November 2026.
 | [#118](https://github.com/eikrad/laesehjaelper/issues/118) | Suggest trying a page without syllable cues after a while | Reading aids | |
 | [#119](https://github.com/eikrad/laesehjaelper/issues/119) | Word parts: subtle marks, only on long compound words | Reading aids | |
 | [#187](https://github.com/eikrad/laesehjaelper/issues/187) | Optional local neural speech across browsers and devices | Reading aids | |
+| [#242](https://github.com/eikrad/laesehjaelper/issues/242) | Reading ruler is too small and cuts off the syllable arcs under the words | Reading aids | |
+| [#256](https://github.com/eikrad/laesehjaelper/issues/256) | Read only the marked line aloud when the line guide is on | Reading aids | |
+| [#257](https://github.com/eikrad/laesehjaelper/issues/257) | Read a page aloud syllable by syllable | Reading aids | |
+| [#258](https://github.com/eikrad/laesehjaelper/issues/258) | English syllable splitting misses many common words | Reading aids | |
 | [#168](https://github.com/eikrad/laesehjaelper/issues/168) | Detect and split double-page spreads | Photo to book page | |
 | [#167](https://github.com/eikrad/laesehjaelper/issues/167) | Import scanned books from multipage PDFs | Photo to book page | After #168 |
+| [#260](https://github.com/eikrad/laesehjaelper/issues/260) | Automatic page detection still misses or misframes many real photos | Photo to book page | |
 
 ## Ideas
 
