@@ -70,18 +70,26 @@ describe("Saving where a book was left and which page was checked", () => {
     expect((await stored())[1]).toEqual(pages.slice(0, 2));
     await DB.del("pages", "other");
   });
-  it("never creates a book, and keeps the position when its page is gone", async () => {
+  it("never creates a book", async () => {
     await seed(null, [page("a")]);
     expect(await DB.keepPlace("shared", { pageId: "a", updated: 7 }, { id: "a", revision: "a1" })).toBeNull();
     expect(await stored()).toEqual([undefined, [page("a")]]);
-    await seed({ ...book, lastPage: 1 }, [page("a")]);
-    await DB.keepPlace("shared", { pageId: "gone", updated: 7 });
-    expect((await stored())[0]).toEqual({ ...book, lastPage: 1, updated: 7 });
   });
-  it("puts a page the list has lost back into it, but not a deleted one", async () => {
-    await seed({ ...book, pageIds: ["b"] }, [page("a"), page("b"), page("c", { deleted: { until: 9, index: 0 } })]);
-    await DB.keepPlace("shared", { pageId: "c", updated: 6 });
-    expect((await stored())[0]).toEqual({ ...book, pageIds: ["b"], updated: 6 });
+  it("a place on a missing, deleted or foreign page changes nothing, but a check beside it is stored", async () => {
+    const old = { ...book, pageIds: undefined, lastPage: 1 };
+    const pages = [page("a"), page("b", { deleted: { until: 9, index: 0 } }), page("other", { bookId: "another" })];
+    for (const pageId of ["gone", "b", "other"]) {
+      await seed(old, pages);
+      const at = { pageId, updated: 7, pageIds: ["a", pageId] };
+      expect(await DB.keepPlace("shared", at, { id: "a", revision: "a1" })).toBeUndefined();
+      expect(await stored(), pageId).toEqual([old, [page("a", { checked: true }), pages[1]]]);
+      await DB.saveBook(null, [{ page: page("a", { text: "Edited" }), base: "a1" }], { bookId: "shared", ...at });
+      expect((await stored())[0], pageId).toEqual(old);
+    }
+    await DB.del("pages", "other");
+  });
+  it("puts a page the list has lost back into it", async () => {
+    await seed({ ...book, pageIds: ["b"] }, [page("a"), page("b")]);
     await DB.keepPlace("shared", { pageId: "a", updated: 7 });
     expect((await stored())[0]).toEqual({ ...book, lastPage: 1, updated: 7 });
   });
@@ -96,6 +104,61 @@ describe("Saving where a book was left and which page was checked", () => {
     await seed(book, [page("a"), page("b")]);
     await DB.keepPlace("shared", place);
     expect((await stored())[0], "a stored list stays as it is").toEqual({ ...book, updated: 7 });
+  });
+});
+
+describe("Where a book is open when its record is saved", () => {
+  const page = (id: string, more: object = {}) => ({ id, bookId: "placed", revision: `${id}1`, text: id, ...more });
+  const book = { id: "placed", title: "Title", pageIds: ["a", "b", "c"], lastPage: 1, updated: 1 };
+  const seed = async (record: object | null, pages: { id: string }[] = [page("a"), page("b"), page("c")]) => {
+    await DB.del("books", "placed");
+    for (const p of await DB.pagesOf<{ id: string }>("placed")) await DB.del("pages", p.id);
+    await DB.putBook(record, pages);
+  };
+  const stored = async () => (await DB.all<typeof book>("books")).find(b => b.id === "placed");
+
+  it("a new order keeps the page the book was left on, whatever number the record names", async () => {
+    await seed(book);
+    await DB.saveBook({ ...book, title: "New", pageIds: ["b", "c", "a"], lastPage: 2, updated: 5 }, []);
+    expect(await stored()).toEqual({ ...book, title: "New", pageIds: ["b", "c", "a"], lastPage: 0, updated: 5 });
+  });
+  it("without that page the book stays at the same number, at most its last page", async () => {
+    await seed(book);
+    await DB.saveBook({ ...book, pageIds: ["a", "c"], lastPage: 0 }, []);
+    expect(await stored()).toMatchObject({ pageIds: ["a", "c"], lastPage: 1 });
+    await DB.saveBook({ ...book, pageIds: ["a"], lastPage: 0 }, []);
+    expect(await stored()).toMatchObject({ pageIds: ["a"], lastPage: 0 });
+  });
+  it("a book not stored yet starts where its record says", async () => {
+    await seed(null, []);
+    await DB.saveBook({ ...book, lastPage: 2 }, []);
+    expect(await stored()).toMatchObject({ lastPage: 2 });
+  });
+  it("a place given with the record is stored with it, also on a page stored by the same save", async () => {
+    await seed(book);
+    const pageIds = ["a", "b", "new", "c"], at = { bookId: "placed", pageId: "new", updated: 5, pageIds };
+    await DB.saveBook({ ...book, pageIds, lastPage: 0, updated: 5 }, [{ page: page("new"), base: undefined }], at);
+    expect(await stored()).toEqual({ ...book, pageIds, lastPage: 2, updated: 5 });
+  });
+  it("a place on a page that is deleted by the same save, missing or foreign leaves the book where it was", async () => {
+    await seed(book, [page("a"), page("b"), page("c"), page("foreign", { bookId: "another" })]);
+    const record = { ...book, pageIds: ["b", "c"], lastPage: 1 };
+    const deleted = { page: page("a", { deleted: { until: 9, index: 0 } }), base: "a1" };
+    for (const pageId of ["a", "gone", "foreign"]) {
+      await DB.saveBook(record, [deleted], { bookId: "placed", pageId, updated: 5 });
+      expect(await stored(), pageId).toEqual({ ...record, lastPage: 0 });
+    }
+    await DB.del("pages", "foreign");
+  });
+  it("pages saved without the record take a place along and change nothing else in the book", async () => {
+    await seed(book);
+    await DB.saveBook(null, [{ page: page("a", { text: "Edited" }), base: "a1" }]);
+    expect(await stored()).toEqual(book);
+    await DB.saveBook(null, [{ page: page("a", { text: "Edited" }), base: "a1" }], { bookId: "placed", pageId: "c", updated: 5 });
+    expect(await stored()).toEqual({ ...book, lastPage: 2, updated: 5 });
+    await seed(null);
+    await DB.saveBook(null, [], { bookId: "placed", pageId: "c", updated: 5 });
+    expect(await stored(), "and never create it").toBeUndefined();
   });
 });
 

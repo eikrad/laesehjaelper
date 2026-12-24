@@ -13,17 +13,17 @@ const ids = () => { n++; return { book: `book-${n}`, page: (i: number) => `book-
 /** The real device storage (on the in-memory IndexedDB), with writes that a test can hold or fail. */
 function deviceStorage() {
   const held: (() => void)[] = [];
-  const state = { failing: false, holding: false, writes: 0 };
+  const state = { failing: false, failingPlaces: false, holding: false, writes: 0 };
   const store: LibraryStore<TestPage, TestBook, TestRecord> = {
-    async write(book, pages) {
+    async write(book, pages, at) {
       state.writes++;
       if (state.holding) await new Promise<void>(release => held.push(release));
       if (state.failing) throw new Error("QuotaExceededError");
-      return DB.saveBook(book, pages);
+      return DB.saveBook(book, pages, at);
     },
     async keepPlace(bookId, place, checked) {
       if (state.holding) await new Promise<void>(release => held.push(release));
-      if (state.failing) throw new Error("QuotaExceededError");
+      if (state.failing || state.failingPlaces) throw new Error("QuotaExceededError");
       return DB.keepPlace(bookId, place, checked && { id: checked.id, revision: checked.revision });
     },
     async remove(pageIds, bookId) {
@@ -307,14 +307,49 @@ describe("Library", () => {
     expect([await storedPage(first.id), (await storedPage(second.id))?.text, (await storedBook(book.id))?.lastPage]).toEqual([newer, "Edited", 1]);
   });
 
-  it("a book record saved later has its own place", async () => {
+  it("a book record saved later takes the waiting place along, and no other", async () => {
     const { library, storage, first, second, book } = await storedPages();
     storage.state.failing = true;
     await library.keepPlace(book.id, { pageId: second.id, updated: 5 }).catch(() => {});
     storage.state.failing = false;
-    await library.saveBook({ ...book, lastPage: 0 });
+    await library.saveBook({ ...book, title: "New", lastPage: 0 });
+    expect(await storedBook(book.id)).toMatchObject({ title: "New", lastPage: 1 });
+    await DB.keepPlace(book.id, { pageId: first.id, updated: 6 });   // From another tab.
     await library.save(first);
-    expect((await storedBook(book.id))?.lastPage).toBe(0);
+    expect((await storedBook(book.id))?.lastPage, "stored once").toBe(0);
+  });
+
+  it("stores the place chosen last after a title and a place both failed to save", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.state.failing = true;
+    await library.saveBook({ ...book, title: "New", lastPage: 0 }, [], { pageId: first.id, updated: 5 });
+    await library.keepPlace(book.id, { pageId: second.id, updated: 6 }).catch(() => {});
+    storage.state.failing = false;
+    await library.save(first);
+    expect(await storedBook(book.id)).toMatchObject({ title: "New", lastPage: 1 });
+  });
+
+  it("a turn that saves what failed before brings its own place, also when the place alone is refused then", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.state.failing = true;
+    await library.saveBook({ ...book, title: "New" }, [], { pageId: first.id, updated: 5 });
+    storage.state.failing = false; storage.state.failingPlaces = true;
+    await library.keepPlace(book.id, { pageId: second.id, updated: 6 }).catch(() => {});
+    expect(await storedBook(book.id)).toMatchObject({ title: "New", lastPage: 1 });
+    expect(library.hasUnsaved()).toBe(false);
+  });
+
+  it("a save never takes along a position chosen after it", async () => {
+    const { library, storage, first, second, book } = await storedPages();
+    storage.hold();
+    const title = library.saveBook({ ...book, title: "New" }), place = library.keepPlace(book.id, { pageId: second.id, updated: 6 });
+    await settle(); storage.next(); await title;
+    expect(await storedBook(book.id)).toMatchObject({ title: "New", lastPage: 0 });
+    await expect.poll(() => storage.waiting()).toBe(1);
+    storage.state.failing = true; storage.release(); await place.catch(() => {});
+    storage.state.failing = false;
+    await library.save(first);
+    expect((await storedBook(book.id))?.lastPage).toBe(1);
   });
 
   it("saves unsaved changes before a check, and checks nothing while they cannot be saved", async () => {
