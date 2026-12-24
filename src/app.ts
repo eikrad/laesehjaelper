@@ -417,9 +417,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
     if (S.gate === "an") $("editBookBtn").setAttribute("aria-describedby", "gateHold"); else $("editBookBtn").removeAttribute("aria-describedby");
     // Checking compares the text with the photo, so the photo is always there (#208).
-    $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
+    $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking() && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
-    $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing && !checking);
+    $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing && !checking());
     // Showing or hiding the original page only applies to text view. In book-page view,
     // the page itself is the image; use the eye button to compare it.
     $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side" || !!book?.demo;
@@ -467,7 +467,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (on) { closeEditEntry(); $("setClose").focus(); }
     else if (wasOpen) {
       $(returnAdult ? (view === "read" ? "editBookBtn" : "bookMenuBtn") : "setBtn").focus();
-      if (checking) { taps.hide(); renderPageTools(); }   // The page is in view again: it must be seen before a tap counts.
+      if (checking()) { taps.hide(); renderPageTools(); }   // The page is in view again: it must be seen before a tap counts.
     }
   }
   // From 840 px the settings are a panel beside the page (CSS), not a sheet over it.
@@ -624,7 +624,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Pages waiting for or in recognition. They outlive leaving their book, and reopening it reuses them. */
   function recognitionPages(): Page[] { return recognition.pages(); }
   function newBook(demo = false) {
-    closeEditEntry(); showCheck(false); hideUndo(); waitingMessage = null;
+    closeEditEntry(); showScreen({ kind: "overview" }); hideUndo(); waitingMessage = null;
     // Pages still to be recognised keep their images; the scheduler lets them go when they are done.
     // Unsaved pages keep theirs too: reopening the book shows them again.
     const recognising = new Set(recognitionPages());
@@ -679,7 +679,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (newer === undefined) {
       renderThumbStatus(pg);
       // A message on screen is worth more than this one: Undo after deleting a page, or a full device.
-      if (!checking && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
+      if (!checking() && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
       return;
     }
     // Another tab has changed the page: the adult has not seen that text yet.
@@ -881,16 +881,19 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // doi:10.1080/10409289.2025.2571978.
   // Check text is the selected page's main action (#207); the secondary tools share its Page menu.
   /** The check view (#208): the workshop shows the selected page's photo with its text, instead of the typeset page. */
-  let checking = false;
-  /** Open or leave the check view. The caller draws the page: a book may be changing meanwhile. */
-  function showCheck(on: boolean) {
-    checking = on;
-    document.body.classList.toggle("checking", on);
+  type WorkshopScreen = { kind: "overview" } | { kind: "check" };
+  /** What the workshop shows. Every change of screen is a new object, also to the same kind of screen. */
+  let workshopScreen: WorkshopScreen = { kind: "overview" };
+  const checking = () => workshopScreen.kind === "check";
+  /** Change the workshop's screen. The caller draws the page: a book may be changing meanwhile. */
+  function showScreen(next: WorkshopScreen) {
+    workshopScreen = next;
+    document.body.classList.toggle("checking", checking());
     setMoving(false);
-    if (on) { comparing = false; setCompareBtn(); }
+    if (checking()) { comparing = false; setCompareBtn(); }
   }
   // The focus stays on the button: in the text field, the on-screen keyboard would cover the photo.
-  $("checkTextBtn").onclick = () => { showCheck(!checking); render(); window.scrollTo(0, 0); };
+  $("checkTextBtn").onclick = () => { showScreen({ kind: checking() ? "overview" : "check" }); render(); window.scrollTo(0, 0); };
   /** The page whose new text is being stored right now: the text on screen is out of date (see reprocessBook). */
   let replacing: Page | null = null;
   const taps = createTapGuard<Page>(() => performance.now());
@@ -898,23 +901,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function renderCheckActions(pg: Page | undefined, canCrop: boolean) {
     const group = $("checkActions"), confirm = pg?.status === "done";
     const focused = group.contains(document.activeElement) && document.activeElement !== $("checkCrop");
-    group.hidden = !checking || !pg;
+    group.hidden = !checking() || !pg;
     $<HTMLButtonElement>("checkCrop").disabled = !canCrop;
     $("checkNext").hidden = !confirm; $("checkSkip").hidden = confirm;
     if (focused) $(confirm ? "checkNext" : "checkSkip").focus();   // One takes the other's place.
-    if (checking && pg) taps.show(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip"); else taps.hide();
+    if (checking() && pg) taps.show(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip"); else taps.hide();
   }
   /** Go on from the page being checked: to the next one, or after the last to the book's overview. */
   function passPage(confirm: boolean) {
     // The settings sheet covers the photo and the text: uncover them first, and check nothing.
     if (settingsOpen() && !sidePanel()) { showSettings(false); return; }
     const pg = pages[cur];
-    if (!checking || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
+    if (!checking() || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
     // A job that is already running must not replace the text the adult has just checked, though.
     if (confirm) touchPage(pg);
     const next = nextToCheck(pages, cur);
-    if (next === null) showCheck(false); else cur = next;
+    if (next === null) showScreen({ kind: "overview" }); else cur = next;
     if (confirm) saveCheck(pg); else savePlace();
     render(); window.scrollTo(0, 0);
     if (next !== null) return;
@@ -955,9 +958,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pageMenuButton.disabled = !pg;
     // While checking, the same button leads back, also from a page that is not recognised yet.
     const toggle = $<HTMLButtonElement>("checkTextBtn");
-    if (checking) toggle.disabled = false;
-    toggle.dataset.t = checking ? "backToBook" : "editSummary"; toggle.textContent = t(toggle.dataset.t);
-    const position = $("checkPage"), where = checking && pg ? `${t("page")} ${t("pageOf", { a: cur + 1, b: pages.length })}` : "";
+    if (checking()) toggle.disabled = false;
+    toggle.dataset.t = checking() ? "backToBook" : "editSummary"; toggle.textContent = t(toggle.dataset.t);
+    const position = $("checkPage"), where = checking() && pg ? `${t("page")} ${t("pageOf", { a: cur + 1, b: pages.length })}` : "";
     position.hidden = !where;
     if (position.textContent !== where) position.textContent = where;   // Announced only when the page changes.
     renderCheckActions(pg, actions.crop);
@@ -1198,7 +1201,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $<HTMLButtonElement>("moveBtn").classList.toggle("on", on);
   }
   /** Text boxes are on the typeset page: tools for them first leave the check view. */
-  const showTypeset = () => { if (checking) { showCheck(false); render(); } };
+  const showTypeset = () => { if (checking()) { showScreen({ kind: "overview" }); render(); } };
   $<HTMLButtonElement>("moveBtn").onclick = () => {
     showTypeset();
     setMoving(!moving);
@@ -1208,7 +1211,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur]; if (!pg?.paras) return;
     pg.manualEdits = true; touchPage(pg);
     pg.paras.forEach(pa => { delete pa.place; });
-    savePage(pg); if (checking) showCheck(false); render();
+    savePage(pg); if (checking()) showScreen({ kind: "overview" }); render();
   };
   /** Current box bounds in image coordinates, converted from its percentage position. */
   function boxRect(el: HTMLElement, W: number, H: number) {
@@ -1500,7 +1503,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     renderSampleBar();
     if (!$("app").hidden) syncLocation();
     // A page that is not ready shows its status in place of the text.
-    const editing = checking && pg?.status === "done";
+    const editing = checking() && pg?.status === "done";
     $("edit").hidden = !editing;
     $("reader").hidden = editing;
     if (!pg) { showStatus(t("noText")); renderThumbs(); return; }
@@ -1513,7 +1516,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $<HTMLButtonElement>("prev").disabled = $<HTMLButtonElement>("edgePrev").disabled = !turnTo("prev");
     $<HTMLButtonElement>("next").disabled = $<HTMLButtonElement>("edgeNext").disabled = !turnTo("next");
     if (pg.img) $<HTMLImageElement>("origImg").src = pg.img;
-    const pageView = pg.status === "done" && isPageMode(pg) && !comparing && !checking;
+    const pageView = pg.status === "done" && isPageMode(pg) && !comparing && !checking();
     if (!pageView) setMoving(false);
     stopSpeech();
     renderTogether();
@@ -1626,8 +1629,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     box.append(add);
     if (focused >= 0) steps()[focused]?.focus({ preventScroll: true });
     box.scrollTo(scrollLeft, scrollTop);
-    if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking) return;
-    revealed = { pg: pages[cur], at: cur, checking };
+    if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking()) return;
+    revealed = { pg: pages[cur], at: cur, checking: checking() };
     revealSelected();
   }
   function setThumbStatus(b: HTMLElement, pg: Page) {
@@ -1684,7 +1687,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $<HTMLTextAreaElement>("text").oninput = e => {
     const pg = pages[cur]; if (!pg) return;
     // Only the check view changes the page: a browser restoring form fields may report input while it is closed.
-    if (!checking) return;
+    if (!checking()) return;
     // Capture the page and value immediately: render() replaces the textarea when turning pages.
     pg.manualEdits = true; touchPage(pg); taps.edited(pg, pg.changeVersion || 0);
     // New manual text is usable now; an older queued or running OCR attempt must not replace it.
@@ -2532,7 +2535,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     view = mode; atEnd = false;
     document.body.classList.toggle("reading", view === "read");
     $("adultUiLanguage").append($("uiLang"));
-    closeEditEntry(); closeBookDialogs(); showCheck(false); showSettings(false);
+    closeEditEntry(); closeBookDialogs(); showScreen({ kind: "overview" }); showSettings(false);
     setReadingMode(false);
     document.body.classList.toggle("workshop", view === "workshop");
     comparing = false; setCompareBtn();
@@ -2575,7 +2578,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function showShelf() {
     closeEditors();
     wake.keepOn(false);
-    stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showCheck(false); hideUndo();
+    stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showScreen({ kind: "overview" }); hideUndo();
     document.body.classList.remove("workshop", "reading"); setReadingMode(false);
     $("shelfUiLanguage").append($("uiLang"));
     $("app").hidden = true; $("start").hidden = false; $("dock").hidden = true; showSettings(false);
@@ -2600,7 +2603,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function enterWorkshop(correct = false) {
     if (!book) return;
     show(nav.go({ to: "workshop", bookId: book.id, pageId: pages[cur]?.id }));
-    if (correct && pages[cur]?.status === "done") { showCheck(true); render(); $<HTMLTextAreaElement>("text").focus(); }
+    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check" }); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
   // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).
