@@ -296,26 +296,33 @@ test("A single-page job queued behind a book job cannot overwrite a newer correc
   await expect(page.locator("#reader")).toContainText("En nyere rettelse før sidens tur.");
 });
 
-test("Recognising the whole book keeps the crop the device has when a new one cannot be made ready", async ({ page }) => {
-  await fakeRecognition(page);
-  await seedBatch(page);
-  const size = () => page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
-    const r = db.transaction("pages").objectStore("pages").get("recognised-0");
-    await new Promise(resolve => { r.onsuccess = resolve; }); db.close();
-    return (r.result as { inputBlob?: Blob }).inputBlob?.size;
+for (const action of ["recropBtn", "replacePhotoBtn"] as const) {
+  test(`Recognising the whole book keeps the text and pictures the device has when new ones cannot be made ready (${action})`, async ({ page }) => {
+    await fakeRecognition(page);
+    await seedBatch(page);
+    const stored = () => page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+      const r = db.transaction("pages").objectStore("pages").get("recognised-0");
+      await new Promise(resolve => { r.onsuccess = resolve; }); db.close();
+      const p = r.result as { text: string; inputBlob?: Blob; photoBlob?: Blob };
+      return { text: p.text, crop: p.inputBlob?.size ?? 0, photo: p.photoBlob?.size ?? 0 };
+    });
+    const before = await stored();
+    await pageAction(page, action, 0);
+    if (action === "replacePhotoBtn") {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+      await chooser.setFiles(fixture("side-overskrift.jpg"));
+    }
+    await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+    await failEncoding(page); await failWrites(page);   // The new pictures reach neither a file nor the device.
+    await page.click("#cropWhole");
+    await expect(page.locator(".thumb .recognition").first()).toHaveText("Ready");
+    await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+    await storageWorks(page);
+    await bookAction(page, "reprocessBookBtn");
+    await page.click("#batchStart");
+    await expect(page.locator("#batchResults")).toContainText("Page 1: Failed; previous content kept", { timeout: 10_000 });
+    expect(Math.min(before.text.length, before.crop, before.photo)).toBeGreaterThan(0);
+    expect(await stored()).toEqual(before);
   });
-  const before = await size();
-  await pageAction(page, "recropBtn", 0);
-  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
-  await failEncoding(page); await failWrites(page);   // The new crop reaches neither a file nor the device.
-  await page.click("#cropWhole");
-  await expect(page.locator(".thumb .recognition").first()).toHaveText("Ready");
-  await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
-  await storageWorks(page);
-  await bookAction(page, "reprocessBookBtn");
-  await page.click("#batchStart");
-  await expect(page.locator("#batchResults")).toContainText("Page 1: Failed; previous content kept", { timeout: 10_000 });
-  expect(before).toBeGreaterThan(0);
-  expect(await size()).toBe(before);
-});
+}

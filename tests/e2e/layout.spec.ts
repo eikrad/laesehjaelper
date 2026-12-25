@@ -727,7 +727,7 @@ test("The message that a book could not be deleted fits the screen beside Undo i
   await page.locator(".book").click();
   await openWorkshop(page);
   await failWrites(page, "books", ["delete"]);
-  const { width } = page.viewportSize()!, toast = page.locator("#toast"), notice = page.locator("#deleteNotice");
+  const { width } = page.viewportSize()!, toast = page.locator("#toast"), notice = page.locator("#notices");
   for (const lang of ["de", "da", "en"]) {
     await setUiLanguage(page, lang);
     await pageAction(page, "deletePageBtn", 0);
@@ -740,6 +740,27 @@ test("The message that a book could not be deleted fits the screen beside Undo i
     await toast.locator("button").click();
     await expect(page.locator("#thumbs .thumb")).toHaveCount(4);
     await expect(notice).toBeEmpty({ timeout: 15_000 });
+  }
+});
+
+test("The storage warning fits the screen beside the message about a check in every language", async ({ page }) => {
+  await seedBooks(page, [{ id: "full", title: "Sider", texts: ["En side.", "To sider.", "Tre sider.", "Fire sider."] }]);
+  await page.locator(".book").click();
+  const { width } = page.viewportSize()!, toast = page.locator("#toast"), notice = page.locator("#notices");
+  for (const lang of ["de", "da", "en"]) {
+    await setUiLanguage(page, lang);
+    await checkText(page);
+    await failWrites(page, "all");
+    await page.waitForTimeout(600);   // Taps right after a page appears do not count.
+    await page.locator(".thumb > button").nth(1).click();
+    await expect(notice.locator("p")).toHaveCount(1);
+    await page.waitForTimeout(600);
+    await page.click("#checkNext");
+    await expect(toast).toHaveClass(/show/);
+    const box = (await notice.boundingBox())!;
+    expect([box.x >= 0, box.x + box.width <= width, await sidewaysScroll(page)], lang).toEqual([true, true, 0]);
+    expect(overlap(box, (await toast.boundingBox())!), `${lang}: both can be read`).toBe(false);
+    await page.reload();   // The warning comes once until then.
   }
 });
 
