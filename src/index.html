@@ -584,11 +584,11 @@ body.focus .together { display: none !important; }
 /* While reading, Undo sits above the reading bar: at the top it would cover the adult entry and its questions on a phone (#203). */
 body.reading .toast:has(#toastAction:not([hidden])) { top: auto; bottom: calc(var(--reading-controls-height, 64px) + 12px); }
 #toastAction { pointer-events: auto; min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; white-space: nowrap; flex: none; }
-/* Below the toast, so that both can be read. Most deletions are done at once: only one that takes a while is shown. */
-.delete-notice { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: 90vw; pointer-events: none; z-index: 30; }
-.delete-notice p { margin: 0; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 16px; font-size: 15px; overflow-wrap: anywhere; animation: delete-notice .2s .5s backwards; }
-.delete-notice p.failed { animation: none; }
-@keyframes delete-notice { from { opacity: 0; } }
+/* Below the toast, so that both can be read, and above the crop screen. Most deletions are done at once: only one that takes a while is shown. */
+.notices { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: 90vw; pointer-events: none; z-index: 41; }
+.notices p { margin: 0; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 16px; font-size: 15px; overflow-wrap: anywhere; animation: notice .2s .5s backwards; }
+.notices p.failed { animation: none; }
+@keyframes notice { from { opacity: 0; } }
 [hidden] { display: none !important; }
 /* A name for screen readers where the picture already says it. */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1207,8 +1207,8 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
     </div>
   </div>
 </div>
-<!-- What becomes of deleting a book. On its own, so that it stays while the adult goes elsewhere and leaves Undo in reach. -->
-<div class="delete-notice" id="deleteNotice" role="status"></div>
+<!-- What becomes of deleting a book, and that nothing can be stored. On its own, so that it stays while the adult goes elsewhere and leaves Undo in reach. -->
+<div class="notices" id="notices" role="status"></div>
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="toastAction" type="button" hidden></button></div>
 
 <script src="tesseract.min.js"></script>

@@ -529,6 +529,18 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const button = $<HTMLButtonElement>("toastAction"); button.hidden = true; button.onclick = null;
   }
 
+  /** A message of its own, beside the toast: it takes neither Undo nor another message away, and stays when the adult goes elsewhere. */
+  function notice(text: string, className = "") {
+    const p = document.createElement("p"); p.textContent = text; p.className = className;
+    $("notices").append(p); return p;
+  }
+  function failureNotice(text: string) { const p = notice(text, "failed"); setTimeout(() => p.remove(), 10_000); }
+  /** Run `tell` once no dialog is open: screen readers do not read what is outside it. */
+  function afterDialogs(tell: () => void) {
+    const dialog = document.querySelector("dialog:modal");
+    if (dialog) dialog.addEventListener("close", () => afterDialogs(tell), { once: true }); else tell();
+  }
+
   /** What is to be said about a page once Undo is over; Undo must stay in reach for its whole time. */
   let waitingMessage: (() => void) | null = null;
   function tellAboutPage(pg: Page, key: string, more = "") {
@@ -554,10 +566,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   let storageWarned = false;
   const storageFail = (e: unknown) => {
     console.error(e);
-    if (storageWarned) return;
-    // Told after Undo as well: right now it would take the button away, and with it the page.
-    waitingMessage ??= () => { storageWarned = true; toast(t("noStorage")); };
-    if ($("toastAction").hidden) tellWaiting();
+    // Told once, when it can be seen: several saves may have failed by the time a dialog closes.
+    if (!storageWarned) afterDialogs(() => { if (!storageWarned) { storageWarned = true; failureNotice(t("noStorage")); } });
   };
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -695,7 +705,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { newer = await keepPlace({ pg, current }); } catch (e) { console.error(e); tellAboutPage(pg, "checkNotSaved"); return; }
     if (newer === undefined) {
       renderThumbStatus(pg);
-      // A message on screen is worth more than this one: Undo after deleting a page, or a full device.
+      // A message on screen is worth more than this one: Undo after deleting a page, or a check that failed.
       if (view === "workshop" && workshopScreen.kind === "overview" && pages.includes(pg) && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
       return;
     }
@@ -903,29 +913,21 @@ const Lib = { detectFrame, warpPage, orderCorners };
     for (const el of document.querySelectorAll<HTMLElement>(".title-edit, .book-menu, #finish, #checkNotice, #thumbs, .page-toolbar, #edit, #checkActions, #together, #toastAction")) el.inert = on;
     $("reader").inert = on && view === "workshop";   // Its text boxes can be moved there.
   }
-  function deleteNotice(text: string, className = "") {
-    const p = document.createElement("p"); p.textContent = text; p.className = className;
-    $("deleteNotice").append(p); return p;
-  }
-  /** Run `tell` once no dialog is open: screen readers do not read what is outside it. */
-  function afterDialogs(tell: () => void) {
-    const dialog = document.querySelector("dialog:modal");
-    if (dialog) dialog.addEventListener("close", () => afterDialogs(tell), { once: true }); else tell();
-  }
   async function deleteBook() {
     if (!book) return;
     const gone = book, all = [...pages];
     if (!gone.demo) {
       if (undoable?.bookId === gone.id) all.push(undoable.pg);   // Undo stays: the book may have to.
       deleting.add(gone.id); guardDeleting();
+      photoRequest = null; photoBatches.cancel();   // A photo not accepted yet comes too late, as after leaving the book.
       const title = gone.title || t("untitled"), exit = $("readBookBtn");
-      const notice = deleteNotice(t("deletingBook", { title }));
+      const progress = notice(t("deletingBook", { title }));
       exit.focus({ preventScroll: true });   // The menu it was in takes no input now.
       const deleted = await library.removeBook(gone, all).then(() => true, e => { console.error(e); return false; });
-      deleting.delete(gone.id); guardDeleting(); notice.remove();
+      deleting.delete(gone.id); guardDeleting(); progress.remove();
       if (!deleted) {
         // Told every time, wherever the adult is now: the book they wanted gone is still on the device.
-        afterDialogs(() => { const failed = deleteNotice(t("bookNotDeleted", { title }), "failed"); setTimeout(() => failed.remove(), 10_000); });
+        afterDialogs(() => failureNotice(t("bookNotDeleted", { title })));
         if (document.activeElement === exit) $("bookMenuBtn").focus({ preventScroll: true });
         return;
       }

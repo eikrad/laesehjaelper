@@ -572,7 +572,7 @@ for (const change of ["renamed", "deleted"] as const) {
     await checkText(page);
     await failWrites(page, "books");
     await step(page, 2).click();
-    await expect(page.locator("#toast")).toHaveClass(/show/);   // The device refused it.
+    await expect(page.locator("#notices")).toHaveText("Bøgerne kan ikke gemmes i denne browser.");   // The device refused it.
     await storageWorks(page);
     const other = await secondTab(page);
     if (change === "renamed") {
@@ -596,22 +596,20 @@ for (const change of ["renamed", "deleted"] as const) {
   });
 }
 
-test("Changing the title does not move the reading position another tab has saved", async ({ page }) => {
+test("Changing the title or the page order does not move the reading position another tab has saved", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
-  await openWorkshop(page);
+  await openWorkshop(page); await step(page, 2).click();
   const other = await secondTab(page);
   await openWorkshop(other); await step(other, 3).click();
   await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
   await page.fill("#bookTitle", "Ny titel");
   await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
   expect(await storedBook(page)).toMatchObject({ lastPage: 2 });
-  await pageAction(page, "pageLaterBtn", 0);
-  await expect.poll(async () => (await storedBook(page)).pageIds[0], "a new order as well").toBe("recognised-1");
-  await step(other, 3).click();
-  await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
+  await pageAction(page, "pageLaterBtn");   // Past the page the other tab has open.
+  await expect.poll(() => storedBook(page), "still open on that page").toMatchObject({ pageIds: ["recognised-0", "recognised-2", "recognised-1"], lastPage: 1 });
   // What moves the place itself stores it: the page after the one deleted.
   await step(page, 1).click(); await pageAction(page, "deletePageBtn");
-  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-0", "recognised-2"], lastPage: 0 });
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-2", "recognised-1"], lastPage: 0 });
 });
 
 test("A deletion that could not be saved is saved whole when checking goes on, so Undo works after a reload", async ({ page }) => {
