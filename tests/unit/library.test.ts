@@ -4,7 +4,7 @@ import { DB } from "../../src/db";
 import { createLibrary, type LibraryStore } from "../../src/library";
 
 interface TestPage { id: string; bookId: string; text: string; revision?: string; recognition?: string; checked?: boolean }
-interface TestBook { id: string; title: string; pageIds: string[]; lastPage?: number; placed?: number }
+interface TestBook { id: string; title: string; pageIds: string[]; lastPage?: number }
 type TestRecord = TestPage;
 
 let n = 0, revisions = 0;
@@ -256,7 +256,7 @@ describe("Library", () => {
     expect(await library.keepPlace(book.id, { pageId: second.id, updated: 5 }, { pg: first, current: always })).toBeUndefined();
     expect(first.checked).toBe(true);
     expect(await storedPage(first.id)).toMatchObject({ text: "Edited", checked: true, revision: first.revision });
-    expect(await storedBook(book.id)).toEqual({ ...book, lastPage: 1, placed: 5, updated: 5 });
+    expect(await storedBook(book.id)).toEqual({ ...book, lastPage: 1, updated: 5 });
   });
 
   it("does not check a page that another tab changed or deleted, nor one that has changed here", async () => {
@@ -291,42 +291,9 @@ describe("Library", () => {
     storage.state.failing = true;
     await library.keepPlace(book.id, { pageId: second.id, updated: 5 }).catch(() => {});
     storage.state.failing = false;
-    await library.saveBook({ ...book, lastPage: 0, placed: 6 });
+    await library.saveBook({ ...book, lastPage: 0 });
     await library.save(first);
     expect((await storedBook(book.id))?.lastPage).toBe(0);
-  });
-
-  it("stores the place chosen last after a title and a place both failed to save", async () => {
-    const { library, storage, first, second, book } = await storedPages();
-    storage.state.failing = true;
-    await library.saveBook({ ...book, title: "New", lastPage: 0, placed: 5 });
-    await library.keepPlace(book.id, { pageId: second.id, updated: 6 }).catch(() => {});
-    storage.state.failing = false;
-    await library.save(first);
-    expect(await storedBook(book.id)).toMatchObject({ title: "New", lastPage: 1 });
-  });
-
-  it("a place the device refused does not replace a later one from another tab", async () => {
-    const { library, storage, first, second, book } = await storedPages();
-    storage.state.failing = true;
-    await library.keepPlace(book.id, { pageId: second.id, updated: 6 }).catch(() => {});
-    storage.state.failing = false;
-    await DB.keepPlace(book.id, { pageId: first.id, updated: 7 });
-    await library.save(second);
-    expect((await storedBook(book.id))?.lastPage).toBe(0);
-  });
-
-  it("a place refused before is still stored before a newer one, so a page another tab's list has lost is put back", async () => {
-    const { library, storage, first, second, book } = await storedPages();
-    const added: TestPage = { id: `${book.id}-added`, bookId: book.id, text: "added" };
-    await library.saveBook({ ...book, pageIds: [...book.pageIds, added.id] }, [added]);
-    await DB.saveBook({ ...book, title: "From another tab" }, []);   // It never saw the new page.
-    storage.state.failing = true;
-    await library.save(first);
-    await library.keepPlace(book.id, { pageId: added.id, updated: 5 }).catch(() => {});
-    storage.state.failing = false;
-    await library.keepPlace(book.id, { pageId: second.id, updated: 6 });
-    expect(await storedBook(book.id)).toMatchObject({ title: "From another tab", pageIds: [first.id, second.id, added.id], lastPage: 1 });
   });
 
   it("saves unsaved changes before a check, and checks nothing while they cannot be saved", async () => {

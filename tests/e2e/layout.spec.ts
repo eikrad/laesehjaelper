@@ -743,6 +743,43 @@ test("The message that a book could not be deleted fits the screen beside Undo i
   }
 });
 
+test("Undo stays in sight under every message about failures, also on a phone held sideways", async ({ page }) => {
+  const own = page.viewportSize()!, sizes = own.width < 600 ? [own, { width: 640, height: 360 }] : [own];
+  const title = "En bog med en ganske lang titel om en bjørn i skoven", undo = page.locator("#toastAction"), notices = page.locator("#notices p");
+  await seedBooks(page, [{ id: "kept", title: "Kort", texts: ["En side.", "To sider.", "Tre sider."] }]);
+  await page.locator(".book").click();
+  await openWorkshop(page);
+  await page.clock.install(); await page.clock.pauseAt(new Date(Date.now() + 60_000));   // Undo and the messages stay as long as it takes.
+  await pageAction(page, "deletePageBtn", 0);
+  await expect(undo).toBeVisible();
+  await failWrites(page, "all", ["put", "delete"]);
+  await page.fill("#bookTitle", title); await page.clock.fastForward(1_000);
+  await expect(notices).toHaveCount(1);
+  for (let i = 0; i < 3; i++) {
+    await bookAction(page, "delBookBtn"); await page.click("#delBookBtn");
+    await expect(notices.last()).toHaveText(`„${title}“ kunne ikke slettes. Bogen er her stadig.`);
+  }
+  await expect(notices, "the storage warning, and one about this book").toHaveCount(2);
+  for (const place of ["the workshop", "reading"]) {
+    if (place === "reading") await page.click("#readBookBtn");
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const box = (await undo.boundingBox())!, others = (await notices.evaluateAll(ps => ps.map(p => p.getBoundingClientRect().toJSON()))) as typeof box[];
+      expect(others.filter(other => overlap(box, other)), `${size.width}×${size.height}, ${place}: nothing lies on it`).toEqual([]);
+    }
+  }
+  // Many more, as for several books: they reach Undo, and it lies on top of them.
+  await page.locator("#notices").evaluate(el => { for (let i = 0; i < 30; i++) el.append(el.lastElementChild!.cloneNode(true)); });
+  await page.addStyleTag({ content: "#notices * { pointer-events: auto !important; }" });   // So that they count in the next line.
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const there = await undo.evaluate(el => { const b = el.getBoundingClientRect(); return document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2).map(e => e.id || e.className); });
+    expect([there[0], there.includes("failed")], `${size.width}×${size.height}: on top`).toEqual(["toastAction", true]);
+  }
+  await undo.click();
+  await expect(page.locator("#count")).toContainText("/ 3");
+});
+
 test("The storage warning fits the screen beside the message about a check in every language", async ({ page }) => {
   await seedBooks(page, [{ id: "full", title: "Sider", texts: ["En side.", "To sider.", "Tre sider.", "Fire sider."] }]);
   await page.locator(".book").click();

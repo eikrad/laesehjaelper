@@ -584,8 +584,9 @@ body.focus .together { display: none !important; }
 /* While reading, Undo sits above the reading bar: at the top it would cover the adult entry and its questions on a phone (#203). */
 body.reading .toast:has(#toastAction:not([hidden])) { top: auto; bottom: calc(var(--reading-controls-height, 64px) + 12px); }
 #toastAction { pointer-events: auto; min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; white-space: nowrap; flex: none; }
-/* Below the toast, so that both can be read, and above the crop screen. Most deletions are done at once: only one that takes a while is shown. */
-.notices { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: 90vw; pointer-events: none; z-index: 41; }
+/* Below the toast, so that both can be read. However many there are, Undo lies on top. Most deletions are done at once: only one that takes a while is shown. */
+.notices { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: 90vw; pointer-events: none; z-index: 29; }
+.crop:not([hidden]) ~ .notices { z-index: 41; }
 .notices p { margin: 0; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 16px; font-size: 15px; overflow-wrap: anywhere; animation: notice .2s .5s backwards; }
 .notices p.failed { animation: none; }
 @keyframes notice { from { opacity: 0; } }

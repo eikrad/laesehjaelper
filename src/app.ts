@@ -122,7 +122,7 @@ interface Page {
   cleanBlob?: Blob | null;
 }
 interface Book {
-  id: string; title: string; pageIds: string[]; lastPage: number; placed?: number; cover: string | null;
+  id: string; title: string; pageIds: string[]; lastPage: number; cover: string | null;
   created: number; updated?: number; demo?: boolean;
   /** The language its photos are read in (#266); missing in books stored before, see bookLanguage. */
   lang?: string;
@@ -529,12 +529,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const button = $<HTMLButtonElement>("toastAction"); button.hidden = true; button.onclick = null;
   }
 
-  /** A message of its own, beside the toast: it takes neither Undo nor another message away, and stays when the adult goes elsewhere. */
-  function notice(text: string, className = "") {
-    const p = document.createElement("p"); p.textContent = text; p.className = className;
+  /**
+   * A message of its own, beside the toast: it takes neither Undo nor another message away, and stays when the adult
+   * goes elsewhere. It replaces an earlier one `about` the same thing, as a new element, so that it is read out again.
+   */
+  function notice(about: string, text: string, className = "") {
+    const p = document.createElement("p"); p.textContent = text; p.className = className; p.dataset.about = about;
+    for (const old of $("notices").querySelectorAll("p")) if (old.dataset.about === about) old.remove();
     $("notices").append(p); return p;
   }
-  function failureNotice(text: string) { const p = notice(text, "failed"); setTimeout(() => p.remove(), 10_000); }
+  function failureNotice(about: string, text: string) { const p = notice(about, text, "failed"); setTimeout(() => p.remove(), 10_000); }
   /** Run `tell` once no dialog is open: screen readers do not read what is outside it. */
   function afterDialogs(tell: () => void) {
     const dialog = document.querySelector("dialog:modal");
@@ -567,7 +571,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const storageFail = (e: unknown) => {
     console.error(e);
     // Told once, when it can be seen: several saves may have failed by the time a dialog closes.
-    if (!storageWarned) afterDialogs(() => { if (!storageWarned) { storageWarned = true; failureNotice(t("noStorage")); } });
+    if (!storageWarned) afterDialogs(() => { if (!storageWarned) { storageWarned = true; failureNotice("storage", t("noStorage")); } });
   };
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -582,7 +586,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // The library saves pages with their book record and keeps unsaved pages (src/library.ts).
   const library = createLibrary<Page, Book, PageRecord>({
     store: {
-      write: DB.saveBook,
+      write: (b, changes) => DB.saveBook(b, changes),
       keepPlace: (bookId, place, pg) => DB.keepPlace<PageRecord>(bookId, place, pg && { id: pg.id!, revision: pg.revision }),
       remove: DB.remove,
     },
@@ -653,18 +657,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   let persistAsked = false;
   const pageIds = () => pages.map(p => p.id).filter((id): id is string => !!id);
-  /** The time for a page chosen now: later than any this tab knows of, also if the clock was put back. */
-  const choiceTime = (b: Book) => Math.max(Date.now(), (b.placed ?? 0) + 1);
-  /**
-   * Save the book record, together with pages that must be stored with it (a newly accepted photo). `moved`: the
-   * change also chose the page now open. Otherwise a page chosen later in another tab stays the one to go on with.
-   */
-  async function saveBook(withPages: Page[] = [], moved = false) {
+  /** Save the book record, together with pages that must be stored with it (a newly accepted photo). */
+  async function saveBook(withPages: Page[] = []) {
     clearTimeout(titleTimer); titleTimer = 0;   // The record carries the title.
     if (!book || book.demo || !pages.length) return;
     book.pageIds = pageIds();
     book.lastPage = cur;
-    if (moved) book.placed = choiceTime(book);
     book.updated = Date.now();
     const first = pages[0];
     if (first && first.canvas && !book.cover) {
@@ -689,14 +687,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!book || !pageId) return undefined;
     if (book.demo) { if (check) check.pg.checked = true; return undefined; }   // The sample is never stored.
     book.lastPage = cur;
-    book.updated = book.placed = choiceTime(book);
+    book.updated = Date.now();
     const newer = await library.keepPlace(book.id, { pageId, updated: book.updated, pageIds: pageIds() }, check);
     askToKeep();
     return newer;
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
   /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
-  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook([], true); else savePlace(); };
+  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook(); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
@@ -862,7 +860,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     render();
     if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
-    await saveBook([pg], true);
+    await saveBook([pg]);
   }
   /** Offer Undo for a deleted page for the rest of its undo time; then the deletion is final. */
   function offerUndo(pg: Page, bookId: string) {
@@ -884,7 +882,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (at === 0) book.cover = null;
     cur = at;
     if (pg.status === "wait") recognition.enqueue(pg);
-    render(); saveBook([pg], true); recognition.run();
+    render(); saveBook([pg]); recognition.run();
   }
   /** The undo time is over, or another page was deleted: the page goes for good. */
   function finishDeletion() {
@@ -921,13 +919,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
       deleting.add(gone.id); guardDeleting();
       photoRequest = null; photoBatches.cancel();   // A photo not accepted yet comes too late, as after leaving the book.
       const title = gone.title || t("untitled"), exit = $("readBookBtn");
-      const progress = notice(t("deletingBook", { title }));
+      const progress = notice(gone.id, t("deletingBook", { title }));
       exit.focus({ preventScroll: true });   // The menu it was in takes no input now.
       const deleted = await library.removeBook(gone, all).then(() => true, e => { console.error(e); return false; });
       deleting.delete(gone.id); guardDeleting(); progress.remove();
       if (!deleted) {
         // Told every time, wherever the adult is now: the book they wanted gone is still on the device.
-        afterDialogs(() => failureNotice(t("bookNotDeleted", { title })));
+        afterDialogs(() => failureNotice(gone.id, t("bookNotDeleted", { title })));
         if (document.activeElement === exit) $("bookMenuBtn").focus({ preventScroll: true });
         return;
       }
@@ -1997,7 +1995,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (at === 0) owner.cover = null;
       cur = selectedIndex(pages, added[0], cur); since = adultSteps;
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
-      const saving = saveBook([pg], true);
+      const saving = saveBook([pg]);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
       lastAccepted = index === total - 1;
       if (lastAccepted && !owner.demo) leadOn(); else render();

@@ -63,13 +63,6 @@ export interface PageChange<R> { page: R; base: string | undefined; ifCurrent?: 
 /** The page record as it is stored now, or what kept it from being stored: a newer one, or null if the page was deleted. */
 export type PageOutcome<R> = { page: R } | { newer: R | null };
 
-/** What the storage rules look at in a book record; older versions stored it without a page list. */
-export interface StoredBook {
-  id: string; pageIds?: string[]; lastPage?: number;
-  /** When the page it is open on was chosen (ms since 1970); missing in older versions. */
-  placed?: number;
-}
-
 export const DB = {
   /** Compare and replace in one transaction: another tab's edits, checks and deletions always win. */
   replacePage: async <T extends { id: string; revision?: string }>(page: T, expectedRevision: string | undefined, wasChecked = false): Promise<boolean> => {
@@ -92,9 +85,8 @@ export const DB = {
    * Store changed pages and, if given, their book record in one transaction: all of them or none. A page
    * keeps the check another tab has put on the very text that was changed: the same stored revision, from the
    * same recognition. Returns for each page what became of it.
-   * The book is open on the page chosen last: another tab may have moved on since this record's page was chosen.
    */
-  saveBook: async <R extends StoredPage, B extends StoredBook>(book: B | null, changes: readonly PageChange<R>[]): Promise<PageOutcome<R>[]> => {
+  saveBook: async <R extends StoredPage>(book: object | null, changes: readonly PageChange<R>[]): Promise<PageOutcome<R>[]> => {
     const d = await open();
     return new Promise((resolve, reject) => {
       const tx = d.transaction(["books", "pages"], "readwrite"), pages = tx.objectStore("pages");
@@ -104,14 +96,7 @@ export const DB = {
       tx.oncomplete = () => resolve(outcomes);
       tx.onabort = () => reject(failure || tx.error);
       attempt(() => {
-        if (book) {
-          const books = tx.objectStore("books"), r = books.get(book.id) as IDBRequest<StoredBook | undefined>;
-          r.onsuccess = () => attempt(() => {
-            const stored = r.result, later = stored && (stored.placed ?? 0) > (book.placed ?? 0);
-            const at = later ? book.pageIds?.indexOf(stored.pageIds?.[stored.lastPage ?? 0] ?? "") ?? -1 : -1;
-            books.put(at < 0 ? book : { ...book, lastPage: at, placed: stored?.placed });
-          });
-        }
+        if (book) tx.objectStore("books").put(book);
         changes.forEach(({ page, base, ifCurrent }, i) => {
           const r = pages.get(page.id!) as IDBRequest<R | undefined>;
           r.onsuccess = () => attempt(() => {
@@ -131,7 +116,7 @@ export const DB = {
   page: <T>(id: string) => run("pages", "readonly", (o) => o.get(id) as IDBRequest<T | undefined>),
   /**
    * Save where a book was left and, if given, that a page was checked, on the records as they are stored now:
-   * nothing else in them changes, and nothing is created. A place chosen before the stored one does not replace it. Only a book stored without a page list gets the given one. A page counts as checked only if its stored revision
+   * nothing else in them changes, and nothing is created. Only a book stored without a page list gets the given one. A page counts as checked only if its stored revision
    * is still the given one. Otherwise returns what is stored instead, or null if the page was deleted.
    */
   keepPlace: async <T>(
@@ -149,8 +134,8 @@ export const DB = {
           // A page the list has lost is a page of the book all the same (openBook shows it at the end).
           const list: string[] = book.pageIds?.length ? book.pageIds : place.pageIds ?? [];
           const pageIds = list.includes(place.pageId) || !isPage(left) ? list : [...list, place.pageId];
-          const at = (book.placed ?? 0) > place.updated ? -1 : pageIds.indexOf(place.pageId);
-          books.put({ ...book, pageIds, ...(at < 0 ? {} : { lastPage: at, placed: place.updated }), updated: Math.max(book.updated ?? 0, place.updated) });
+          const at = pageIds.indexOf(place.pageId);
+          books.put({ ...book, pageIds, lastPage: at < 0 ? book.lastPage : at, updated: place.updated });
         }
         if (!check) return;
         if (!isPage(checked)) newer = null;
