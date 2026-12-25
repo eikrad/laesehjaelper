@@ -1,9 +1,15 @@
-// What a device can do to a transaction: refuse it, refuse new data, refuse everything, or give up after its last request.
+// What a device can do to a transaction: refuse it, refuse new data, refuse everything, or give up before its first request or after its last.
 import "fake-indexeddb/auto";
 
-export type Fault = "unreachable" | "no new data" | "no writes" | "late abort" | null;
+export type Fault = "unreachable" | "no new data" | "no writes" | "early abort" | "late abort" | null;
 export const device: { fault(): Fault } = { fault: () => null };
 
+/** Run `job` while the next `count` transactions fail like this. */
+export async function failingNext<T>(count: number, fault: Fault, job: () => Promise<T>): Promise<T> {
+  const before = device.fault;
+  device.fault = () => (count-- > 0 ? fault : null);
+  try { return await job(); } finally { device.fault = before; }
+}
 /** Run `job` while the device fails like this. */
 export async function failing<T>(fault: Fault, job: () => Promise<T>): Promise<T> {
   const before = device.fault;
@@ -18,6 +24,7 @@ IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parame
   if (fault === "unreachable") throw new DOMException("The device cannot be reached", "UnknownError");
   const tx = transaction.apply(this, args);
   faults.set(tx, fault);
+  if (fault === "early abort") queueMicrotask(() => tx.abort());
   return tx;
 };
 for (const method of ["put", "delete"] as const) {

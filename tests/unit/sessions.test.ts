@@ -4,7 +4,7 @@ import { action, type Detail, type PageChange } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
 import { DB } from "../../src/db";
 import { createSessions } from "../../src/sessions";
-import { device, failing } from "./storage-faults";
+import { device, failing, failingNext } from "./storage-faults";
 import { book, canvas, edit, marks, newMark, pageChange, photo, seenIn, tab, title, uid } from "./session-tabs";
 
 describe("typed text is kept until exactly that input is stored", () => {
@@ -1031,6 +1031,126 @@ describe("text on a page whose Undo has ended", () => {
     await mine.end(P, mark);
     expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { reason: "changed", texts: [input] } });
   });
+});
+
+describe("a stored deletion whose cleaning up fails", () => {
+  /** P is deleted and stored with a question typed on it; then its Undo ends while the device fails. */
+  async function deleted(before: (b: Awaited<ReturnType<typeof book>>, mark: ReturnType<typeof newMark>) => Promise<unknown>, how: { fault: "unreachable" | "early abort"; unread: boolean }) {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id), input = mine.drafts.type("question", "Who is there?", P);
+    expect(await mine.save(marks(P, null, mark, [Q]))).toBe("saved");
+    await before(b, mark);
+    expect(await failingNext(how.unread ? 2 : 1, how.fault, () => mine.end(P, mark)), "the deletion was stored").toBe("saved");
+    expect(a.told.failed).toBe(1);
+    return { b, a, mine, input, mark };
+  }
+  const restore = async (b: Awaited<ReturnType<typeof book>>, mark: ReturnType<typeof newMark>) => expect(await (await tab().session(b.id)).save(marks(b.ids[0], mark, null, b.ids))).toBe("saved");
+  const ways = [
+    { fault: "unreachable", unread: false }, { fault: "early abort", unread: false }, { fault: "unreachable", unread: true }, { fault: "early abort", unread: true },
+  ] as const;
+
+  it.each(ways)("keeps the text if the other tab has brought the page back ($fault; reading fails as well: $unread)", async how => {
+    const { b, a, mine, input } = await deleted(restore, how);
+    expect([mine.drafts.all(), a.sessions.atRisk()]).toEqual([[input], true]);
+    expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { reason: "changed", texts: [input] } });
+    expect((await b.now()).pages.P).toBe("stored P");
+  });
+
+  it("keeps the text if the other tab has brought the page back and deleted it again: that Undo is still open", async () => {
+    const { b, a, input } = await deleted(async (b, mark) => { await restore(b, mark); expect(await (await tab().session(b.id)).save(marks(b.ids[0], null, newMark(), [b.ids[1]]))).toBe("saved"); }, { fault: "unreachable", unread: false });
+    expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { texts: [input] } });
+  });
+
+  describe.each([
+    ["still has exactly this mark", async () => {}],
+    ["is gone", async (b: Awaited<ReturnType<typeof book>>, mark: ReturnType<typeof newMark>) => { await (await tab().session(b.id)).end(b.ids[0], mark); }],
+  ])("if the page %s, nobody is asked about its text", (_what, before) => {
+    it.each(ways)("($fault; reading fails as well: $unread)", async how => {
+      const { b, a, mine, input } = await deleted(before, how);
+      // Unknown until the device can be read: it might have been brought back.
+      expect([mine.drafts.all(), a.sessions.atRisk()]).toEqual(how.unread ? [[input], true] : [[], false]);
+      const { changed } = a.told, { session, view } = await a.open(b.id);
+      expect([session === mine, view.list, mine.drafts.all(), a.sessions.atRisk()]).toEqual([true, [b.page("Q")], [], false]);
+      expect(a.told.changed - changed, "whoever shows that something would be lost hears of it").toBe(how.unread ? 1 : 0);
+      const reads = a.reading.reached;
+      await mine.save(title("Mine"));
+      expect(a.reading.reached, "it is known now").toBe(reads);
+    });
+
+    it.each(["opening", "trying again", "another change", "the shelf"])("once %s has read the book, also if the other tab has changed something else", async what => {
+      const { b, a, mine } = await deleted(before, { fault: "unreachable", unread: true });
+      await (await tab().session(b.id)).save(title("Theirs"));
+      if (what === "trying again") expect(await mine.retry()).toBe("saved");
+      if (what === "another change") expect(await mine.save(title("Mine"))).toBe("refused");
+      if (what === "the shelf") await a.sessions.shelf([]);
+      if (what === "opening") expect((await a.open(b.id)).view.book.title).toBe("Theirs");
+      expect([a.sessions.atRisk(), a.sessions.refusal(b.id)?.texts ?? []]).toEqual([false, []]);
+    });
+  });
+
+  it("is not settled by a read from before", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id), input = mine.drafts.type("question", "Who?", P);
+    await mine.save(marks(P, null, mark, [Q]));
+    a.reading.reached = 0; a.reading.close();
+    const opening = a.sessions.open(b.id);
+    await expect.poll(() => a.reading.reached).toBe(1);
+    await restore(b, mark);
+    const ending = failingNext(1, "unreachable", () => mine.end(P, mark));
+    await expect.poll(() => a.told.failed).toBe(1);
+    a.reading.open();
+    await Promise.all([opening, ending]);
+    expect([await a.sessions.open(b.id), mine.drafts.all()]).toMatchObject([{ state: "refused", refusal: { texts: [input] } }, [input]]);
+  });
+
+  it.each(["marked", "gone"].flatMap(row => ["before", "during"].flatMap(when => ["stored", "without the photo", "failing"].map(how => ({ row, when, how })))))("is found out $when a write that did not know it yet (the page is $row, the write is $how)", async ({ row, when, how }) => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id);
+    a.encoder.broken = true;
+    await mine.save(edit(P, pageChange("", { pictures: { inputBlob: canvas("new") } }, { status: "wait", recognition: "r2" })));
+    await mine.save(marks(P, null, mark, [Q]));
+    expect(mine.isUnsaved(P), "the photo waits, the deletion does not").toBe(true);
+    if (row === "gone") await (await tab().session(b.id)).end(P, mark);
+    a.encoder.broken = how === "without the photo"; a.encoder.reached = 0; a.encoder.close();
+    // Cleaning up fails, and so do both looks at the book before the next change is stored.
+    const ending = failingNext(3, "unreachable", async () => {
+      void mine.end(P, mark);
+      const saved = mine.save(edit(Q, "corrected Q"));
+      await expect.poll(() => a.encoder.reached).toBe(1);
+      return { saved };
+    });
+    const { saved } = await ending, opening = a.sessions.open(b.id);
+    if (when === "before") await opening;
+    // Only what is written from now on fails; a read that has begun goes on.
+    const fails = how === "failing", done = failing(fails ? "no writes" : null, () => { a.encoder.open(); return saved; });
+    expect([await done, (await opening).state]).toEqual([fails ? "unsaved" : "saved", "open"]);
+    expect([mine.isUnsaved(P), mine.isUnsaved(Q), a.sessions.atRisk(), a.sessions.refusal(b.id)]).toEqual([false, fails, fails, undefined]);
+    if (fails) expect(await mine.retry()).toBe("saved");
+    expect((await b.now()).pages.Q).toBe("corrected Q");
+  });
+
+  it("says that a new photo of the page was lost, which nobody typed", async () => {
+    for (const restored of [true, false]) {
+      const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id);
+      a.encoder.broken = true;
+      await mine.save(edit(P, pageChange("", { pictures: { inputBlob: canvas("new") } }, { status: "wait", recognition: "r2" })));
+      await mine.save(marks(P, null, mark, [Q]));
+      if (restored) await restore(b, mark);
+      await failingNext(1, "early abort", () => mine.end(P, mark));
+      expect([mine.isUnsaved(), a.sessions.atRisk()], "it waits only for a page that is there").toEqual([restored, restored]);
+      expect(await a.sessions.open(b.id)).toMatchObject(restored ? { state: "refused", refusal: { work: true, texts: [] } } : { state: "open" });
+    }
+  });
+});
+
+it("a session that was let go while its result was being stored says and shows nothing any more", async () => {
+  const b = await book("P?"), P = b.page("P"), a = tab(), mine = await a.session(b.id), other = await tab().session(b.id);
+  expect(await other.save(edit(P, pageChange("theirs", { result: true })))).toBe("saved");
+  expect(await other.save(title("Theirs"))).toBe("saved");
+  a.encoder.close();
+  const saved = mine.save(edit(P, pageChange("ours", { result: true, pictures: { cleanBlob: canvas("ours") } })));
+  await expect.poll(() => a.encoder.reached).toBe(1);
+  const opening = a.sessions.open(b.id);   // It sees the new title while the result is on its way to the device.
+  a.encoder.open();
+  expect([await saved, (await opening).state, a.told.newer]).toEqual(["refused", "open", []]);
+  expect((await b.now()).pages.P).toBe("theirs");
 });
 
 it("a page's text and background stay together when its result waited while the page was deleted", async () => {
