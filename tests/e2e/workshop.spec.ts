@@ -212,7 +212,8 @@ const pageRecords = (page: Page) => page.evaluate(async () => {
   db.close();
   return (all.result as Record<string, unknown>[]).map(r => ({
     id: r.id as string, text: r.text, manualEdits: r.manualEdits, status: r.status, corners: !!r.corners, paras: !!r.paras,
-    photo: (r.photoBlob as Blob | null)?.size, input: (r.inputBlob as Blob | null)?.size, clean: !!r.cleanBlob, deleted: !!r.deleted,
+    photo: (r.photoBlob as Blob | null)?.size, input: (r.inputBlob as Blob | null)?.size, clean: !!r.cleanBlob, deleted: !!r.deleted, regions: r.ocrRegions,
+    places: (r.paras as { place?: unknown }[] | null)?.map(pa => pa.place),
   })).sort((a, b) => a.id.localeCompare(b.id));
 });
 
@@ -519,17 +520,18 @@ for (const fails of [false, true]) {
   });
 }
 
-/** The next photo chosen loads only when told to, as a large one does on a slow tablet. */
-const holdPhoto = (page: Page) => page.evaluate(() => {
+/** The next picture loads only when told to, as a large one does on a slow tablet. */
+const holdPicture = (page: Page) => page.evaluate(() => {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
   Object.defineProperty(HTMLImageElement.prototype, "src", { ...src, set(this: HTMLImageElement, value: string) {
     Object.defineProperty(HTMLImageElement.prototype, "src", src);
-    Object.assign(window, { photoLoads: () => new Promise<void>(done => {
+    Object.assign(window, { pictureLoads: () => new Promise<void>(done => {
       for (const end of ["load", "error"]) this.addEventListener(end, () => setTimeout(done, 100));
       this.src = value;
     }) });
   } });
 });
+const pictureLoads = (page: Page) => page.evaluate(() => (window as unknown as { pictureLoads: () => Promise<void> }).pictureLoads());
 /** Deleting a book is taken back by the device at the very end, after every single step has succeeded. */
 const abortDeletion = (page: Page) => page.evaluate(() => {
   const remove = IDBObjectStore.prototype.delete;
@@ -549,15 +551,15 @@ for (const chosen of ["before", "after"] as const) {
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
     const choose = () => chooser.setFiles(fixture("side-overskrift.jpg"));
     if (chosen === "before") {
-      await holdPhoto(page); await choose();
-      await page.waitForFunction(() => "photoLoads" in window);
+      await holdPicture(page); await choose();
+      await page.waitForFunction(() => "pictureLoads" in window);
     }
     await abortDeletion(page);
     const release = await holdStorage(page);
     await page.locator(".thumb > button").first().click();   // Its place is stored first, so the deletion waits.
     await deleteBook(page);
     await expect(notices(page)).toHaveText("Sletter „Prøvebog“ …");
-    if (chosen === "before") await page.evaluate(() => (window as unknown as { photoLoads: () => Promise<void> }).photoLoads());
+    if (chosen === "before") await pictureLoads(page);
     else { await choose(); await page.waitForTimeout(500); }
     await expect(page.locator("#crop")).toBeHidden();
     await release();
@@ -567,6 +569,68 @@ for (const chosen of ["before", "after"] as const) {
     expect(await pageRecords(page)).toEqual(before);
   });
 }
+
+test("The editor for areas to leave out does not open over a book being deleted, however late its picture is", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+  await checkText(page);
+  const before = await pageRecords(page);
+  await page.click("#pageMenuBtn"); await holdPicture(page); await page.click("#ocrRegionsBtn");
+  await page.waitForFunction(() => "pictureLoads" in window);
+  await abortDeletion(page);
+  const release = await holdStorage(page);
+  await page.locator(".thumb > button").first().click();   // Its place is stored first, so the deletion waits.
+  await deleteBook(page);
+  await expect(notices(page)).toHaveText("Sletter „Prøvebog“ …");
+  await pictureLoads(page);
+  await expect(page.locator("#ocrRegionsEditor")).toBeHidden();
+  await release();
+  await expect(notices(page)).toHaveText("„Prøvebog“ kunne ikke slettes. Bogen er her stadig.");
+  await expect(page.locator("#ocrRegionsEditor")).toBeHidden();
+  await expect(page.locator(".thumb .recognition")).toHaveText(["Klar", "Klar"]);
+  expect(await pageRecords(page)).toEqual(before);
+  await pageAction(page, "ocrRegionsBtn");
+  await expect(page.locator("#ocrRegionsEditor"), "the book that stayed can be changed again").toBeVisible();
+});
+
+test("A text box let go after the deletion of its book was confirmed goes back to its place", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg"]);
+  await pageAction(page, "moveBtn");
+  const before = await pageRecords(page), box = page.locator("#reader .tbox").first(), at = await box.boundingBox();
+  await abortDeletion(page);
+  const release = await holdStorage(page);
+  await page.locator(".thumb > button").first().click();   // Its place is stored first, so the deletion waits.
+  // One hand holds the box while the other one deletes the book.
+  await page.mouse.move(...await middle(page, '#reader .tbox[data-i="0"]')); await page.mouse.down();
+  await page.mouse.move(300, 500, { steps: 3 });
+  await expect(page.locator("#reader .dragging")).toHaveCount(1);
+  await page.locator("#bookMenuBtn").press("Enter");
+  await page.locator("#delBookBtn").press("Enter"); await page.locator("#delBookBtn").press("Enter");
+  await expect(notices(page)).toHaveText("Sletter „Prøvebog“ …");
+  await page.mouse.move(320, 520); await page.mouse.up();
+  await expect(page.locator("#reader .dragging")).toHaveCount(0);
+  await release();
+  await expect(notices(page)).toHaveText("„Prøvebog“ kunne ikke slettes. Bogen er her stadig.");
+  expect(await pageRecords(page)).toEqual(before);
+  expect(await box.boundingBox()).toEqual(at);
+});
+
+test("A deletion that fails leaves the keyboard alone in another book", async ({ page }) => {
+  await seedBooks(page, [{ id: "three", title: "Tre sider", texts: ["Første side.", "Anden side."] }, { id: "other", title: "Anden bog", texts: ["En anden bog."] }]);
+  await page.locator(".book").filter({ hasText: "Tre sider" }).click(); await openWorkshop(page);
+  await failWrites(page, "books", ["delete"]);
+  // The answer to the deletion is late, while the device itself is free for the other book.
+  await page.evaluate(() => Object.defineProperty(IDBTransaction.prototype, "onabort", { set(this: IDBTransaction, tell: () => void) {
+    this.addEventListener("abort", () => Object.assign(window, { answer: tell }));
+  } }));
+  await deleteBook(page);
+  await page.click("#readBookBtn"); await page.click("#homeBtn");
+  await page.locator(".book").filter({ hasText: "Anden bog" }).click(); await openWorkshop(page);
+  await page.locator("#readBookBtn").focus();
+  await page.waitForFunction(() => "answer" in window);
+  await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+  await expect(notices(page)).toHaveText("„Tre sider“ kunne ikke slettes. Bogen er her stadig.");
+  await expect(page.locator("#readBookBtn")).toBeFocused();
+});
 
 test("Every failed deletion of a book is told, also after a storage warning, in the interface language", async ({ page }) => {
   await openThreePages(page);

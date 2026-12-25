@@ -905,9 +905,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Books being deleted, by ID. Until the device has answered, such a book can still come back whole. */
   const deleting = new Set<string>();
+  /** Asked before anything that began earlier changes a book: a picture that loads, a hand that lets go. */
+  const isDeleting = (bookId: string | null | undefined) => !!bookId && deleting.has(bookId);
   /** A book being deleted takes no changes: they would be lost with it. Reading it and leaving it stay possible. */
   function guardDeleting() {
-    const on = !!book && deleting.has(book.id);
+    const on = isDeleting(book?.id);
     for (const el of document.querySelectorAll<HTMLElement>(".title-edit, .book-menu, #finish, #checkNotice, #thumbs, .page-toolbar, #edit, #checkActions, #together, #toastAction")) el.inert = on;
     $("reader").inert = on && view === "workshop";   // Its text boxes can be moved there.
   }
@@ -926,7 +928,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (!deleted) {
         // Told every time, wherever the adult is now: the book they wanted gone is still on the device.
         afterDialogs(() => failureNotice(gone.id, t("bookNotDeleted", { title })));
-        if (document.activeElement === exit) $("bookMenuBtn").focus({ preventScroll: true });
+        if (book?.id === gone.id && document.activeElement === exit) $("bookMenuBtn").focus({ preventScroll: true });
         return;
       }
       practice.forget("book", gone.id);
@@ -1258,7 +1260,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur]; if (!pg || (pg.status !== "done" && pg.status !== "error")) return;
     const source = pg.canvas || pg.inputBlob; if (!source) return;
     const image = source instanceof HTMLCanvasElement ? source : await blobToCanvas(source);
-    if (pg !== pages[cur] || (pg.canvas || pg.inputBlob) !== source || isRemoved(pg)) return;
+    if (pg !== pages[cur] || (pg.canvas || pg.inputBlob) !== source || isRemoved(pg) || isDeleting(pg.bookId)) return;
     ocrRegionEditor.open(image, pg.ocrRegions, regions => { touchPage(pg); pg.ocrRegions = regions; restartOcr(pg); });
   };
   $("phraseEdit").onclick = () => { const pg = pages[cur]; if (pg?.status === "done") phraseEditor.open(pg.text, pg.lang, pg.phraseCues, cues => { pg.manualEdits = true; touchPage(pg); pg.phraseCues = cues; S.view = "tekst"; savePage(pg); applySettings(); render(); }); };
@@ -1366,6 +1368,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const onUp = () => {
       el.removeEventListener("pointermove", onMove); el.removeEventListener("pointerup", onUp); el.removeEventListener("pointercancel", onUp);
       el.classList.remove("dragging");
+      if (isDeleting(pg.bookId)) { render(); return; }   // The box goes back to its place.
       if (pa && (cur0.x0 !== start.x0 || cur0.y0 !== start.y0 || cur0.x1 !== start.x1 || cur0.y1 !== start.y1)) {
         pg.manualEdits = true; touchPage(pg); pa.place = cur0; el.dataset.manual = String(hasCustomSize(pa, W, H)); savePage(pg);
         renderPageTools();
@@ -1957,7 +1960,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Add photos as new pages: at the end, or before or after a page. A batch stays together and in order. */
   async function addFiles(files: FileList | File[] | null, target: Page | null = null, placement: Placement = "end") {
     const list = [...(files || [])].filter(f => f.type.startsWith("image/"));
-    if (!list.length || !book || deleting.has(book.id)) return;
+    if (!list.length || !book || isDeleting(book.id)) return;
     const owner = book;
     // A new book's language is checked beside its first photo; until a photo is accepted, the choice
     // for new books stays as it was (#266). Photos added to a saved book are read in its language,
@@ -2707,7 +2710,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (route.to === "shelf") { showShelf(); return; }
     // From the shelf, a book being deleted is not opened again, whether it is still at hand or not.
     const opened = route.to === "load" ? route.bookId : route.to === "open" && $("app").hidden ? book?.id : undefined;
-    if (opened && deleting.has(opened)) { showShelf(); return; }
+    if (isDeleting(opened)) { showShelf(); return; }
     if (route.to === "open") {
       if (route.pageId) cur = pages.findIndex(pg => pg.id === route.pageId);
       showView(route.view); render(); return;
