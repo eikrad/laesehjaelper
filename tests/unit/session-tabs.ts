@@ -1,6 +1,6 @@
 // Tabs with the same stored books, for the tests of src/sessions.ts.
 import { expect } from "vitest";
-import { action, type Action, type PageChange, type Row } from "../../src/bookchange";
+import { action, type Action, type PageChange, type Row, type Unchecked } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
 import type { DeletedMark } from "../../src/page-undo";
 import { createSessions, type Session, type View } from "../../src/sessions";
@@ -39,7 +39,7 @@ export function tab() {
       if (encoder.fails) throw new Error("Out of memory");
       return encoder.broken ? null : new Blob([(picture as Canvas).drawn]);
     },
-    uid, now: () => ++count, failed: () => { told.failed++; }, newer: (_id, row) => { told.newer.push(row); }, changed: () => { told.changed++; },
+    uid, now: () => ++count, failed: () => { told.failed++; }, newer: (_id, row) => { told.newer.push(row); }, changed: () => { told.changed++; }, notTold: e => { throw e; },
   });
   /** Open a book that must open. */
   async function open(bookId: string, load = false): Promise<{ session: Session; view: View }> {
@@ -70,8 +70,10 @@ export async function book(...names: string[]) {
   return { id, ids, page: pageId, now, row: async (name: string) => (await storage.read(id)).rows.get(pageId(name)) };
 }
 
-export const pageChange = (text: string, more: Partial<PageChange> = {}, data: object = {}): PageChange => ({ data: { status: "done", recognition: "r1", text, ...data }, ...more });
-export const edit = (id: string, change: PageChange | string, more: Partial<Action> = {}) =>
+export function pageChange(text: string, more?: Partial<Unchecked>, data?: object): Unchecked;
+export function pageChange(text: string, more: Partial<PageChange>, data?: object): PageChange;
+export function pageChange(text: string, more: Partial<PageChange> = {}, data: object = {}): PageChange { return { data: { status: "done", recognition: "r1", text, ...data }, ...more }; }
+export const edit = (id: string, change: Unchecked | string, more: Partial<Action<Unchecked>> = {}) =>
   action({ pages: new Map([[id, typeof change === "string" ? pageChange(change) : change]]), ...more });
 export const title = (value: string, ...inputs: Input[]) => action({ details: new Map([["title", { value, inputs }]]) });
 export const marks = (id: string, from: DeletedMark | null, to: DeletedMark | null, list: string[]) => action({ list, marks: new Map([[id, { from, to }]]) });
