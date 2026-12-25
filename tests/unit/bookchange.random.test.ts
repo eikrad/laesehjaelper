@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { type Action, action, type Applied, type BookRow, compose, type Detail, inputsOf, isContent, type MarkChange, type Options, type PageChange, project, type Row, same, type Stored } from "../../src/bookchange";
 import type { DeletedMark } from "../../src/page-undo";
-import { effort, random } from "./random";
+import { effort, random, start } from "./random";
 
 const NAMES = ["P", "Q", "R", "S"], ALL = [...NAMES, "N"];
 /** What a picture shows. A background shows the result it belongs to, as `workW` does in the text's fields. */
@@ -115,6 +115,7 @@ function check(seed: number) {
     seen("list");
     expect(live.length).toBeGreaterThan(0);
     expect([...nowBook!.pageIds!].sort()).toEqual([...live].sort());
+    expect(nowBook!.pageIds!.filter(id => a.list?.includes(id)), "in the order asked for").toEqual([...new Set(a.list)].filter(id => live.includes(id)));
     const first = nowBook!.pageIds![0], cover = nowBook!.cover;
     expect(nowBook!.pageIds![nowBook!.lastPage!]).toBeDefined();
     if (cover && cover !== book?.cover) { seen("new cover"); expect([cover, unready!.has(first)]).toEqual([a.covers.get(first), false]); }
@@ -123,6 +124,17 @@ function check(seed: number) {
     if (r.placed !== "yes" && live.includes(at)) { seen("same place"); expect(nowBook!.pageIds![nowBook!.lastPage!]).toBe(at); }
   }
   if (r.placed === "yes") { seen("placed"); expect(nowBook!.pageIds![nowBook!.lastPage!]).toBe(place!.pageId); expect(live).toContain(place!.pageId); expect(place!.always || place!.seen === (book?.placeMark ?? null)).toBe(true); }
+
+  // On screen: exactly the pages there are, however damaged the stored list is, and nothing to store for that.
+  const screen = project(stored, a, { ...options, place: undefined, unready: undefined, view: true });
+  if (screen.outcome === "stored" && screen.book && book) {
+    const there = [...screen.rows.values()].filter(x => x.bookId === "b" && !x.deleted).map(x => x.id);
+    seen("on screen"); expect([...screen.list].sort()).toEqual(there.sort()); expect(screen.book.pageIds).toEqual(screen.list);
+    if (there.length) expect(screen.list[screen.book.lastPage!]).toBeDefined();
+    const clean = project(stored, action({}), { ...options, place: undefined, view: true }) as Applied;
+    expect([clean.put, clean.remove, clean.revision, clean.book!.revision, clean.book!.updated]).toEqual([[], [], undefined, book.revision, book.updated]);
+    if (damaged) seen("damaged on screen");
+  }
 
   // What waits: exactly the pages that are not ready, with all that depends on them, or everything.
   if (r.left === a && !(content && !r.put.length && !r.book)) throw new Error("Everything waits although something is stored");
@@ -154,10 +166,10 @@ function check(seed: number) {
 }
 
 it("random changes to random books keep every rule", { timeout: 10_000 * effort }, () => {
-  for (let seed = 1; seed <= 6000 * effort; seed++) {
+  for (let seed = start + 1; seed <= start + 6000 * effort; seed++) {
     try { check(seed); } catch (e) { (e as Error).message = `Seed ${seed}: ${(e as Error).message}`; throw e; }
   }
   // The examples reach what they are for.
-  for (const what of ["changed", "deleted", "created", "mark", "checked", "removed", "revision", "only filled", "only placed", "list", "new cover", "old cover", "same place", "placed", "detail waits", "page waits", "one by one", "the rest later"])
+  for (const what of ["changed", "deleted", "created", "mark", "checked", "removed", "revision", "only filled", "only placed", "list", "new cover", "old cover", "same place", "placed", "detail waits", "page waits", "one by one", "the rest later", "on screen", "damaged on screen"])
     expect(counted.get(what) ?? 0, what).toBeGreaterThan(20);
 });

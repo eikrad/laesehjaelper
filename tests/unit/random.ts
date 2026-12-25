@@ -20,3 +20,5 @@ export function random(seed: number) {
 }
 /** How many times the usual number of random sequences to try: RANDOM_TESTS=20 npm test. */
 export const effort = Number(process.env.RANDOM_TESTS ?? 1);
+/** The seed to start after. */
+export const start = Number(process.env.RANDOM_FROM ?? 0);
