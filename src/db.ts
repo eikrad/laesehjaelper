@@ -21,6 +21,8 @@ function open(): Promise<IDBDatabase> {
   return dbp;
 }
 
+export { open as openDatabase };
+
 async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObjectStore) => IDBRequest<R>): Promise<R> {
   const d = await open();
   return new Promise((res, rej) => {
