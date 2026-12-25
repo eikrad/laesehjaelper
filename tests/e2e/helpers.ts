@@ -252,14 +252,24 @@ async function bookOpen(page: Page) {
 /** Open the check view of the selected page, its photo and its text, through its Check text action (#208). */
 export async function checkText(page: Page) {
   await openWorkshop(page);
-  if (await page.locator("#text").isHidden()) await page.click("#checkTextBtn");
+  if (!await checkViewOpen(page)) await page.click("#checkTextBtn");
   await expect(page.locator("#text")).toBeVisible();
 }
 
+/** Whether the check view is open now. Its actions tell, not the text: a page still waiting for its text has none. */
+const checkViewOpen = (page: Page) => page.locator("#checkActions").isVisible();
+
 /** Leave the check view for the finished page, still in the workshop. */
 export async function leaveCheck(page: Page) {
-  if (await page.locator("#text").isVisible()) await page.click("#checkTextBtn");
+  if (await checkViewOpen(page)) await page.click("#checkTextBtn");
+  await expect(page.locator("#checkActions")).toBeHidden();
   await expect(page.locator("#reader")).toBeVisible();
+}
+
+/** After new photos the app opens the first of them for checking (#209): wait for that, then go back to the book. */
+export async function leaveNewPages(page: Page) {
+  await expect(page.locator("#checkActions")).toBeVisible();
+  await leaveCheck(page);
 }
 
 /** Wait until the page in the check view has been recognised and its text can be edited. */
@@ -298,22 +308,28 @@ export async function failWrites(page: Page, store: "pages" | "books" = "pages")
 /** Let writes succeed again after failWrites(). */
 export const storageWorks = (page: Page) => page.evaluate(() => (window as unknown as { storageWorks: () => void }).storageWorks());
 
-/** Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. */
+/**
+ * Hold a storage transaction open to reproduce slow device storage; returns a function that releases it. A second
+ * hold waits behind what was to be stored before it: once it is `active`, all of that is stored.
+ */
 export async function holdStorage(page: Page) {
-  await page.evaluate(async () => {
+  const hold = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
     });
-    const state = { release: false, finished: false };
-    Object.assign(window, { heldStorage: state });
-    const tx = db.transaction("pages", "readwrite");
-    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
+    const state = { release: false, finished: false, active: false };
+    const holds = ((window as unknown as Partial<Held>).heldStorage ??= []);
+    const tx = db.transaction(["books", "pages"], "readwrite");
+    const keepOpen = () => { tx.objectStore("pages").get("held").onsuccess = () => { state.active = true; if (!state.release) keepOpen(); }; };
     keepOpen();
     tx.oncomplete = () => { state.finished = true; db.close(); };
+    return holds.push(state) - 1;
   });
-  type Held = { heldStorage: { release: boolean; finished: boolean } };
-  return async () => {
-    await page.evaluate(() => { (window as unknown as Held).heldStorage.release = true; });
-    await page.waitForFunction(() => (window as unknown as Held).heldStorage.finished);
+  type Held = { heldStorage: { release: boolean; finished: boolean; active: boolean }[] };
+  const release = async () => {
+    await page.evaluate(hold => { (window as unknown as Held).heldStorage[hold].release = true; }, hold);
+    await page.waitForFunction(hold => (window as unknown as Held).heldStorage[hold].finished, hold);
   };
+  const active = async () => { await page.waitForFunction(hold => (window as unknown as Held).heldStorage[hold].active, hold); };
+  return Object.assign(release, { active });
 }

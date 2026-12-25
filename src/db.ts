@@ -32,7 +32,7 @@ async function run<R>(store: StoreName, mode: IDBTransactionMode, fn: (o: IDBObj
 }
 
 /** A stored record's revision; "" for one stored before pages had revisions, undefined when nothing is stored. */
-const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
+export const revisionOf = (stored: { revision?: string } | undefined) => stored && (stored.revision ?? "");
 
 /** What the storage rules look at in a page record. */
 export interface StoredPage {
@@ -116,11 +116,11 @@ export const DB = {
   page: <T>(id: string) => run("pages", "readonly", (o) => o.get(id) as IDBRequest<T | undefined>),
   /**
    * Save where a book was left and, if given, that a page was checked, on the records as they are stored now:
-   * nothing else in them changes, and nothing is created. A page counts as checked only if its stored revision
+   * nothing else in them changes, and nothing is created. Only a book stored without a page list gets the given one. A page counts as checked only if its stored revision
    * is still the given one. Otherwise returns what is stored instead, or null if the page was deleted.
    */
   keepPlace: async <T>(
-    bookId: string, place: { pageId: string; updated: number }, check?: { id: string; revision: string | undefined },
+    bookId: string, place: { pageId: string; updated: number; pageIds?: string[] }, check?: { id: string; revision: string | undefined },
   ): Promise<T | null | undefined> => {
     const d = await open();
     return new Promise((resolve, reject) => {
@@ -132,7 +132,8 @@ export const DB = {
         const book = b.result, isPage = (r: typeof left) => !!book && r.result?.bookId === bookId && !r.result.deleted;
         if (book) {
           // A page the list has lost is a page of the book all the same (openBook shows it at the end).
-          const pageIds: string[] = book.pageIds.includes(place.pageId) || !isPage(left) ? book.pageIds : [...book.pageIds, place.pageId];
+          const list: string[] = book.pageIds?.length ? book.pageIds : place.pageIds ?? [];
+          const pageIds = list.includes(place.pageId) || !isPage(left) ? list : [...list, place.pageId];
           const at = pageIds.indexOf(place.pageId);
           books.put({ ...book, pageIds, lastPage: at < 0 ? book.lastPage : at, updated: place.updated });
         }

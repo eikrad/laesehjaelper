@@ -1246,10 +1246,11 @@ test("The compact page list leaves the page and Check text visible on a portrait
   expect(check.y).toBeGreaterThanOrEqual(0);
   expect(check.y + check.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   if (page.viewportSize()!.width === 820) {
+    // The bottom bar covers the end of the screen: the page ends above it.
     await expect.poll(async () => {
-      const photo = (await page.locator("#reader .pageview").boundingBox())!;
-      return photo.y + photo.height;
-    }).toBeLessThanOrEqual(page.viewportSize()!.height);
+      const photo = (await page.locator("#reader .pageview").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+      return photo.y + photo.height - bar.y;
+    }).toBeLessThanOrEqual(0);
   }
   await page.click("#pageMenuBtn");
   const menu = (await page.locator("#pageMenu").boundingBox())!;
@@ -1355,4 +1356,61 @@ test("The actions for checking fit the bottom bar in every language", async ({ p
     expect(await sidewaysScroll(page), lang).toBe(0);
     await expect.poll(() => smallControls(page), { message: lang }).toEqual([]);
   }
+});
+
+test("How many pages are not checked yet fits above the page list in every language (#209)", async ({ page }) => {
+  await openRecognisedBook(page, Array.from({ length: 12 }, () => "side-da.jpg"));
+  await openWorkshop(page);
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    const count = (await page.locator("#checkCount").boundingBox())!, go = (await page.locator("#continueChecking").boundingBox())!;
+    const list = (await page.locator("#thumbs").boundingBox())!;
+    expect(count.x, lang).toBeGreaterThanOrEqual(0);
+    expect(count.x + count.width, `${lang}: the count ends before its button`).toBeLessThanOrEqual(go.x);
+    expect(go.x + go.width, lang).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(go.y + go.height, lang).toBeLessThanOrEqual(list.y);
+    expect(await sidewaysScroll(page), lang).toBe(0);
+    await expect.poll(() => smallControls(page, 48, "#checkNotice"), { message: lang }).toEqual([]);
+  }
+});
+
+test("The finish step fits every screen in every language, also with pages left, Undo and an unsaved title (#209)", async ({ page }) => {
+  await openRecognisedBook(page, Array.from({ length: 4 }, () => "side-da.jpg"));
+  await openWorkshop(page);
+  await page.click("#continueChecking");
+  // The settings are open when the last page goes: the step stands alone all the same.
+  for (let left = 3; left > 1; left--) { await page.waitForTimeout(600); await page.click("#checkNext"); await expect(page.locator("#checkPage")).toHaveText(`Side ${5 - left} / 4`); }
+  await pageAction(page, "reocrBtn", 0);
+  await page.locator(".thumb > button").nth(3).click();
+  await page.evaluate(() => { for (const id of ["bookReadingSetupBtn", "deletePageBtn"]) document.getElementById(id)!.click(); });
+  const finish = page.locator("#finish");
+  await expect(finish).toBeVisible();
+  await expect(page.locator("#settings")).not.toHaveClass(/open/);
+  await expect(page.locator("#toastAction")).toBeVisible();
+  for (const id of ["dock", "thumbs", "reader", "edgeNext"]) await expect(page.locator(`#${id}`)).toBeHidden();
+  // As if the title could not be saved; every redraw would hide it again.
+  await page.addStyleTag({ content: "#finishUnsaved { display: flex !important; }" });
+  for (const lang of ["da", "de", "en"]) {
+    await page.evaluate(lang => document.querySelector<HTMLElement>(`#uiLang [data-v="${lang}"]`)!.click(), lang);
+    expect(await sidewaysScroll(page), lang).toBe(0);
+    await expect.poll(() => smallControls(page, 48, "#app"), { message: lang }).toEqual([]);
+    const done = (await page.locator("#finishRead").boundingBox())!, toast = (await page.locator("#toast").boundingBox())!;
+    const heading = (await page.locator("#finishHeading").boundingBox())!;
+    expect(done.y + done.height, `${lang}: the main button is on screen`).toBeLessThanOrEqual(page.viewportSize()!.height);
+    expect(toast.y + toast.height, `${lang}: Undo covers no heading`).toBeLessThanOrEqual(heading.y);
+    await expect(page.locator("#checkNotice"), lang).toBeVisible();
+  }
+  await page.locator("#finishHeading").focus();   // As when the step opens.
+  const order: string[] = [];
+  for (let i = 0; i < 6; i++) { await page.keyboard.press("Tab"); order.push(await page.evaluate(() => document.activeElement!.id)); }
+  expect(order).toEqual(["finishTitle", "finishSaveAgain", "finishRead", "finishAdd", "finishBack", "continueChecking"]);
+  // The hidden bar must not lose its height: the next check view ends above it, also after turning the tablet.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 40 });
+  await page.click("#continueChecking");
+  await expect(page.locator("#checkActions")).toBeVisible();
+  await expect.poll(async () => {
+    const card = (await page.locator(".pagecard").boundingBox())!, bar = (await page.locator("#dock").boundingBox())!;
+    return card.y + card.height - bar.y;
+  }).toBeLessThanOrEqual(0);
 });

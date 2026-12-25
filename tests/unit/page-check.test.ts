@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allChecked, createTapGuard, nextToCheck, pageState, restarted } from "../../src/page-check";
+import { allChecked, createTapGuard, nextToCheck, nextUnchecked, pageState, restarted, uncheckedCount } from "../../src/page-check";
 
 describe("The state of a page while an adult prepares a book", () => {
   it("Follows recognition: waiting, recognising, ready or failed", () => {
@@ -50,6 +50,29 @@ describe("Going through a book page by page", () => {
     expect(allChecked([checked, waiting])).toBe(false);
     expect(allChecked([checked, { status: "ocr", checked: true }])).toBe(false);
     expect(allChecked([])).toBe(false);
+  });
+});
+
+describe("Being led to the pages that are not checked yet", () => {
+  const checked = { status: "done", checked: true } as const, ready = { status: "done" } as const, waiting = { status: "wait" } as const, failed = { status: "error" } as const;
+  it("Counts every page nobody has checked, whatever recognition made of it", () => {
+    expect(uncheckedCount([ready, checked, waiting, failed])).toBe(3);
+    expect(uncheckedCount([checked])).toBe(0);
+    expect(uncheckedCount([])).toBe(0);
+  });
+  it("Starts at the first page not checked", () => {
+    expect(nextUnchecked([checked, waiting, ready], -1)).toBe(1);
+  });
+  it("Passes checked pages over and never leads back", () => {
+    const pages = [ready, waiting, checked, ready];
+    expect(nextUnchecked(pages, 1)).toBe(3);
+    expect(nextUnchecked(pages, 3)).toBeNull();
+  });
+  it("Leads only through the chosen pages, in the order they have in the book now", () => {
+    const first = { ...ready }, second = { ...ready }, old = { ...ready }, added = new Set([first, second]);
+    expect(nextUnchecked([old, second, old, first, old], -1, added)).toBe(1);
+    expect(nextUnchecked([old, second, old, first, old], 1, added)).toBe(3);
+    expect(nextUnchecked([old, second, old, first, old], 3, added)).toBeNull();
   });
 });
 

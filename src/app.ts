@@ -18,7 +18,7 @@ import { PhotoBatches } from "./photo-batch";
 import { createCropSession } from "./crop-session";
 import { bookLanguage, firstPhotoLanguage, type FirstPhotoLanguage } from "./book-language";
 import { pageActions } from "./page-actions";
-import { allChecked, createTapGuard, nextToCheck, pageState, restarted, type PageState } from "./page-check";
+import { allChecked, createTapGuard, nextToCheck, nextUnchecked, pageState, restarted, uncheckedCount, type PageState } from "./page-check";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
 import { insertIndex, selectedIndex, type Placement } from "./pagelist";
@@ -208,7 +208,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", uncheckedN: "{n} sider er ikke tjekket endnu.", unchecked1: "1 side er ikke tjekket endnu.", continueChecking: "Fortsæt med at tjekke", finishHeading: "Hvad hedder bogen?", finishHint: "Du kan også springe titlen over.", finishRead: "Færdig – læs", saving: "Gemmer …", pageChangedElsewhere: "Side {n} er blevet ændret i en anden fane.", checkAgain: "Tjek den igen.", pageDeletedElsewhere: "Side {n} er blevet slettet i en anden fane.", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -257,7 +257,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", uncheckedN: "{n} pages are not checked yet.", unchecked1: "1 page is not checked yet.", continueChecking: "Continue checking", finishHeading: "What is the book called?", finishHint: "You can leave the title out.", finishRead: "Done – read", saving: "Saving …", pageChangedElsewhere: "Page {n} was changed in another tab.", checkAgain: "Please check it again.", pageDeletedElsewhere: "Page {n} was deleted in another tab.", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -306,7 +306,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", uncheckedN: "{n} Seiten sind noch nicht geprüft.", unchecked1: "1 Seite ist noch nicht geprüft.", continueChecking: "Weiter prüfen", finishHeading: "Wie heißt das Buch?", finishHint: "Du kannst den Titel auch weglassen.", finishRead: "Fertig – lesen", saving: "Wird gespeichert …", pageChangedElsewhere: "Seite {n} wurde in einem anderen Tab geändert.", checkAgain: "Bitte prüfe sie noch einmal.", pageDeletedElsewhere: "Seite {n} wurde in einem anderen Tab gelöscht.", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -417,9 +417,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
     if (S.gate === "an") $("editBookBtn").setAttribute("aria-describedby", "gateHold"); else $("editBookBtn").removeAttribute("aria-describedby");
     // Checking compares the text with the photo, so the photo is always there (#208).
-    $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
+    $("orig").classList.toggle("hidden", !pages[cur]?.img || (!checking() && (!!book?.demo || S.orig === "aus" || isPageMode(pages[cur]) || readsPicture(pages[cur]) || atEnd)));
     // Photo beside the text on wide screens (CSS); not while comparing, which shows the photo instead of the text.
-    $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing && !checking);
+    $("app").classList.toggle("split", !$("orig").classList.contains("hidden") && !comparing && !checking());
     // Showing or hiding the original page only applies to text view. In book-page view,
     // the page itself is the image; use the eye button to compare it.
     $("origToggle").closest<HTMLElement>(".field")!.hidden = S.view === "side" || !!book?.demo;
@@ -467,7 +467,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (on) { closeEditEntry(); $("setClose").focus(); }
     else if (wasOpen) {
       $(returnAdult ? (view === "read" ? "editBookBtn" : "bookMenuBtn") : "setBtn").focus();
-      if (checking) { taps.hide(); renderPageTools(); }   // The page is in view again: it must be seen before a tap counts.
+      if (checking()) { taps.hide(); renderPageTools(); }   // The page is in view again: it must be seen before a tap counts.
     }
   }
   // From 840 px the settings are a panel beside the page (CSS), not a sheet over it.
@@ -603,9 +603,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (book?.id === bookId) renderThumbs();
       if (!$("start").hidden) renderShelf();
     },
+    progress: bookId => { if (book?.id === bookId) renderUnchecked(); },
   });
-  // Unsaved pages live only in this tab: ask before it is reloaded or closed.
-  window.addEventListener("beforeunload", e => { if (library.hasUnsaved()) e.preventDefault(); });
+  // What is unsaved or still on its way lives only in this tab: ask before it is reloaded or closed.
+  window.addEventListener("beforeunload", e => { if (library.hasUnsaved() || titleTimer) e.preventDefault(); });
   const isRemoved = (pg: Page) => library.isRemoved(pg);
 
   let book: Book | null = null;
@@ -624,11 +625,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Pages waiting for or in recognition. They outlive leaving their book, and reopening it reuses them. */
   function recognitionPages(): Page[] { return recognition.pages(); }
   function newBook(demo = false) {
-    closeEditEntry(); showCheck(false); hideUndo(); waitingMessage = null;
+    if (titleTimer) saveBook();   // A title just entered belongs to the book being left.
+    closeEditEntry(); showScreen({ kind: "overview" }); hideUndo(); waitingMessage = null;
     // Pages still to be recognised keep their images; the scheduler lets them go when they are done.
-    // Unsaved pages keep theirs too: reopening the book shows them again.
+    // Any other page gets new addresses for them if it is shown again, also when it is still being saved.
     const recognising = new Set(recognitionPages());
-    pages.forEach(pg => { if (!recognising.has(pg) && !library.isUnsaved(pg)) releasePageImages(pg); });
+    pages.forEach(pg => { if (!recognising.has(pg)) releasePageImages(pg); });
     const fromSample = !demo && !!book?.demo && !$("app").hidden;
     book = { id: demo ? "sample" : uid(), title: "", pageIds: [], lastPage: 0, cover: null, created: Date.now(), demo };
     pages.length = 0; cur = 0;
@@ -637,10 +639,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
 
   let persistAsked = false;
+  const pageIds = () => pages.map(p => p.id).filter((id): id is string => !!id);
   /** Save the book record, together with pages that must be stored with it (a newly accepted photo). */
   async function saveBook(withPages: Page[] = []) {
+    clearTimeout(titleTimer); titleTimer = 0;   // The record carries the title.
     if (!book || book.demo || !pages.length) return;
-    book.pageIds = pages.map(p => p.id).filter((id): id is string => !!id);
+    book.pageIds = pageIds();
     book.lastPage = cur;
     book.updated = Date.now();
     const first = pages[0];
@@ -653,6 +657,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     await library.saveBook(book, withPages);
     askToKeep();
   }
+  /** Set while a title just entered is not on its way to the library yet. */
+  let titleTimer = 0;
   /** Ask the browser to keep books when storage is low. */
   function askToKeep() {
     if (!persistAsked && navigator.storage?.persist) { persistAsked = true; navigator.storage.persist().catch(() => {}); }
@@ -665,11 +671,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (book.demo) { if (check) check.pg.checked = true; return undefined; }   // The sample is never stored.
     book.lastPage = cur;
     book.updated = Date.now();
-    const newer = await library.keepPlace(book.id, { pageId, updated: book.updated }, check);
+    const newer = await library.keepPlace(book.id, { pageId, updated: book.updated, pageIds: pageIds() }, check);
     askToKeep();
     return newer;
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
+  /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
+  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook(); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
@@ -679,11 +687,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (newer === undefined) {
       renderThumbStatus(pg);
       // A message on screen is worth more than this one: Undo after deleting a page, or a full device.
-      if (!checking && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
+      if (view === "workshop" && workshopScreen.kind === "overview" && pages.includes(pg) && allChecked(pages) && !$("toast").classList.contains("show")) toast(t("allChecked"));
       return;
     }
     // Another tab has changed the page: the adult has not seen that text yet.
-    if (newer && current()) showNewer(pg, newer);
+    if (newer && current() && pages.includes(pg)) showNewer(pg, newer);
     tellAboutPage(pg, newer ? "pageChangedElsewhere" : "pageDeletedElsewhere", newer && !newer.checked ? " " + t("checkAgain") : "");
   }
   /** Show a page as another tab has stored it. While that tab recognises it, wait for its result instead of recognising it twice. */
@@ -731,6 +739,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     await save(pg);
   }
 
+  /** A page of a book that was left, to be shown again: its stored pictures need new addresses (see `newBook`). */
+  function shownAgain(pg: Page): Page {
+    const address = (src: string | null | undefined, blob: Blob | null | undefined) => (src?.startsWith("blob:") ? blob && URL.createObjectURL(blob) : src) ?? null;
+    return Object.assign(pg, { img: address(pg.img, pg.inputBlob), clean: address(pg.clean, pg.cleanBlob) });
+  }
   function pageFromRecord(r: PageRecord): Page {
     return {
       ...r,
@@ -748,23 +761,31 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { recs = await DB.pagesOf<PageRecord>(b.id); } catch (e) { storageFail(e); }
     if (!nav.isCurrent(route.ticket)) return;
     newBook();
-    // What of this book is unsaved is newer than what device storage holds.
-    const held = library.unsaved(b.id);
-    if (held?.book) b = { ...held.book, pageIds: [...held.book.pageIds] };
-    book = b;
+    recs = recs.filter(r => !library.isRemoved(r));   // Deleted for good, only not on the device yet.
+    // Go on with what of this book is unsaved or still on its way, except pages another tab has stored a newer version of.
+    const held = library.held(b.id, recs), heldPages = new Map(held?.pages.map(pg => [pg.id, pg]));
+    b = held?.book ?? b;
+    book = b = { ...b, pageIds: [...(b.pageIds ?? [])] };
+    recs = recs.map(r => { const pg = heldPages.get(r.id); return pg ? { ...r, deleted: pg.deleted } : r; });
     // Deleted pages wait out their undo time (src/page-undo.ts): only the latest open deletion can be
     // undone, and every other one is final now. Neither is a page of the book, nor a page to recover.
     const deletions = pendingDeletions(recs, Date.now());
     for (const r of deletions.final) library.remove({ ...r, progress: 0, img: null });
     const live = recs.filter(r => !r.deleted);
     const byId = new Map(live.map(r => [r.id as string, r]));
-    const ids = (b.pageIds || []).filter(id => byId.has(id) || held?.pages.some(pg => pg.id === id));
+    const ids = b.pageIds.filter(id => byId.has(id) || heldPages.has(id));
     live.forEach(r => { if (r.id && !ids.includes(r.id)) ids.push(r.id); });
-    // A page still waiting for or in recognition from an earlier visit, or still unsaved, stays the
-    // same object: a second copy of it could save its older state over the page shown now.
-    const kept = new Map([...recognitionPages(), ...(held?.pages ?? [])].filter(pg => pg.id).map(pg => [pg.id, pg]));
-    pages.push(...ids.map(id => kept.get(id) ?? pageFromRecord(byId.get(id)!)));
-    cur = resumePage(b.lastPage, pages.length);
+    // A page still waiting for or in recognition from an earlier visit, or not on the device yet, stays the
+    // same object: a second copy of it could save its older state over the page shown now, and would not
+    // learn that the page's check has been stored.
+    const recognising = new Map(recognitionPages().map(pg => [pg.id, pg]));
+    pages.push(...ids.map(id => {
+      const pg = recognising.get(id), mine = heldPages.get(id);
+      return pg ?? (mine ? shownAgain(mine) : pageFromRecord(byId.get(id)!));
+    }));
+    // The place is a number in the stored list, which can still have pages that another tab has deleted.
+    const left = ids.indexOf(b.pageIds[b.lastPage] ?? "");
+    cur = left >= 0 ? left : resumePage(b.lastPage, pages.length);
     if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
     showView(route.view); render(); recognition.run();
@@ -779,12 +800,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
   async function renderShelf() {
     let books: Book[] = [];
     try { books = await DB.all<Book>("books"); } catch { /* No storage available: show only books in memory. */ }
-    // A book whose record is unsaved is shown as it is in memory, also when storage has none of it yet.
+    // A book whose record is unsaved or on its way is shown as it is in memory, also when storage has none of it yet.
+    for (const held of library.heldBooks()) books = [...books.filter(b => b.id !== held.id), held];
     const unsavedIds = library.unsavedBookIds();
-    for (const id of unsavedIds) {
-      const held = library.unsaved(id)?.book;
-      if (held) books = [...books.filter(b => b.id !== id), held];
-    }
     books.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     $("shelf").hidden = !books.length;
     $("start").classList.toggle("has-books", books.length > 0);
@@ -821,7 +839,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (i === 0) book.cover = null;
     cur = Math.min(cur, pages.length - 1);
     offerUndo(pg, book.id);
+    if (guideOf(workshopScreen)) goOn(i - 1);   // The page after it has taken its place.
     render();
+    if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
     await saveBook([pg]);
   }
@@ -867,30 +887,51 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   async function deleteBook() {
     if (book && undoable?.bookId === book.id) finishDeletion();
+    clearTimeout(titleTimer); titleTimer = 0;
     if (book) practice.forget("book", book.id);
     pages.forEach(releasePageImages);
     if (book && !book.demo) await library.removeBook(book, pages);
     pages.length = 0; book = null; goHome();
   }
 
-  let titleTimer = 0;
-  $<HTMLInputElement>("bookTitle").oninput = e => { if (book) { book.title = val(e).trim(); clearTimeout(titleTimer); titleTimer = window.setTimeout(saveBook, 400); } };
+  const titleFields = [$<HTMLInputElement>("bookTitle"), $<HTMLInputElement>("finishTitle")];
+  for (const field of titleFields) field.oninput = () => {
+    if (!book) return;
+    book.title = field.value.trim();
+    if (book.demo || !pages.length) return;   // The sample is never stored; a new book is, with its first page.
+    clearTimeout(titleTimer); titleTimer = window.setTimeout(saveBook, 400);
+  };
   // Reading has one quiet entry into the adult workshop.
   // Design inference from distracting storybook extras, not a tested benefit of this navigation:
   // Takacs, Swart & Bus (2015), doi:10.3102/0034654314566989; Bus et al. (2026),
   // doi:10.1080/10409289.2025.2571978.
   // Check text is the selected page's main action (#207); the secondary tools share its Page menu.
+  /** Which pages a guided check leads through: the whole book, or only newly added pages. */
+  type Guide = "book" | ReadonlySet<Page>;
   /** The check view (#208): the workshop shows the selected page's photo with its text, instead of the typeset page. */
-  let checking = false;
-  /** Open or leave the check view. The caller draws the page: a book may be changing meanwhile. */
-  function showCheck(on: boolean) {
-    checking = on;
-    document.body.classList.toggle("checking", on);
+  type WorkshopScreen =
+    | { kind: "overview" }
+    /** `guide`: led through what is not checked yet (#209); null: page by page, as with "Check text". */
+    | { kind: "check"; guide: Guide | null }
+    /** The end of a guided check: the book's title and the way into reading. */
+    | { kind: "finish" };
+  /** What the workshop shows. */
+  let workshopScreen: WorkshopScreen = { kind: "overview" };
+  const checking = () => workshopScreen.kind === "check";
+  const guideOf = (screen: WorkshopScreen) => (screen.kind === "check" ? screen.guide : null);
+  const finishing = () => workshopScreen.kind === "finish";
+  /** Change the workshop's screen. The caller draws the page: a book may be changing meanwhile. */
+  function showScreen(next: WorkshopScreen) {
+    workshopScreen = next;
+    document.body.classList.toggle("checking", checking());
+    document.body.classList.toggle("finishing", finishing());
+    $("finish").hidden = !finishing();
     setMoving(false);
-    if (on) { comparing = false; setCompareBtn(); }
+    if (finishing()) { showSettings(false); $<HTMLButtonElement>("finishRead").disabled = false; }
+    if (checking()) { comparing = false; setCompareBtn(); }
   }
   // The focus stays on the button: in the text field, the on-screen keyboard would cover the photo.
-  $("checkTextBtn").onclick = () => { showCheck(!checking); render(); window.scrollTo(0, 0); };
+  $("checkTextBtn").onclick = () => { showScreen(checking() ? { kind: "overview" } : { kind: "check", guide: null }); render(); window.scrollTo(0, 0); };
   /** The page whose new text is being stored right now: the text on screen is out of date (see reprocessBook). */
   let replacing: Page | null = null;
   const taps = createTapGuard<Page>(() => performance.now());
@@ -898,30 +939,71 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function renderCheckActions(pg: Page | undefined, canCrop: boolean) {
     const group = $("checkActions"), confirm = pg?.status === "done";
     const focused = group.contains(document.activeElement) && document.activeElement !== $("checkCrop");
-    group.hidden = !checking || !pg;
+    group.hidden = !checking() || !pg;
     $<HTMLButtonElement>("checkCrop").disabled = !canCrop;
     $("checkNext").hidden = !confirm; $("checkSkip").hidden = confirm;
     if (focused) $(confirm ? "checkNext" : "checkSkip").focus();   // One takes the other's place.
-    if (checking && pg) taps.show(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip"); else taps.hide();
+    if (checking() && pg) taps.show(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip"); else taps.hide();
   }
-  /** Go on from the page being checked: to the next one, or after the last to the book's overview. */
+  /** Go on checking after page `from`. After the last one comes the overview, or the finish step for an adult who is led. */
+  function goOn(from: number) {
+    const guide = guideOf(workshopScreen);
+    const next = guide ? nextUnchecked(pages, from, guide === "book" ? undefined : guide) : nextToCheck(pages, from);
+    if (next === null) showScreen({ kind: guide ? "finish" : "overview" }); else cur = next;
+  }
+  /** Confirm or skip the page being checked, and go on. */
   function passPage(confirm: boolean) {
     // The settings sheet covers the photo and the text: uncover them first, and check nothing.
     if (settingsOpen() && !sidePanel()) { showSettings(false); return; }
     const pg = pages[cur];
-    if (!checking || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
+    if (!checking() || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
     // A job that is already running must not replace the text the adult has just checked, though.
     if (confirm) touchPage(pg);
-    const next = nextToCheck(pages, cur);
-    if (next === null) showCheck(false); else cur = next;
+    goOn(cur);
     if (confirm) saveCheck(pg); else savePlace();
     render(); window.scrollTo(0, 0);
-    if (next !== null) return;
+    if (!checking()) focusScreen();
+  }
+  /** The keyboard goes on at the top of the screen; the page's step can be far down a long list. */
+  function focusScreen() {
+    // Not in the title field: the on-screen keyboard would cover the rest of the step.
+    if (finishing()) { $("finishHeading").focus({ preventScroll: true }); return; }
     const toggle = $<HTMLButtonElement>("checkTextBtn");
-    // Both are at the top of the page; the page's step can be far down a long list.
     (toggle.disabled ? pageMenuButton : toggle).focus({ preventScroll: true });
   }
+  /** Say how many pages of the book are not checked yet, and offer to go on with them (#209). */
+  function renderUnchecked() {
+    const n = book && !book.demo ? uncheckedCount(pages) : 0, saving = book && library.saving(book.id);
+    // How many are left is known once every check is stored. At the end, everything else on its way counts too.
+    const tell = saving === "check" || (finishing() && !!saving);
+    $("checkNotice").hidden = checking() || (!n && !tell);
+    const text = tell ? t("saving") : n === 1 ? t("unchecked1") : t("uncheckedN", { n });
+    if ($("checkCount").textContent !== text) $("checkCount").textContent = text;   // Announced only when it changes.
+    $("continueChecking").hidden = saving === "check" || !n;
+    $("finishUnsaved").hidden = !book || !library.unsaved(book.id);
+  }
+  $("continueChecking").onclick = () => {
+    const first = nextUnchecked(pages, -1);
+    if (first === null) return;
+    cur = first;
+    showScreen({ kind: "check", guide: "book" });
+    render(); savePlace(); window.scrollTo(0, 0);
+    focusScreen();
+  };
+  // ---------- The finish step (#209) ----------
+  $("finishRead").onclick = () => {
+    if (!book) return;
+    $<HTMLButtonElement>("finishRead").disabled = true;   // A second tap would go back one step too many.
+    cur = 0;
+    saveLeaving();
+    show(nav.go({ to: "reading", bookId: book.id, pageId: pages[0]?.id }));
+  };
+  // Enter ends the title and goes to the main button; it does not leave the step.
+  $("finishTitle").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("finishRead").focus(); } };
+  $("finishAdd").onclick = () => addPagesAtEnd();
+  $("finishBack").onclick = () => { showScreen({ kind: "overview" }); render(); window.scrollTo(0, 0); focusScreen(); };
+  $("finishSaveAgain").onclick = () => { saveBook(); };
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
   /** Where the check view's buttons were last tapped, in screen pixels. */
@@ -933,7 +1015,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   document.addEventListener("pointerup", e => { if (!$("checkActions").contains(document.elementFromPoint(e.clientX, e.clientY))) taps.release(); });
   document.addEventListener("pointercancel", () => taps.release());
   // A held Enter key repeats its click: only the first one counts, also on the button the focus moves to at the end.
-  for (const id of ["checkActions", "checkTextBtn", "pageMenuBtn"]) $(id).addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
+  for (const id of ["checkActions", "checkTextBtn", "pageMenuBtn", "finishRead"]) $(id).addEventListener("keydown", e => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
   const pageMenuButton = $<HTMLButtonElement>("pageMenuBtn");
   const fitPageMenu = () => $("pageMenu").style.setProperty("--page-menu-height", Math.max(48, window.innerHeight - pageMenuButton.getBoundingClientRect().bottom - 20) + "px");
   pageMenuButton.addEventListener("click", fitPageMenu, true);
@@ -955,9 +1037,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pageMenuButton.disabled = !pg;
     // While checking, the same button leads back, also from a page that is not recognised yet.
     const toggle = $<HTMLButtonElement>("checkTextBtn");
-    if (checking) toggle.disabled = false;
-    toggle.dataset.t = checking ? "backToBook" : "editSummary"; toggle.textContent = t(toggle.dataset.t);
-    const position = $("checkPage"), where = checking && pg ? `${t("page")} ${t("pageOf", { a: cur + 1, b: pages.length })}` : "";
+    if (checking()) toggle.disabled = false;
+    toggle.dataset.t = checking() ? "backToBook" : "editSummary"; toggle.textContent = t(toggle.dataset.t);
+    const position = $("checkPage"), where = checking() && pg ? `${t("page")} ${t("pageOf", { a: cur + 1, b: pages.length })}` : "";
     position.hidden = !where;
     if (position.textContent !== where) position.textContent = where;   // Announced only when the page changes.
     renderCheckActions(pg, actions.crop);
@@ -1198,7 +1280,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $<HTMLButtonElement>("moveBtn").classList.toggle("on", on);
   }
   /** Text boxes are on the typeset page: tools for them first leave the check view. */
-  const showTypeset = () => { if (checking) { showCheck(false); render(); } };
+  const showTypeset = () => { if (checking()) { showScreen({ kind: "overview" }); render(); } };
   $<HTMLButtonElement>("moveBtn").onclick = () => {
     showTypeset();
     setMoving(!moving);
@@ -1208,7 +1290,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur]; if (!pg?.paras) return;
     pg.manualEdits = true; touchPage(pg);
     pg.paras.forEach(pa => { delete pa.place; });
-    savePage(pg); if (checking) showCheck(false); render();
+    savePage(pg); if (checking()) showScreen({ kind: "overview" }); render();
   };
   /** Current box bounds in image coordinates, converted from its percentage position. */
   function boxRect(el: HTMLElement, W: number, H: number) {
@@ -1252,8 +1334,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
    */
   function fitPage() {
     const reader = $("reader");
-    // The bar's height also places the settings sheet above it, in the workshop too.
-    if (!$("dock").hidden) document.documentElement.style.setProperty("--reading-controls-height", $("dock").getBoundingClientRect().height + "px");
+    // The bar's height also places the settings sheet above it, in the workshop too. The finish step has no bar.
+    const bar = $("dock").getBoundingClientRect().height;
+    if (bar) document.documentElement.style.setProperty("--reading-controls-height", bar + "px");
     if (!$("app").hidden) {
       const dock = $("dock").getBoundingClientRect();
       if (reader.classList.contains("pagemode") || reader.classList.contains("comparing")) {
@@ -1500,20 +1583,20 @@ const Lib = { detectFrame, warpPage, orderCorners };
     renderSampleBar();
     if (!$("app").hidden) syncLocation();
     // A page that is not ready shows its status in place of the text.
-    const editing = checking && pg?.status === "done";
+    const editing = checking() && pg?.status === "done";
     $("edit").hidden = !editing;
     $("reader").hidden = editing;
     if (!pg) { showStatus(t("noText")); renderThumbs(); return; }
     $<HTMLTextAreaElement>("text").disabled = pg.status !== "done";
     $("count").textContent = t("pageOf", { a: cur + 1, b: pages.length });
-    if (document.activeElement !== $<HTMLInputElement>("bookTitle")) $<HTMLInputElement>("bookTitle").value = (book && book.title) || "";
+    for (const field of titleFields) if (document.activeElement !== field) field.value = book?.title || "";
     $<HTMLButtonElement>("delBookBtn").hidden = !book || !!book.demo;
     $<HTMLButtonElement>("exportBtn").hidden = !book || !!book.demo;
     $("bookMenuSeparator").hidden = $("delBookBtn").hidden;
     $<HTMLButtonElement>("prev").disabled = $<HTMLButtonElement>("edgePrev").disabled = !turnTo("prev");
     $<HTMLButtonElement>("next").disabled = $<HTMLButtonElement>("edgeNext").disabled = !turnTo("next");
     if (pg.img) $<HTMLImageElement>("origImg").src = pg.img;
-    const pageView = pg.status === "done" && isPageMode(pg) && !comparing && !checking;
+    const pageView = pg.status === "done" && isPageMode(pg) && !comparing && !checking();
     if (!pageView) setMoving(false);
     stopSpeech();
     renderTogether();
@@ -1592,6 +1675,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** The buttons that open the pages, in book order; an unsaved page also has a "Save again" button. */
   const steps = () => [...$("thumbs").querySelectorAll<HTMLElement>(".thumb > button:first-child")];
   function renderThumbs() {
+    renderUnchecked();
     const box = $("thumbs"), { scrollLeft, scrollTop } = box;
     // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
     const focused = steps().indexOf(document.activeElement as HTMLElement);
@@ -1622,12 +1706,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const add = document.createElement("button");
     add.type = "button"; add.className = "add"; add.title = t("addPages"); add.setAttribute("aria-label", t("addPages")); add.innerHTML = icon("plus");
     add.querySelector("svg")!.setAttribute("aria-hidden", "true");
-    add.onclick = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
+    add.onclick = addPagesAtEnd;
     box.append(add);
     if (focused >= 0) steps()[focused]?.focus({ preventScroll: true });
     box.scrollTo(scrollLeft, scrollTop);
-    if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking) return;
-    revealed = { pg: pages[cur], at: cur, checking };
+    if (revealed.pg === pages[cur] && revealed.at === cur && revealed.checking === checking()) return;
+    revealed = { pg: pages[cur], at: cur, checking: checking() };
     revealSelected();
   }
   function setThumbStatus(b: HTMLElement, pg: Page) {
@@ -1637,12 +1721,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   /** Show a page's new recognition status without redrawing every thumbnail. */
   function renderThumbStatus(pg: Page) {
+    renderUnchecked();
     const b = steps()[pages.indexOf(pg)];
     if (b) setThumbStatus(b, pg);
   }
 
   /** Where a page-turn button leads from here: another page, the end of the book, or nowhere. */
-  function turnTo(to: "prev" | "next") { return turn({ page: cur, end: atEnd }, to, pages.length, view === "read"); }
+  function turnTo(to: "prev" | "next") { return finishing() ? null : turn({ page: cur, end: atEnd }, to, pages.length, view === "read"); }
   function turnPage(to: "prev" | "next") {
     const there = turnTo(to);
     if (!there) return;
@@ -1684,7 +1769,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $<HTMLTextAreaElement>("text").oninput = e => {
     const pg = pages[cur]; if (!pg) return;
     // Only the check view changes the page: a browser restoring form fields may report input while it is closed.
-    if (!checking) return;
+    if (!checking()) return;
     // Capture the page and value immediately: render() replaces the textarea when turning pages.
     pg.manualEdits = true; touchPage(pg); taps.edited(pg, pg.changeVersion || 0);
     // New manual text is usable now; an older queued or running OCR attempt must not replace it.
@@ -1739,15 +1824,15 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (pg.changeVersion === version) await recognise(pg);
     },
     released: pg => {
-      // No attempt remains in the scheduler. An open book, an unsaved page or Undo may still own it.
-      if (!pages.includes(pg) && !library.isUnsaved(pg) && pg !== undoable?.pg) releasePageImages(pg);
+      // No attempt remains in the scheduler. An open book or Undo may still own it.
+      if (!pages.includes(pg) && pg !== undoable?.pg) releasePageImages(pg);
     },
     failed: e => console.error(e),
   });
   /** `language`: a new book's language, still to be checked beside its first photo (#266). */
   type PhotoInput = { source: Blob | HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
   type PreparedPhoto = { canvas: HTMLCanvasElement; start: Frame | null; language?: FirstPhotoLanguage };
-  type PhotoAcceptance = (photo: HTMLCanvasElement, crop: CropResult) => Promise<void>;
+  type PhotoAcceptance = (photo: HTMLCanvasElement, crop: CropResult, position: { index: number; total: number }) => Promise<void>;
   let photoNavigation = 0;
   const photoBatches = new PhotoBatches({
     load: async ({ source, start, language }: PhotoInput, signal: AbortSignal): Promise<PreparedPhoto> => ({
@@ -1757,7 +1842,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       cropFlow(canvas, start, total > 1 ? t("cropOf", { a: index + 1, b: total }) : "", signal, language),
     // The acceptance callback captures the originating book. It starts its writes synchronously;
     // the library then owns them even when this batch's remaining preparation is cancelled.
-    accept: (accept: PhotoAcceptance, { canvas }: PreparedPhoto, crop: CropResult) => accept(canvas, crop),
+    accept: (accept: PhotoAcceptance, { canvas }: PreparedPhoto, crop: CropResult, position) => accept(canvas, crop, position),
     error: (e: unknown) => toast(e instanceof Error ? e.message : String(e)),
   });
   function preparePhotos(accept: PhotoAcceptance, inputs: PhotoInput[]) {
@@ -1782,6 +1867,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       askPagePhoto({ bookId: book.id, pageId, action, navigation: nav.current() });
     };
   }
+  const addPagesAtEnd = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
   function askPagePhoto(request: PhotoRequest) {
     askedRequest = request;
     // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
@@ -1817,6 +1903,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     };
   }
 
+  /** Counts what the adult does in the app, by tap, swipe, key or typing. Answering the crop screen is part of adding photos. */
+  let adultSteps = 0;
+  for (const type of ["click", "input"]) document.addEventListener(type, e => { if (!$("crop").contains(e.target as Node)) adultSteps++; }, true);
   /** Add photos as new pages: at the end, or before or after a page. A batch stays together and in order. */
   async function addFiles(files: FileList | File[] | null, target: Page | null = null, placement: Placement = "end") {
     const list = [...(files || [])].filter(f => f.type.startsWith("image/"));
@@ -1826,9 +1915,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
     // for new books stays as it was (#266). Photos added to a saved book are read in its language,
     // also when inserted beside a page in another language.
     const language = !pages.length ? firstPhotoLanguage(S.lang as Language) : undefined;
+    const origin = workshopScreen;
     show(nav.go({ to: "workshop", bookId: owner.id, pageId: pages[cur]?.id }));
     const added: Page[] = [];
-    const result = await preparePhotos(async (photo, { canvas, corners }) => {
+    // A broken last photo can take its time: checking then opens only if the adult has done nothing else since.
+    let since = adultSteps, lastAccepted = false;
+    /** Lead on from the photos into checking the new pages, or back to where the adult was if none was added (#209). */
+    const leadOn = () => {
+      const left = added.filter(pg => pages.includes(pg)), guide = guideOf(origin);
+      if (owner.demo) return;   // The sample is never stored or checked for good.
+      if (left.length) {
+        cur = pages.indexOf(left[0]);
+        showScreen({ kind: "check", guide: guide === "book" ? guide : new Set([...(guide ?? []), ...left]) });
+      } else if (guide || origin.kind === "finish") showScreen(origin);
+      else return;
+      render(); window.scrollTo(0, 0); focusScreen();
+    };
+    const result = await preparePhotos(async (photo, { canvas, corners }, { index, total }) => {
       let lang = bookLanguage(owner, pages, S.lang);
       if (language) {
         const first = language.asking;
@@ -1842,17 +1945,20 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const at = insertIndex(pages, added, target, placement);
       pages.splice(at, 0, pg); added.push(pg); recognition.enqueue(pg);
       if (at === 0) owner.cover = null;
-      cur = selectedIndex(pages, added[0], cur); render();
-      // Capture the accepted page and book record before yielding to navigation.
-      await saveBook([pg]);
+      cur = selectedIndex(pages, added[0], cur); since = adultSteps;
+      // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
+      const saving = saveBook([pg]);
+      // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
+      lastAccepted = index === total - 1;
+      if (lastAccepted && !owner.demo) leadOn(); else render();
+      await saving;
       recognition.run();
     }, list.map(source => ({ source, start: null, language })));
     if (result.status === "cancelled") return;
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
     if (!pages.length) { goHome(); return; }
-    if (!added.length) return;
-    cur = selectedIndex(pages, added[0], cur);
-    render();
+    // The last photo was skipped or broken; after an accepted one, checking is open already.
+    if (!lastAccepted && since === adultSteps) leadOn();
   }
 
   /** Give a page a new photo: same page, position and link; its text is recognised again. */
@@ -2532,7 +2638,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     view = mode; atEnd = false;
     document.body.classList.toggle("reading", view === "read");
     $("adultUiLanguage").append($("uiLang"));
-    closeEditEntry(); closeBookDialogs(); showCheck(false); showSettings(false);
+    closeEditEntry(); closeBookDialogs(); showScreen({ kind: "overview" }); showSettings(false);
     setReadingMode(false);
     document.body.classList.toggle("workshop", view === "workshop");
     comparing = false; setCompareBtn();
@@ -2558,7 +2664,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (!saved) {
       try { saved = (await DB.all<Book>("books")).find(b => b.id === route.bookId); } catch (e) { storageFail(e); }
       if (!nav.isCurrent(route.ticket)) return;
-      saved ??= library.unsaved(route.bookId)?.book ?? undefined;
+      saved = library.held(route.bookId)?.book ?? saved;
     }
     if (!saved) { showShelf(); return; }
     await openBook(saved, route);
@@ -2575,12 +2681,12 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function showShelf() {
     closeEditors();
     wake.keepOn(false);
-    stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showCheck(false); hideUndo();
+    stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showScreen({ kind: "overview" }); hideUndo();
     document.body.classList.remove("workshop", "reading"); setReadingMode(false);
     $("shelfUiLanguage").append($("uiLang"));
     $("app").hidden = true; $("start").hidden = false; $("dock").hidden = true; showSettings(false);
     writeLocation({ view: "shelf" }, false);
-    saveBook(); renderShelf(); window.scrollTo(0, 0);
+    saveLeaving(); renderShelf(); window.scrollTo(0, 0);
   }
   /** Close the book-tools entry, ending any hold on it. */
   function closeEditEntry() { gate.close(); renderEditEntry(false); }
@@ -2600,7 +2706,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function enterWorkshop(correct = false) {
     if (!book) return;
     show(nav.go({ to: "workshop", bookId: book.id, pageId: pages[cur]?.id }));
-    if (correct && pages[cur]?.status === "done") { showCheck(true); render(); $<HTMLTextAreaElement>("text").focus(); }
+    if (correct && pages[cur]?.status === "done") { showScreen({ kind: "check", guide: null }); render(); $<HTMLTextAreaElement>("text").focus(); }
   }
   const editEntryButton = $<HTMLButtonElement>("editBookBtn");
   // The parent gate: a deliberate hold opens the adult area, or two answers for whoever cannot hold (src/hold.ts).
@@ -2662,7 +2768,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   document.addEventListener("keydown", e => { if (e.key === "Escape" && gate.active) { closeEditEntry(); $<HTMLButtonElement>("editBookBtn").focus(); } });
   $("readBookBtn").onclick = () => {
     if (!book) return;
-    saveBook(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));
+    saveLeaving(); show(nav.go({ to: "reading", bookId: book.id, pageId: pages[cur]?.id }));
   };
   $<HTMLButtonElement>("homeBtn").onclick = () => goHome();
   $("home").onclick = () => goHome();

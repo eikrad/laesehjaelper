@@ -32,6 +32,14 @@ _Avoid_: Lock, parental control
 The part of the workshop where an adult compares a page's photo with its recognised text, page by page. It is a view of the selected page, not a place of its own: links and Back lead to the workshop.
 _Avoid_: Editor, review mode
 
+**Guided check**:
+Going forwards through the pages that are not checked yet: newly added pages right after their last photo, or the whole book after “Continue checking”. Pages added meanwhile join the ones still to come. It ends at the finish step. “Check text” is not guided: it goes through every page and ends at the overview.
+_Avoid_: Wizard, tour
+
+**Finish step**:
+The end of a guided check: the book's title, which may be left out, and the way into reading. Like the check view, it is not a place of its own, and a reload leads to the workshop.
+_Avoid_: Summary, completion page
+
 **Checked page**:
 A recognised page whose text an adult has confirmed against its photo. Recognising the page again takes the check back; correcting the text does not. A check is not a manual correction and does not protect the page when the whole book is recognised again.
 _Avoid_: Approved page, finished page
@@ -41,3 +49,7 @@ _Avoid_: Approved page, finished page
 **Library**:
 The books and pages kept on this device, together with what has not reached device storage yet. Implemented by `src/library.ts`.
 _Avoid_: Repository, database (for the concept)
+
+**Outstanding work**:
+Changes to a book that were asked for and are still on their way to device storage. The app says “Saving …” where it matters and asks before the tab is closed. Work that fails leaves unsaved pages or an unsaved book. Where a book was left is not work.
+_Avoid_: Pending save, dirty state
