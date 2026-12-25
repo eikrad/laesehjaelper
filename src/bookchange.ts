@@ -143,9 +143,9 @@ function meeting(there: { status?: string; recognition?: string }, p: PageChange
 const brought = <V>(fields: Readonly<Record<string, V>>, how: ReturnType<typeof meeting>): Readonly<Record<string, V>> =>
   how === "all" ? fields : Object.fromEntries(Object.entries(fields).filter(([k]) => RESULT.has(k) === (how === "result only")));
 
-/** Two changes as one: the later one wins, page by page and field by field, and nothing of the earlier one is lost. */
+/** Two changes as one: the later one wins, page by page and field by field, and nothing of the earlier one is lost. A check is never the earlier one: it does not wait. */
 export function compose(older: Action, newer: Action): Action {
-  const pages = new Map(older.pages), marks = new Map(older.marks), details = new Map(older.details);
+  const pages = new Map(older.pages), marks = new Map(older.marks);
   for (const [id, p] of newer.pages) {
     const o = pages.get(id), how = o && meeting(o.data, p);
     if (!o || !how) { pages.set(id, p); continue; }
@@ -159,10 +159,9 @@ export function compose(older: Action, newer: Action): Action {
   }
   for (const [id, m] of newer.marks) {
     const from = marks.has(id) ? marks.get(id)!.from : m.from;
-    if (m.to !== "gone" && same(from, m.to)) marks.delete(id); else marks.set(id, { from, to: m.to });
+    if (same(from, m.to)) marks.delete(id); else marks.set(id, { from, to: m.to });
   }
-  for (const [field, d] of newer.details) details.set(field, { ...d, inputs: [...details.get(field)?.inputs ?? [], ...d.inputs ?? []] });
-  return { details, list: newer.list ?? older.list, covers: new Map([...older.covers, ...newer.covers]), pages, marks };
+  return { details: new Map([...older.details, ...newer.details]), list: newer.list ?? older.list, covers: new Map([...older.covers, ...newer.covers]), pages, marks };
 }
 
 /** The typed texts in a change. */
@@ -193,11 +192,12 @@ export function project({ book, rows }: Stored, a: Action, o: Options): Outcome 
   for (const [id, p] of a.pages) {
     if (a.marks.get(id)?.to === "gone") continue;   // Else a waiting picture would create the page again.
     const row = rows.get(id);
-    if (row && row.bookId !== o.bookId) return { outcome: "changed" };
-    if (p.result && (!row || meeting(row, p) === "nothing")) {
-      if (row?.status === "done" && row.recognition === p.data.recognition && revisionOf(book) === o.known) newer.push(row);
+    const foreign = !!row && row.bookId !== o.bookId;
+    if (p.result && (!row || foreign || meeting(row, p) === "nothing")) {
+      if (row && !foreign && row.recognition === p.data.recognition && revisionOf(book) === o.known) newer.push(row);
       continue;
     }
+    if (foreign) return { outcome: "changed" };
     if (!row && !(o.isNew(id) && a.list)) return { outcome: "changed" };
     if (unready.has(id)) { leftPages.set(id, p); continue; }
     final.set(id, pageAfter(row, p, id, o.bookId));

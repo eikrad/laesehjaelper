@@ -59,7 +59,7 @@ describe("a recognition result", () => {
     expect([r.revision, r.book]).toEqual([undefined, undefined]);
   });
   it.each<[string, Partial<Row> | undefined]>([
-    ["finished meanwhile", {}], ["waiting for another recognition", { status: "wait", recognition: "r2" }], ["gone", undefined],
+    ["finished meanwhile", {}], ["waiting for another recognition", { status: "wait", recognition: "r2" }], ["in another book", { status: "wait", bookId: "other" }], ["gone", undefined],
   ])("is dropped for a page that is %s", (_name, row) => {
     const r = apply(stored({ ...(row ? { P: row } : {}), Q: {} }), page("P", result("late")));
     expect([r.put, r.left.pages.size]).toEqual([[], 0]);
@@ -68,6 +68,7 @@ describe("a recognition result", () => {
     const s = stored({ P: { text: "the other tab's result" }, Q: {} });
     expect(apply(s, page("P", result("late"))).newer).toEqual([s.rows.get("P")]);
     expect(apply(s, page("P", result("late")), { known: "v0" }).newer).toEqual([]);
+    expect(apply(stored({ P: { recognition: "r2" } }), page("P", result("late"))).newer, "recognised again since").toEqual([]);
   });
   it("beside a change that makes no difference gives no new revision", () => {
     const s = stored({ P: { status: "wait", text: "" }, Q: {} });
@@ -144,6 +145,11 @@ describe("deleting and Undo", () => {
     for (const [s, from, to] of [[live, MARK, null], [live, MARK, "gone"], [deleted, null, OTHER_MARK], [deleted, OTHER_MARK, null], [deleted, OTHER_MARK, "gone"]] as const)
       expect(project(s, marks("P", from, to), options())).toEqual({ outcome: "changed" });
   });
+  it("of a new page whose photo is not ready wait with it, and nothing is refused", () => {
+    const s = stored({ P: {} }), r = apply(s, compose(added("N", ["P", "N"]), compose(title("New"), marks("N", null, MARK, ["P"]))), { unready: new Set(["N"]) });
+    expect([r.book?.title, r.book?.pageIds, [...r.left.pages.keys()], [...r.left.marks.keys()]]).toEqual(["New", ["P"], ["N"], ["N"]]);
+    expect(apply(after(s, r), r.left, { known: "v2", next: "v3" }).rows.get("N")?.deleted).toEqual(MARK);
+  });
   it("on a page that is gone: removing it is done, Undo is refused", () => {
     const s = stored({ Q: {} });
     expect(apply(s, marks("P", MARK, "gone"))).toMatchObject({ remove: [], put: [], revision: undefined });
@@ -194,6 +200,12 @@ describe("the list, the cover and the place", () => {
     const r = apply(s, added("N", ["N", "P", "Q"], { details: new Map([["lang", { value: "de", page: "N" }]]) }), { unready: new Set(["N"]) });
     expect([r.book, r.put, r.revision]).toEqual([undefined, [], undefined]);
     expect(apply(s, r.left).book).toMatchObject({ pageIds: ["N", "P", "Q"], cover: "cover N", lang: "de" });
+  });
+  it("a first page whose new photo is not ready keeps the old cover until then", () => {
+    const s = stored({ P: {}, Q: {} }), a = compose(action({ pages: page("P", text("", {}, { status: "wait" })).pages, covers: new Map([["P", "cover P"]]) }), title("New"));
+    const r = apply(s, a, { unready: new Set(["P"]) });
+    expect(r.book).toMatchObject({ title: "New", cover: "old cover" });
+    expect(apply(after(s, r), r.left, { known: "v2", next: "v3" }).book?.cover).toBe("cover P");
   });
   it("the cover shows the first page: a new picture, the old one while it stays first, or none", () => {
     const s = stored({ P: {}, Q: {} });
