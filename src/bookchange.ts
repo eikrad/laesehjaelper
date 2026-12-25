@@ -89,6 +89,11 @@ export interface Options {
   place?: Place;
   /** The pages in the order they were opened in, for a book stored without a list. */
   openedIds?: readonly string[];
+  /**
+   * For the screen: `rows` has every page, and the book comes with exactly the pages there are, also if its
+   * stored list is damaged. That alone is no difference to store.
+   */
+  view?: boolean;
   updated?: number;
 }
 export type Outcome = { outcome: "changed" | "deleted" } | Applied;
@@ -179,9 +184,9 @@ const pick = <V>(from: ReadonlyMap<string, V>, wanted: (key: string, value: V) =
 
 /** What `a` makes of the stored book. Nothing is written here, and nothing given is changed. */
 export function project({ book, rows }: Stored, a: Action, o: Options): Outcome {
-  const adult = isContent(a), whole = needsAllRows(a), unready = o.unready ?? new Set<string>();
+  const adult = isContent(a), whole = needsAllRows(a) || !!o.view, unready = o.unready ?? new Set<string>();
   const nothingStored = (left: Action): Applied =>
-    ({ outcome: "stored", book: undefined, revision: undefined, put: [], remove: [], left, placed: "no", newer: [], rows: new Map(rows), list: (book?.pageIds ?? []).filter(id => !whole || isLive(rows.get(id))) });
+    ({ outcome: "stored", book: o.view && book ? { ...book, pageIds: [], lastPage: 0 } : undefined, revision: undefined, put: [], remove: [], left, placed: "no", newer: [], rows: new Map(rows), list: (book?.pageIds ?? []).filter(id => !whole || isLive(rows.get(id))) });
   const isLive = (r: Row | undefined) => r?.bookId === o.bookId && !r.deleted;
   if (adult && revisionOf(book) !== o.known) return { outcome: book ? "changed" : "deleted" };
   if (!book && !(adult && a.list)) return nothingStored(adult ? a : nothing);
@@ -229,17 +234,16 @@ export function project({ book, rows }: Stored, a: Action, o: Options): Outcome 
   const cover = (leftPages.has(first) ? undefined : a.covers.get(first)) ?? (first === firstBefore ? book?.cover : null) ?? null;
   const waits = (d: Detail) => d.page !== undefined && leftPages.has(d.page);
   let result: BookRow = { ...book, id: o.bookId };
+  const at = list.indexOf(before[book?.lastPage ?? 0]);
+  const pages = whole ? { pageIds: list, lastPage: at < 0 ? resumePage(book?.lastPage, list.length) : at } : {};
   if (adult) Object.assign(result, Object.fromEntries([...a.details].filter(([, d]) => !waits(d)).map(([k, d]) => [k, d.value])), { cover });
-  if (whole) {
-    const at = list.indexOf(before[book?.lastPage ?? 0]);
-    Object.assign(result, { pageIds: list, lastPage: at < 0 ? resumePage(book?.lastPage, list.length) : at });
-  }
+  Object.assign(result, pages);
 
   // Only what differs is written, and only an adult's difference makes a new revision.
   const remove = [...rows.keys()].filter(id => !final.has(id));
   const content = (b: BookRow | undefined) => without(b ?? {}, "revision", "pageIds", "lastPage", "placeMark", "updated");
-  const differs = !book || remove.length > 0 || !same(content(book), content(result)) || (whole && !same(before, list)) || [...final].some(([id, r]) => !samePage(r, filled.get(id)));
-  if (differs) result.revision = o.next; else result = { ...book, id: o.bookId };
+  const differs = !book || remove.length > 0 || !same(content(book), content(result)) || (needsAllRows(a) && !same(before, list)) || [...final].some(([id, r]) => !samePage(r, filled.get(id)));
+  if (differs) result.revision = o.next; else result = { ...book, id: o.bookId, ...(o.view ? pages : {}) };
   let placed: Applied["placed"] = "no";
   if (o.place && isLive(final.get(o.place.pageId))) {
     if (o.place.always || o.place.seen === (book?.placeMark ?? null)) {
@@ -252,7 +256,7 @@ export function project({ book, rows }: Stored, a: Action, o: Options): Outcome 
   return {
     outcome: "stored", placed, newer, remove, rows: final, list,
     put: [...final].filter(([id, r]) => !samePage(r, rows.get(id))).map(([, r]) => r),
-    book: differs || placed === "yes" ? { ...result, updated: Math.max(book?.updated ?? 0, o.updated ?? 0) } : undefined,
+    book: differs || placed === "yes" ? { ...result, updated: Math.max(book?.updated ?? 0, o.updated ?? 0) } : o.view ? result : undefined,
     revision: differs ? o.next : undefined,
     left: {
       details: pick(a.details, (_, d) => waits(d)), covers: pick(a.covers, id => leftPages.has(id)), pages: leftPages, marks: leftMarks,
