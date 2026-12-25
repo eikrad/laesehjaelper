@@ -2,17 +2,21 @@
 // `RANDOM_TESTS=20 RANDOM_FROM=100000 npx vitest run sessions.random` tries more and other ones.
 import { device, failing } from "./storage-faults";
 import { expect, it } from "vitest";
-import { type Action, action, type Applied, type BookRow, isContent, type MarkChange, type PageChange, type Row, same } from "../../src/bookchange";
+import { type Action, action, type Applied, type BookRow, type MarkChange, type Row, type Unchecked } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
 import type { DeletedMark } from "../../src/page-undo";
 import { createSessions, type Opened, type Saved, type Session, type Sessions } from "../../src/sessions";
 import type { Input } from "../../src/typed";
-import { effort, random } from "./random";
+import { effort, random, start } from "./random";
 
 const tick = () => new Promise(r => setImmediate(r));
 const seen = new Map<string, number>(), count = (what: string) => { seen.set(what, (seen.get(what) ?? 0) + 1); };
 /** What a picture shows: the name of a canvas, kept as the type of its file. */
 const drawn = (p: unknown) => (p instanceof Blob ? p.type : p ? (p as { drawn: string }).drawn : null);
+
+// Told here once more and not taken from the code that is tested.
+const sameMark = (a?: DeletedMark | null, b?: DeletedMark | null) => a?.until === b?.until && a?.index === b?.index;
+const byAdult = (a: Action) => !!a.list || a.details.size + a.covers.size + a.marks.size > 0 || [...a.pages.values()].some(p => !p.result);
 
 /** A page on screen. `workW` names the result its text comes from, and its background must show the same. */
 interface Page { id: string; data: { status: string; recognition: string; text: string; workW: string | null; question: string }; input: object; clean: object | null; checked: boolean; version: number; /** Not told, or told and not shown, that the device has another result. */ other: boolean }
@@ -25,7 +29,10 @@ class Tab {
   pages: Page[] = [];
   undo?: { page: Page; at: number; mark: DeletedMark };
   broken = false; slow = false;
-  ended = new Set<string>();
+  /** Pages of this tab's stored deletions that were removed, or are left to be removed by the next session. */
+  cleaned = new Set<string>();
+  /** Texts of refusals whose newest version was really loaded in their place, or of a book this tab wanted deleted and that is gone. */
+  givenUp = new Set<Input>();
   typed: { session: Session; input: Input; sent: boolean; recognition?: string }[] = [];
   constructor(readonly name: string, readonly run: Run) {
     const { below } = run.random;
@@ -35,7 +42,11 @@ class Tab {
       store: {
         read: storage.read,
         write: log(storage.write, (r, a) => (r.outcome === "stored" ? { tab: this, action: a, result: r } : null)),
-        purge: log(storage.purge, (done, _book, id) => (done ? { tab: this, removed: id } : null)),
+        purge: async (book, id, mark) => {
+          const done = await storage.purge(book, id, mark).catch(e => { this.cleaned.add(id); throw e; });
+          if (done) { this.cleaned.add(id); run.committed({ tab: this, removed: id }); } else count("page brought back elsewhere");
+          return done;
+        },
         removeBook: log(storage.removeBook, answer => (answer === "stored" ? { tab: this, bookGone: true } : null)),
       },
       encode: async picture => {
@@ -44,7 +55,7 @@ class Tab {
         if (broken && below(2)) throw new Error("Out of memory");
         return broken ? null : new Blob([], { type: drawn(picture)! });
       },
-      uid: run.uid, now: () => ++run.clock, failed: () => {}, changed: () => {},
+      uid: run.uid, now: () => ++run.clock, failed: () => {}, changed: () => {}, notTold: e => { throw e; },
       newer: (_id, row) => {
         const page = this.all().find(p => p.id === row.id);
         if (!page) return;
@@ -57,7 +68,7 @@ class Tab {
     const { status, recognition, text, workW, question } = row as unknown as Page["data"];
     return { id: row.id, data: { status, recognition, text: text ?? "", workW: workW ?? null, question: question ?? "" }, input: row.inputBlob as object, clean: (row.cleanBlob as object) ?? null, checked: !!row.checked, version: 0, other: false };
   }
-  change(page: Page, more: Partial<PageChange> = {}): Map<string, PageChange> {
+  change(page: Page, more: Partial<Unchecked> = {}): Map<string, Unchecked> {
     return new Map([[page.id, { data: page.data, ...more, pictures: { inputBlob: page.input, cleanBlob: page.clean } }]]);
   }
   type(field: Input["field"], text: string, page?: string): Input {
@@ -118,9 +129,9 @@ class Run {
       expect(row.workW ?? null, "text and background come from one result").toBe(drawn(row.cleanBlob));
       expect(this.dropped.has(String(row.workW)), "what was given up is never stored").toBe(false);
       if (row.checked && !(old?.checked && old.recognition === row.recognition)) { count("checked"); expect([change?.check, change?.data.text]).toEqual([true, row.text]); }
-      if (!r!.revision) { count("filled"); expect([old?.status, row.status, same(old?.deleted, row.deleted)], "without a new revision only a result").toEqual(["wait", "done", true]); }
+      if (!r!.revision) { count("filled"); expect([old?.status, row.status, sameMark(old?.deleted, row.deleted)], "without a new revision only a result").toEqual(["wait", "done", true]); }
     }
-    if (r!.revision) { count("content"); expect(isContent(a!), "only an adult's change makes a new revision").toBe(true); } else expect(r!.remove).toEqual([]);
+    if (r!.revision) { count("content"); expect(byAdult(a!), "only an adult's change makes a new revision").toBe(true); } else expect(r!.remove).toEqual([]);
     this.rows = after; this.book = r!.book ?? was;
     if (this.book) {
       const live = [...after.values()].filter(row => !row.deleted).map(row => row.id);
@@ -157,11 +168,16 @@ class Run {
   step(tab: Tab) {
     const { below, once, pick } = this.random, session = tab.session!, list = () => tab.pages.map(p => p.id), at = below(tab.pages.length), page = tab.pages[at];
     const covers = () => new Map(tab.pages.slice(0, 1).map(p => [p.id, `cover ${drawn(p.input)}`])), n = ++this.clock;
-    const save = (what: string, a: Partial<Action>) => this.act(tab, what, session.save(action(a)));
+    const save = (what: string, a: Partial<Action<Unchecked>>) => this.act(tab, what, session.save(action(a)), answer => {
+      if (answer !== "saved") return;
+      for (const id of a.pages?.keys() ?? []) expect(session.isUnsaved(id), "what was asked for does not wait").toBe(false);
+      for (const [id, m] of a.marks ?? []) expect(sameMark(this.rows.get(id)?.deleted, m.to as DeletedMark | null), "the deletion or its Undo is stored").toBe(true);
+      if (a.list) { count("order stored"); expect(this.book!.pageIds, "in the order asked for").toEqual(a.list); }
+    });
     /** The page as this tab has it now, on screen or to be brought back: the book may have been opened again meanwhile. */
     const here = () => (tab.session === session ? tab.all().find(p => p.id === page.id) : undefined);
     const touched = () => { page.version++; page.other = false; };
-    const ended = () => { const u = tab.undo; tab.undo = undefined; if (u) tab.ended.add(u.page.id); if (u) this.act(tab, `end ${u.page.id}`, session.end(u.page.id, u.mark)); };
+    const ended = () => { const u = tab.undo; tab.undo = undefined; if (u) this.act(tab, `end ${u.page.id}`, session.end(u.page.id, u.mark)); };
     const sent = (input: Input) => { tab.typed.find(t => t.input === input)!.sent = true; return [input]; };
     switch (pick(["title", "type only", "text", "text", "question", "recognise", "recognise", "recognise", "photo", "restart", "check", "check", "replace", "replace", "move", "add", "delete", "delete", "undo", "undo", "end", "turn", "language", "retry", "remove", "open", "open"])) {
       case "title": tab.title = once(3) ? "same" : `title ${n}`; save(`title ${tab.title}`, { details: new Map([["title", { value: tab.title, inputs: sent(tab.type("title", tab.title)) }]]) }); return;
@@ -188,7 +204,7 @@ class Run {
         const { recognition, workW } = page.data;
         // A correction made meanwhile keeps the check; the other tab's result of the same recognition does not.
         const current = () => here()?.data.recognition === recognition && here()!.data.workW === workW;
-        this.act(tab, `check ${page.id} ${page.data.text}`, session.commit(page.id, tab.change(page, { check: true }).get(page.id)!, current), answer => { if (answer === "saved" && current()) here()!.checked = true; }); return;
+        this.act(tab, `check ${page.id} ${page.data.text}`, session.commit(page.id, { ...tab.change(page).get(page.id)!, check: true }, current), answer => { if (answer === "saved" && current()) here()!.checked = true; }); return;
       }
       case "replace": {
         // Whole-book recognition works on a draft; the page on screen changes only once that is stored.
@@ -225,9 +241,13 @@ class Run {
       case "end": ended(); return;
       case "turn": this.say(`${tab.name} turns to ${page.id}`); this.jobs.push(session.choose(page.id)); return;
       case "language": tab.lang = `language ${n}`; save(tab.lang, { details: new Map([["lang", { value: tab.lang }]]) }); return;
-      case "retry": this.act(tab, "retry", session.retry()); return;
+      case "retry": this.act(tab, "retry", session.retry(), answer => { if (answer !== "refused") expect(session.isUnsaved(), "the answer says whether anything waits").toBe(answer === "unsaved"); }); return;
       case "remove":
-        if (once(12)) { this.act(tab, "remove", session.remove().then(r => (r === "changed" ? "refused" as const : "saved" as const), () => "unsaved" as const), answer => { if (answer === "saved" && tab.session === session) tab.close(); }); }
+        if (once(12)) { this.act(tab, "remove", session.remove().then(r => (r === "changed" ? "refused" as const : "saved" as const), () => "unsaved" as const), answer => {
+          if (answer !== "saved") return;
+          for (const t of tab.typed) if (t.session === session) tab.givenUp.add(t.input);   // Whoever deleted it first.
+          if (tab.session === session) tab.close();
+        }); }
         return;
       case "open": return;   // By the caller, who waits for it.
     }
@@ -247,6 +267,7 @@ class Run {
     device.fault = () => (trouble === 1 ? "no new data" : trouble === 2 ? "no writes" : trouble === 3 && below(2) ? "late abort" : trouble === 4 && once(3) ? "unreachable" : null);
     const open = async (tab: Tab, load = false) => {
       const refused = tab.sessions.refusal(this.id), opened = await tab.sessions.open(this.id, { load }).catch(() => null);
+      if (refused && opened?.state === "open") { expect(load, "nothing but Load gives a refusal up").toBe(true); count("loaded"); for (const i of refused.texts) tab.givenUp.add(i); }
       this.say(`${tab.name} opens: ${opened?.state ?? "cannot read"}`); count(`open ${opened?.state ?? "failed"}`);
       if (opened) tab.show(opened); else if (refused) expect(tab.sessions.refusal(this.id), "text stays until the newest version is there").toBe(refused);
       return opened?.state;
@@ -293,26 +314,24 @@ class Run {
     for (const { session: s, input, recognition } of tab.typed) {
       if (tab.typed.some(t => t.session === s && t.input !== input && t.input.field === input.field && t.input.page === input.page && tab.typed.findIndex(x => x.input === t.input) > tab.typed.findIndex(x => x.input === input))) continue;   // Typed over.
       const own = this.commits.filter(c => c.tab === tab), field = input.field, page = input.page;
-      const kept = s.drafts.all().includes(input) && (session === s || refusal?.texts.includes(input));
+      const kept = (session === s && s.drafts.all().includes(input)) || refusal?.texts.includes(input);
       const stored = own.some(c => (page ? c.result?.put.some(row => row.id === page && row[field] === input.text) : c.result?.book?.title === input.text)) || (field === "title" && input.text === "same");
-      const gone = page && (tab.ended.has(page) || own.some(c => c.removed === page || c.result?.remove.includes(page) || c.action?.marks.get(page)?.to === "gone" || c.result?.put.some(row => row.id === page && field === "text" && row.recognition !== recognition)));
-      // A refusal is given up when the newest version is loaded, by an adult who has seen the text.
-      const loaded = session !== s && !refusal;
+      const gone = page && (tab.cleaned.has(page) || own.some(c => c.result?.remove.includes(page) || c.result?.put.some(row => row.id === page && field === "text" && row.recognition !== recognition)));
+      const loaded = tab.givenUp.has(input);
       count(kept ? "text kept" : stored ? "text stored" : gone ? "text gone with its page or recognition" : "text given up");
-      expect(kept || stored || gone || loaded || (session !== s && s.drafts.all().includes(input)), `"${input.text}" is neither stored nor kept`).toBe(true);
+      expect(kept || stored || gone || loaded, `"${input.text}" is neither stored nor kept`).toBe(true);
     }
   }
 }
 
 it("whatever two tabs do, no newer work is replaced and nothing is lost without a word", { timeout: 20_000 * effort }, async () => {
-  const from = Number(process.env.RANDOM_FROM ?? 0);
   try {
-    for (let seed = from + 1; seed <= from + 500 * effort; seed++) {
+    for (let seed = start + 1; seed <= start + 500 * effort; seed++) {
       const run = new Run(seed);
       try { await run.go(); if (run.error) throw run.error; } catch (e) { throw new Error(`Seed ${seed}: ${(e as Error).message}\n${run.trace.slice(-40).join("\n")}`, { cause: e }); }
     }
   } finally { device.fault = () => null; }
   if (process.env.RANDOM_COUNTS) console.log(Object.fromEntries([...seen].sort()));
-  for (const what of ["content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved"])
+  for (const what of ["content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
     expect(seen.get(what) ?? 0, what).toBeGreaterThan(5);
 });
