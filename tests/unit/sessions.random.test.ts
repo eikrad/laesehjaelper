@@ -1,6 +1,6 @@
 // Two tabs do random things to one book on a device that fails now and then (src/sessions.ts). The seeds are fixed.
 // `RANDOM_TESTS=20 RANDOM_FROM=100000 npx vitest run sessions.random` tries more and other ones.
-import { device, failing } from "./storage-faults";
+import { device, type Fault, failing } from "./storage-faults";
 import { expect, it } from "vitest";
 import { type Action, action, type Applied, type BookRow, type MarkChange, type Row, type Unchecked } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
@@ -29,8 +29,12 @@ class Tab {
   pages: Page[] = [];
   undo?: { page: Page; at: number; mark: DeletedMark };
   broken = false; slow = false;
-  /** Pages of this tab's stored deletions that were removed, or are left to be removed by the next session. */
+  /** Pages of this tab's stored deletions that were removed, or were still marked by it when removing them failed. */
   cleaned = new Set<string>();
+  /** Pages whose Undo is over in this tab. The device may never have had them: then nothing has to be removed. */
+  ended = new Set<string>();
+  /** Those that could not be removed, with the marks. */
+  uncleaned = new Map<string, DeletedMark>();
   /** Texts of refusals whose newest version was really loaded in their place, or of a book this tab wanted deleted and that is gone. */
   givenUp = new Set<Input>();
   typed: { session: Session; input: Input; sent: boolean; recognition?: string }[] = [];
@@ -43,7 +47,13 @@ class Tab {
         read: storage.read,
         write: log(storage.write, (r, a) => (r.outcome === "stored" ? { tab: this, action: a, result: r } : null)),
         purge: async (book, id, mark) => {
-          const done = await storage.purge(book, id, mark).catch(e => { this.cleaned.add(id); throw e; });
+          // Rarely called, so it fails more often than the rest, as does looking at the book right after.
+          if (!below(3)) run.failNext = { count: 1 + below(3), fault: below(2) ? "unreachable" : "early abort" };
+          const done = await storage.purge(book, id, mark).catch(e => {
+            this.uncleaned.set(id, mark);
+            if (run.isDeleted(id, mark)) this.cleaned.add(id); else count("brought back, cleaning up failed");
+            throw e;
+          });
           if (done) { this.cleaned.add(id); run.committed({ tab: this, removed: id }); } else count("page brought back elsewhere");
           return done;
         },
@@ -107,6 +117,8 @@ class Run {
   random; clock = 0; id: string; tabs: [Tab, Tab]; trace: string[] = []; commits: Commit[] = []; jobs: Promise<unknown>[] = []; error?: unknown;
   /** The device as the commits so far have left it. */
   book?: BookRow; rows = new Map<string, Row>();
+  /** So many of the next transactions fail like this, whatever else the device does. */
+  failNext: { count: number; fault: Fault } = { count: 0, fault: null };
   /** Results that were given up: replacements that were not stored. */
   dropped = new Set<string>();
   constructor(readonly seed: number) { this.random = random(seed); this.id = `random ${seed}`; this.tabs = [new Tab("A", this), new Tab("B", this)]; }
@@ -168,16 +180,21 @@ class Run {
   step(tab: Tab) {
     const { below, once, pick } = this.random, session = tab.session!, list = () => tab.pages.map(p => p.id), at = below(tab.pages.length), page = tab.pages[at];
     const covers = () => new Map(tab.pages.slice(0, 1).map(p => [p.id, `cover ${drawn(p.input)}`])), n = ++this.clock;
-    const save = (what: string, a: Partial<Action<Unchecked>>) => this.act(tab, what, session.save(action(a)), answer => {
+    const save = (what: string, a: Partial<Action<Unchecked>>, then = () => {}) => this.act(tab, what, session.save(action(a)), answer => {
       if (answer !== "saved") return;
       for (const id of a.pages?.keys() ?? []) expect(session.isUnsaved(id), "what was asked for does not wait").toBe(false);
       for (const [id, m] of a.marks ?? []) expect(sameMark(this.rows.get(id)?.deleted, m.to as DeletedMark | null), "the deletion or its Undo is stored").toBe(true);
       if (a.list) { count("order stored"); expect(this.book!.pageIds, "in the order asked for").toEqual(a.list); }
+      then();
     });
     /** The page as this tab has it now, on screen or to be brought back: the book may have been opened again meanwhile. */
     const here = () => (tab.session === session ? tab.all().find(p => p.id === page.id) : undefined);
     const touched = () => { page.version++; page.other = false; };
-    const ended = () => { const u = tab.undo; tab.undo = undefined; if (u) this.act(tab, `end ${u.page.id}`, session.end(u.page.id, u.mark)); };
+    const ended = (of = tab) => {
+      const u = of.undo; if (!u || !of.session) return; of.undo = undefined;
+      of.ended.add(u.page.id);
+      this.act(of, `end ${u.page.id}`, of.session.end(u.page.id, u.mark));
+    };
     const sent = (input: Input) => { tab.typed.find(t => t.input === input)!.sent = true; return [input]; };
     switch (pick(["title", "type only", "text", "text", "question", "recognise", "recognise", "recognise", "photo", "restart", "check", "check", "replace", "replace", "move", "add", "delete", "delete", "undo", "undo", "end", "turn", "language", "retry", "remove", "open", "open"])) {
       case "title": tab.title = once(3) ? "same" : `title ${n}`; save(`title ${tab.title}`, { details: new Map([["title", { value: tab.title, inputs: sent(tab.type("title", tab.title)) }]]) }); return;
@@ -230,13 +247,15 @@ class Run {
         if (tab.pages.length < 2) return;
         ended();
         const mark: DeletedMark = { until: n, index: at };
+        if (once(2)) tab.type("question", `unsent ${n}`, page.id);
         tab.pages.splice(at, 1); tab.undo = { page, at, mark };
         save(`delete ${page.id}`, { list: list(), covers: covers(), marks: new Map<string, MarkChange>([[page.id, { from: null, to: mark }]]) }); return;
       }
       case "undo": {
         const u = tab.undo; if (!u) return;
         tab.undo = undefined; tab.pages.splice(u.at, 0, u.page);
-        save(`undo ${u.page.id}`, { list: list(), covers: covers(), marks: new Map([[u.page.id, { from: u.mark, to: null }]]) }); return;
+        save(`undo ${u.page.id}`, { list: list(), covers: covers(), marks: new Map([[u.page.id, { from: u.mark, to: null }]]) },
+          () => { if (once(2)) for (const other of this.tabs) if (other !== tab) ended(other); }); return;   // The Undo of the other tab often ends right after.
       }
       case "end": ended(); return;
       case "turn": this.say(`${tab.name} turns to ${page.id}`); this.jobs.push(session.choose(page.id)); return;
@@ -264,7 +283,7 @@ class Run {
     this.book = r.book; this.rows = r.rows;
 
     let trouble = 0;
-    device.fault = () => (trouble === 1 ? "no new data" : trouble === 2 ? "no writes" : trouble === 3 && below(2) ? "late abort" : trouble === 4 && once(3) ? "unreachable" : null);
+    device.fault = () => (this.failNext.count-- > 0 ? this.failNext.fault : trouble === 1 ? "no new data" : trouble === 2 ? "no writes" : trouble === 3 && below(2) ? "late abort" : trouble === 4 && once(3) ? "unreachable" : null);
     const open = async (tab: Tab, load = false) => {
       const refused = tab.sessions.refusal(this.id), opened = await tab.sessions.open(this.id, { load }).catch(() => null);
       if (refused && opened?.state === "open") { expect(load, "nothing but Load gives a refusal up").toBe(true); count("loaded"); for (const i of refused.texts) tab.givenUp.add(i); }
@@ -284,9 +303,9 @@ class Run {
     }
 
     // The device works again: everything that can be stored is.
-    trouble = 0;
+    trouble = 0; this.failNext.count = 0;
     for (const tab of this.tabs) tab.broken = false;
-    await this.settled();
+    await this.settled(); this.failNext.count = 0;   // The device works again also after removing a page has failed.
     for (const tab of this.tabs) {
       if (!tab.session) continue;
       const session = tab.session;
@@ -295,6 +314,9 @@ class Run {
     await this.settled();
     for (const tab of this.tabs) this.compare(tab);
   }
+
+  /** Whether the page is gone, or still deleted with exactly this mark. */
+  isDeleted(id: string, mark: DeletedMark) { const row = this.rows.get(id); return !row || sameMark(row.deleted, mark); }
 
   /** At the end: what is on screen is on the device, and no typed text is lost. */
   compare(tab: Tab) {
@@ -310,13 +332,18 @@ class Run {
       const unsent = tab.typed.filter(t => !t.sent).map(t => t.input);
       expect(session.drafts.all().filter(i => !unsent.includes(i)), "text that is stored is not kept").toEqual([]);
     }
+    for (const [id, mark] of tab.uncleaned) {
+      if (!session || !this.isDeleted(id, mark)) continue;
+      count("deleted, cleaning up failed");
+      expect(session.drafts.all().filter(i => i.page === id), "nobody is asked about the text of a deleted page").toEqual([]);
+    }
     if (this.commits.some(c => c.tab === tab && c.bookGone)) return;
     for (const { session: s, input, recognition } of tab.typed) {
       if (tab.typed.some(t => t.session === s && t.input !== input && t.input.field === input.field && t.input.page === input.page && tab.typed.findIndex(x => x.input === t.input) > tab.typed.findIndex(x => x.input === input))) continue;   // Typed over.
       const own = this.commits.filter(c => c.tab === tab), field = input.field, page = input.page;
       const kept = (session === s && s.drafts.all().includes(input)) || refusal?.texts.includes(input);
       const stored = own.some(c => (page ? c.result?.put.some(row => row.id === page && row[field] === input.text) : c.result?.book?.title === input.text)) || (field === "title" && input.text === "same");
-      const gone = page && (tab.cleaned.has(page) || own.some(c => c.result?.remove.includes(page) || c.result?.put.some(row => row.id === page && field === "text" && row.recognition !== recognition)));
+      const gone = page && (tab.cleaned.has(page) || (tab.ended.has(page) && !this.rows.has(page)) || own.some(c => c.result?.remove.includes(page) || c.result?.put.some(row => row.id === page && field === "text" && row.recognition !== recognition)));
       const loaded = tab.givenUp.has(input);
       count(kept ? "text kept" : stored ? "text stored" : gone ? "text gone with its page or recognition" : "text given up");
       expect(kept || stored || gone || loaded, `"${input.text}" is neither stored nor kept`).toBe(true);
