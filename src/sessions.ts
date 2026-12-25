@@ -1,0 +1,431 @@
+// Sessions: one loaded copy of a book in this tab, at one revision, and everything the tab still has to do
+// for it (#285). The app does not use them yet.
+//
+// A change is captured when it is asked for and stored after everything asked for before it. What fails or
+// cannot be stored yet waits, and goes along with the next change as one (`compose`). A check, and a page
+// replaced by whole-book recognition, never wait: they count only once they are stored (`commit`).
+//
+// The first tab that stores a change to the content wins. A session that finds its book changed or deleted
+// stops for good: it stores nothing any more, and its refusal keeps the typed text until the adult has loaded
+// the newest version or given the text up. Loading starts a new session; nothing of the old one gets into it.
+
+import {
+  action, type Action, type BookRow, compose, inputsOf, isContent, isEmpty, nothing, type PageChange, PICTURES, type Place, project, type Row, same, type Stored,
+} from "./bookchange";
+import type * as storage from "./bookstorage";
+import { revisionOf } from "./db";
+import type { DeletedMark } from "./page-undo";
+import { createDrafts, type Drafts, type Input } from "./typed";
+
+/** "unsaved": (some of) it waits for a later try. "refused": the book was changed or deleted in another tab. */
+export type Saved = "saved" | "unsaved" | "refused";
+
+/** A book as this tab shows it: what is stored, and over it everything the session still has to do. */
+export interface View {
+  book: BookRow;
+  /** Its pages, also a deleted one that can still be brought back. A picture that is not stored yet is the one that was given. */
+  rows: Map<string, Row>;
+  /** The pages of the book in their order. */
+  list: string[];
+}
+/** What a stopped session leaves behind. */
+export interface Refusal {
+  readonly bookId: string;
+  readonly reason: "changed" | "deleted";
+  /** The book as this tab knew it last, for the shelf. */
+  readonly book?: BookRow;
+  readonly texts: readonly Input[];
+  /** Whether changes were refused, which have to be made again. */
+  readonly work: boolean;
+}
+export type Opened =
+  | { state: "open"; session: Session; view: View }
+  | { state: "refused"; refusal: Refusal }
+  | { state: "missing" }
+  /** The adult has gone elsewhere meanwhile: nothing has changed. */
+  | { state: "overtaken" };
+
+export interface SessionDeps {
+  store: Pick<typeof storage, "read" | "write" | "purge" | "removeBook">;
+  /** Make a file of a picture that is not one yet. Null or an error: not now. */
+  encode(picture: object, field: string): Promise<Blob | null>;
+  uid(): string;
+  now(): number;
+  /** The device could not store something. */
+  failed(error: unknown): void;
+  /**
+   * What recognition made of a page came too late: another tab has stored `row` for the same recognition.
+   * Not told while a change made here since may still be stored: that one keeps the text it was made on.
+   */
+  newer(bookId: string, row: Row): void;
+  /** What a book still has to do has changed. */
+  changed(bookId: string): void;
+}
+
+export interface Session {
+  readonly bookId: string;
+  /** The stored revision this session goes by; undefined for a book the device has never had. */
+  readonly revision: string | undefined;
+  /** Typed text that is not stored, submitted or not. */
+  readonly drafts: Drafts;
+  /**
+   * Store a change. Name every picture a page has, not only new ones: the session leaves out what the device
+   * has already. Only so can it tell a text made on this tab's own background from one made on the stored one.
+   */
+  save(a: Action): Promise<Saved>;
+  /** Store a check or a replaced page now or not at all, if `current` still says so right before. */
+  commit(id: string, change: PageChange, current?: () => boolean): Promise<Saved | "skipped">;
+  /** Try again to store what waits. */
+  retry(): Promise<Saved>;
+  /** Somebody has turned to this page: the book opens there next. */
+  choose(pageId: string): Promise<void>;
+  /** The Undo of this deletion is over. The page is hidden at once and removed after everything asked for before. */
+  end(id: string, mark: DeletedMark): Promise<Saved>;
+  /** Delete the book. Rejects if the device refuses: then everything stays as it was. */
+  remove(): Promise<"stored" | "gone" | "changed">;
+  /** Long work of an adult that is no change yet, such as whole-book recognition, until the returned function is called. */
+  begin(): () => void;
+  /** Whether something of the book, or of this page, waits because it could not be stored. */
+  isUnsaved(pageId?: string): boolean;
+  /** What is on its way to the device: a check among it, only other work, or none. */
+  saving(): "check" | "other" | null;
+}
+export interface ShelfBook { book: BookRow; state?: "unsaved" | "refused" }
+export interface Sessions {
+  /** A session for a new book. */
+  create(bookId: string): Session;
+  /**
+   * Read a book and open it, with what this tab still has to do. `load`: the newest version, in place of a refused
+   * one. Rejects if the device cannot be read, except for a new book, which is whole in memory.
+   */
+  open(bookId: string, how?: { load?: boolean; current?: () => boolean }): Promise<Opened>;
+  /** The stored books as this tab will leave them, and those only this tab still has something of. */
+  shelf(stored: readonly BookRow[]): Promise<ShelfBook[]>;
+  refusal(bookId: string): Refusal | undefined;
+  /** The adult has given up a refusal's text. */
+  dismiss(bookId: string): void;
+  /** Whether something would be lost with this tab. */
+  atRisk(): boolean;
+}
+
+/** Work asked for and not settled: a change, or the page a check or a replacement is for. */
+interface Work {
+  action?: Action; page?: string; check?: boolean;
+  /** Since it was asked for, the page has been checked or replaced: it was made on a text that no longer counts. */
+  outdated?: boolean;
+}
+/** What the registry below needs of a session. */
+interface Owner extends Session {
+  atWork(): boolean;
+  /** A check or replacement that is being stored right now. It is in no view, so opening the book waits for it. */
+  committing(): Promise<unknown> | undefined;
+  /** Null: something that waits cannot be done to the stored book any more. */
+  view(got: Stored, shown: boolean): View | null;
+  shelf(): Promise<ShelfBook | undefined>;
+  stop(reason: Refusal["reason"]): Refusal;
+  retire(): void;
+}
+
+const isPicture = (field: string) => (PICTURES as readonly string[]).includes(field);
+/** A copy whose nested values can change without changing this one. Pictures stay the same objects. */
+const copyRow = (r: Row) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, isPicture(k) ? v : structuredClone(v)])) as Row;
+const captured = (p: PageChange): PageChange => ({ ...p, data: structuredClone(p.data), pictures: { ...p.pictures } });
+/** A change without anything of a page that is gone. What was chosen on it for the whole book stays. */
+const withoutPage = (a: Action, id: string): Action => {
+  const others = <V>(m: ReadonlyMap<string, V>) => new Map([...m].filter(([k]) => k !== id));
+  return { ...a, pages: others(a.pages), marks: others(a.marks), covers: others(a.covers), details: new Map([...a.details].map(([k, d]) => [k, d.page === id ? { ...d, page: undefined } : d])) };
+};
+
+/** Which picture objects of this tab are the pictures the device has. */
+function devicePictures() {
+  const known = new Map<string, WeakSet<object>>(), key = (id: string, field: string) => `${id} ${field}`;
+  return {
+    has: (id: string, field: string, picture: object | null) => !!picture && !!known.get(key(id, field))?.has(picture),
+    /** Reading gives new objects for the same pictures. */
+    read(row: Row) {
+      for (const field of PICTURES) {
+        const picture = row[field], k = key(row.id, field);
+        if (picture) known.set(k, (known.get(k) ?? new WeakSet()).add(picture as object));
+      }
+    },
+    /** Now it is this one and no earlier one. */
+    wrote(id: string, field: string, picture: object | null) { known.set(key(id, field), new WeakSet(picture ? [picture] : [])); },
+  };
+}
+
+export function createSessions(deps: SessionDeps): Sessions {
+  const { store } = deps, sessions = new Map<string, Owner>(), refusals = new Map<string, Refusal>();
+  /** Files made so far. Only successes are remembered, so that trying again can help. */
+  const files = new WeakMap<object, Blob>();
+  async function fileOf(picture: object, field: string): Promise<Blob | null> {
+    if (picture instanceof Blob) return picture;
+    const file = files.get(picture) ?? await deps.encode(picture, field).catch(() => null);
+    if (file) files.set(picture, file);
+    return file;
+  }
+
+  function start(bookId: string, opened?: Stored): Owner {
+    let revision = revisionOf(opened?.book), book = opened?.book;
+    let waiting = nothing, choice: Place | undefined, running = 0;
+    /** Set once the session does nothing any more. */
+    let over: "changed" | "gone" | undefined;
+    let committing: Promise<unknown> | undefined;
+    let queue: Promise<unknown> = Promise.resolve(), choosing: Promise<unknown> = Promise.resolve();
+    const drafts = createDrafts(), onItsWay = new Set<Work>(), pictures = devicePictures();
+    /** Stored results that ours came too late for, until they are shown or replaced. */
+    const late = new Map<string, { row: Row; told?: boolean }>();
+    /** Pages the device has or had, so that none of them is ever created again. */
+    const confirmed = new Set(opened?.rows.keys()), ended = new Set<string>();
+    const isNew = (id: string) => !confirmed.has(id);
+    const openedIds = (book?.pageIds?.length ? book.pageIds : [...confirmed]).filter(id => confirmed.has(id) && !opened?.rows.get(id)?.deleted);
+
+    /** Run after everything already asked for this book. `work` is held until it has settled. */
+    function queued<T>(work: Work | null, job: () => Promise<T>): Promise<T> {
+      if (work) onItsWay.add(work);
+      const next = queue.then(job);
+      queue = next.catch(() => {});
+      const settled = next.finally(() => { if (work) onItsWay.delete(work); tellLate(); deps.changed(bookId); });
+      // Told only once it is under way: an error in showing it must not keep the work from being stored.
+      if (work) try { deps.changed(bookId); } catch (e) { settled.catch(() => {}); return Promise.reject(e); }
+      return settled;
+    }
+    function tellLate() {
+      for (const [id, l] of late) {
+        if (l.told || waiting.pages.has(id) || [...onItsWay].some(w => w.page === id || w.action?.pages.has(id))) continue;
+        l.told = true;
+        deps.newer(bookId, l.row);
+      }
+    }
+    function release(how: "changed" | "gone") {
+      over = how; waiting = nothing; choice = undefined; onItsWay.clear(); late.clear();
+      if (sessions.get(bookId) === owner) sessions.delete(bookId);
+    }
+    /** Another tab was first. What cannot be stored any more is recorded before it is let go. */
+    function stop(reason: Refusal["reason"]): Refusal {
+      const work = isContent(waiting) || [...onItsWay].some(w => w.page !== undefined || (w.action && isContent(w.action)));
+      const refusal: Refusal = { bookId, reason, book, texts: drafts.all(), work };
+      refusals.set(bookId, refusal);
+      release(reason === "deleted" ? "gone" : "changed");
+      deps.changed(bookId);
+      return refusal;
+    }
+
+    /** The files of a page's pictures that the device does not have yet, or null if one cannot be made now. */
+    async function filesFor(id: string, given: PageChange["pictures"]): Promise<Record<string, Blob | null> | null> {
+      const ready: Record<string, Blob | null> = {};
+      let complete = true;
+      for (const [field, picture] of Object.entries(given ?? {})) {
+        if (pictures.has(id, field, picture)) continue;
+        ready[field] = picture && await fileOf(picture, field);
+        if (picture && !ready[field]) complete = false;
+      }
+      return complete ? ready : null;
+    }
+    async function withFiles(a: Action) {
+      const pages = new Map(a.pages), unready = new Set<string>();
+      for (const [id, p] of a.pages) {
+        const made = await filesFor(id, p.pictures), fill = p.fill && await filesFor(id, p.fill.pictures);
+        if (made) pages.set(id, { ...p, pictures: made, ...(p.fill ? { fill: { ...p.fill, pictures: fill ?? {} } } : {}) }); else unready.add(id);
+      }
+      return { ready: { ...a, pages }, unready };
+    }
+
+    /** Store a change together with what waits. `only`: a check or replacement, which never waits itself. */
+    async function run(work: Work | null, made: Action, only?: { page: string; current(): boolean }): Promise<Saved | "skipped"> {
+      if (over) return "refused";
+      const earlier = waiting, all = compose(earlier, made), { ready, unready } = await withFiles(all);
+      await choosing;
+      if (over) return "refused";
+      if (only && (work?.outdated || !only.current())) return "skipped";
+      // It would only hold back what belongs to its page, and give up in the end.
+      if (only && unready.has(only.page)) return "unsaved";
+      // One that is still being stored has its own transaction.
+      const place = choice?.seen === undefined ? undefined : choice;
+      let r: storage.Written;
+      try {
+        const writing = store.write(ready, { bookId, known: revision, next: deps.uid(), isNew, unready, place, openedIds, updated: deps.now() });
+        if (only) committing = writing.catch(() => {});
+        r = await writing;
+      } catch (e) {
+        if (over) return "refused";
+        if (!only) waiting = all;
+        deps.failed(e);
+        return "unsaved";
+      } finally { committing = undefined; }
+      if (over) return "refused";
+      if (r.outcome !== "stored") { stop(r.outcome); return "refused"; }
+
+      revision = r.revision ?? revision;
+      book = r.book ?? book;
+      if (place && r.placed !== "no" && choice === place) choice = undefined;
+      for (const row of r.put) {
+        confirmed.add(row.id);
+        if (ready.pages.has(row.id)) late.delete(row.id);
+        for (const [field, file] of Object.entries(ready.pages.get(row.id)?.pictures ?? {}))
+          if ((row[field] ?? null) === file) pictures.wrote(row.id, field, all.pages.get(row.id)!.pictures![field]);
+      }
+      const { left } = r, waits = new Set(inputsOf(left));
+      drafts.settle(inputsOf(all).filter(i => !waits.has(i)));
+      // `left === ready`: nothing could be stored, and a commit does not wait for better times.
+      waiting = only && left === ready ? earlier : left;
+      if (only) {
+        // The session knows this at once; whoever asks `current` may not have seen the answer yet.
+        for (const w of onItsWay) if (w.page === only.page && !(w.check && work?.check)) w.outdated = true;
+      }
+      for (const row of r.newer) { pictures.read(row); late.set(row.id, { row }); }
+      const complete = left !== ready && ![...made.pages.keys()].some(id => left.pages.has(id)) && ![...made.marks.keys()].some(id => left.marks.has(id));
+      return complete ? "saved" : "unsaved";
+    }
+    const storeAll = (work: Work | null, made: Action) => run(work, made) as Promise<Saved>;   // Only a commit can be skipped.
+
+    /** `shown`: it is what the screen shows from now on. */
+    function view(got: Stored, shown: boolean): View | null {
+      const all = [...onItsWay].reduce((a, w) => (w.action ? compose(a, w.action) : a), waiting);
+      const r = project(got, all, { bookId, known: revision, next: revision ?? "", isNew, openedIds, updated: deps.now(), place: choice && { ...choice, always: choice.seen === undefined } });
+      if (r.outcome !== "stored") return null;
+      for (const row of got.rows.values()) pictures.read(row);
+      // Where the screen shows the other tab's result from now on, a check of ours is over.
+      for (const id of !shown ? [] : [...late.keys(), ...r.newer.map(row => row.id)]) {
+        if (all.pages.has(id) && !all.pages.get(id)!.result) continue;
+        late.delete(id);
+        for (const w of onItsWay) if (w.page === id) w.outdated = true;
+      }
+      return {
+        book: r.book ?? got.book ?? { id: bookId }, list: r.list,
+        rows: new Map([...r.rows].filter(([id]) => !ended.has(id)).map(([id, row]) => [id, copyRow(row)])),
+      };
+    }
+
+    const owner: Owner = {
+      bookId, drafts,
+      get revision() { return revision; },
+      save(a) {
+        if (over) return Promise.resolve("refused");
+        let made: Action = { ...a, ...(a.list ? { list: [...a.list] } : {}), pages: new Map([...a.pages].map(([id, p]) => [id, captured(p)])) };
+        for (const id of ended) made = withoutPage(made, id);
+        const work = { action: made };
+        return queued(work, () => storeAll(work, made));
+      },
+      commit(id, change, current = () => true) {
+        if (over) return Promise.resolve("refused");
+        if (ended.has(id)) return Promise.resolve("skipped");
+        const work = { page: id, check: change.check }, made = action({ pages: new Map([[id, captured(change)]]) });
+        return queued(work, () => run(work, made, { page: id, current }));
+      },
+      retry: () => queued(null, () => (isEmpty(waiting) && !choice && !over ? Promise.resolve("saved" as const) : storeAll(null, nothing))),
+      choose(pageId) {
+        if (over) return Promise.resolve();
+        const mine: Place = { pageId, id: deps.uid() };
+        choice = mine;
+        // At once and not in the queue: it must not wait for a photo, and a later choice replaces it.
+        const chosen = store.write(nothing, { bookId, known: revision, next: "", isNew, place: { ...mine, always: true }, openedIds, updated: deps.now() })
+          .then(r => (r.outcome === "stored" && r.placed !== "yes" ? r.seen : undefined), e => { deps.failed(e); return (e as storage.NotStored).seen; })
+          .then(seen => {
+            // Stored, or without any sign of whether someone chooses later: nothing waits.
+            if (seen === undefined) { if (choice === mine) choice = undefined; } else mine.seen = seen;
+          });
+        choosing = chosen;
+        return chosen;
+      },
+      end(id, mark) {
+        ended.add(id);
+        return queued(null, async () => {
+          if (over) return "refused";
+          drafts.dropPage(id);
+          const asked = waiting.marks.get(id);
+          // Its deletion has not been stored yet: then the page goes together with everything else of it.
+          if (asked && same(asked.to, mark)) return storeAll(null, action({ marks: new Map([[id, { from: mark, to: "gone" }]]) }));
+          waiting = withoutPage(waiting, id);
+          // If this fails, the next session finds the mark and removes the page.
+          await store.purge(bookId, id, mark).catch(deps.failed);
+          return "saved";
+        });
+      },
+      remove: () => queued(null, async () => {
+        if (over) return over;
+        const answer = await store.removeBook(bookId, revision);
+        if (over) return over;
+        if (answer === "changed") stop("changed"); else release("gone");
+        return answer;
+      }),
+      begin() {
+        let done = false;
+        running++;
+        return () => { if (!done) { done = true; running--; } };
+      },
+      isUnsaved: id => (id === undefined ? !isEmpty(waiting) : waiting.pages.has(id) || waiting.marks.has(id)),
+      saving: () => (!onItsWay.size ? null : [...onItsWay].some(w => w.check) ? "check" : "other"),
+      atWork: () => isContent(waiting) || drafts.all().length > 0 || running > 0 || [...onItsWay].some(w => w.page !== undefined || (w.action && isContent(w.action))),
+      committing: () => committing,
+      view, stop, retire: () => release("gone"),
+      async shelf() {
+        if (isEmpty(waiting) && !onItsWay.size && !choice && !drafts.all().length) return undefined;
+        const got = await store.read(bookId).catch((): Stored | null => (revision === undefined ? { rows: new Map() } : null));
+        const sent = new Set([...onItsWay].flatMap(w => (w.action ? inputsOf(w.action) : [])));
+        const state = !isEmpty(waiting) || drafts.all().some(i => !sent.has(i)) ? "unsaved" as const : undefined;
+        const shown = got && revisionOf(got.book) === revision ? view(got, false) : null;
+        if (shown && !shown.list.length) return undefined;   // A new book is one only with its first page.
+        const known = shown?.book ?? got?.book ?? book;
+        return known && { book: known, ...(state ? { state } : {}) };
+      },
+    };
+    sessions.set(bookId, owner);
+    return owner;
+  }
+
+  return {
+    create: bookId => start(bookId),
+    async open(bookId, { load = false, current = () => true } = {}) {
+      const refused = (refusal: Refusal) => ({ state: "refused", refusal }) as const;
+      const before = refusals.get(bookId);
+      if (before && !load) return refused(before);
+      let owner: Owner | undefined, revision: string | undefined, got: Stored, committing: Promise<unknown> | undefined;
+      // Once more if a save of this tab has finished meanwhile: that is no other tab's change.
+      do {
+        owner = sessions.get(bookId); revision = owner?.revision;
+        got = await store.read(bookId).catch(e => {
+          const here = sessions.get(bookId);
+          if (here && here.revision === undefined) return { rows: new Map() };
+          throw e;
+        });
+        committing = owner?.committing();
+        if (committing) await committing;   // Else at once: none may begin before the view is made.
+      } while (committing || sessions.get(bookId) !== owner || owner?.revision !== revision);
+      if (!current()) return { state: "overtaken" };
+      const since = refusals.get(bookId);
+      if (since && !load) return refused(since);
+      if (owner && revision !== revisionOf(got.book)) {
+        if (owner.atWork()) return refused(owner.stop(got.book ? "changed" : "deleted"));
+        // Nothing an adult made is lost: a page is recognised again, and a place was chosen again elsewhere.
+        owner.retire(); owner = undefined;
+      }
+      if (!owner && !got.book) {
+        if (!since) return { state: "missing" };
+        const gone: Refusal = { ...since, reason: "deleted" };
+        refusals.set(bookId, gone);
+        return refused(gone);
+      }
+      owner ??= start(bookId, got);
+      const view = owner.view(got, true);
+      if (!view) return refused(owner.stop("changed"));
+      if (!got.book && !view.list.length) return { state: "missing" };
+      refusals.delete(bookId);
+      return { state: "open", session: owner, view };
+    },
+    async shelf(stored) {
+      const shown = new Map<string, ShelfBook>(stored.map(book => [book.id, { book }]));
+      for (const r of refusals.values()) {
+        const book = shown.get(r.bookId)?.book ?? r.book;
+        if (book) shown.set(r.bookId, { book, state: "refused" });
+      }
+      for (const owner of [...sessions.values()]) {
+        const mine = await owner.shelf();
+        if (mine) shown.set(owner.bookId, mine);
+      }
+      return [...shown.values()];
+    },
+    refusal: bookId => refusals.get(bookId),
+    dismiss: bookId => { refusals.delete(bookId); },
+    atRisk: () => [...sessions.values()].some(s => s.atWork()) || [...refusals.values()].some(r => r.texts.length > 0),
+  };
+}
