@@ -14,8 +14,8 @@
 //
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
-// Nor does a book record move a stored book to another page: only a change that itself goes to a page brings
-// that place (`saveBook`), or one the device has refused before.
+// A book record brings its own place, and when it was chosen (`placed`): the place chosen last wins, in
+// whichever tab, and however late it is stored (`DB.saveBook`, `DB.keepPlace`).
 //
 // What was asked for and is not settled yet is outstanding work, held per book until storage has answered:
 // it can still be lost with the tab. Leaving and reopening a book meanwhile therefore goes on with it (`held`):
@@ -36,13 +36,13 @@ export interface Place { pageId: string; updated: number; pageIds?: string[] }
 
 /** Device storage, as the library uses it. */
 export interface LibraryStore<P, B, R> {
-  /** Store the page records and, if given, the book record and the place, all in one transaction. Returns what became of each page. */
-  write(book: B | null, pages: readonly PageChange<R>[], place?: Place): Promise<PageOutcome<R>[]>;
+  /** Store the page records and, if given, the book record, all in one transaction. Returns what became of each page. */
+  write(book: B | null, pages: readonly PageChange<R>[]): Promise<PageOutcome<R>[]>;
   /**
-   * Put the place, if any, on the stored book and, if given, the check on a stored page this tab knows the latest
+   * Put the place on the stored book and, if given, the check on a stored page this tab knows the latest
    * version of. Returns the newer record that kept the page from being checked, or null if it was deleted.
    */
-  keepPlace(bookId: string, place: Place | undefined, checked?: P): Promise<R | null | undefined>;
+  keepPlace(bookId: string, place: Place, checked?: P): Promise<R | null | undefined>;
   /** Delete page records and, if given, the book record: all of them or none. */
   remove(pageIds: readonly string[], bookId?: string): Promise<void>;
 }
@@ -82,8 +82,8 @@ export interface Library<P, B, R> {
   save(pg: P): Promise<SaveResult>;
   /** Save a page that waits for a new recognition, or its result, unless the stored page is a newer one. */
   saveResult(pg: P): Promise<SaveResult>;
-  /** Save the book record as it is now, together with the given pages and, if the change went to a page, that place. */
-  saveBook(book: B, pages?: readonly P[], place?: Place): Promise<SaveResult>;
+  /** Save the book record as it is now, together with the given pages. */
+  saveBook(book: B, pages?: readonly P[]): Promise<SaveResult>;
   /**
    * Save where a book was left and, if given, that a page was checked, after everything still unsaved of the
    * book. The page counts as checked once that is stored, and only while `current` says it is what the adult
@@ -181,7 +181,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return before !== e.pages.length + (e.book ? 1 : 0);
   }
 
-  async function write(bookId: string, book: B | null, asked: readonly P[], place = places.get(bookId)): Promise<SaveResult> {
+  async function write(bookId: string, book: B | null, asked: readonly P[]): Promise<SaveResult> {
     if (removedBooks.has(bookId)) return "skipped";
     const e = unsaved.get(bookId);
     // A newer book record replaces an unsaved older one.
@@ -199,7 +199,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     if (!record && !written.length) return "skipped";
     let outcomes: PageOutcome<R>[];
     try {
-      outcomes = await deps.store.write(record, written.map(w => w.change), place);
+      outcomes = await deps.store.write(record, written.map(w => w.change));
     } catch (err) {
       const u = entry(bookId);
       for (const { pg, change } of written) {
@@ -208,7 +208,6 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
         if (!u.pages.includes(pg)) u.pages.push(pg);
       }
       if (record) u.book = record;
-      if (place) places.set(bookId, place);
       deps.failed(err);
       deps.changed(bookId);
       return "unsaved";
@@ -216,9 +215,9 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     const superseded = written.filter(({ pg }, i) => !settle(pg, outcomes[i])).map(w => w.pg);
     // Writes for a book run in order, so a stored record is never older than an unsaved one.
     if (forget(bookId, written.map(w => w.pg), !!record)) deps.changed(bookId);
-    // A book record takes the place along; after anything else that can be stored, the waiting one follows.
-    if (record) places.delete(bookId);
-    else if (place) await storePlace(bookId, place).catch(deps.failed);
+    // The waiting place follows once anything can be stored. A later one the device has by now stays (`DB.keepPlace`).
+    const place = places.get(bookId);
+    if (place) await storePlace(bookId, place).catch(deps.failed);
     return asked.some(pg => superseded.includes(pg)) ? "superseded" : "saved";
   }
 
@@ -237,7 +236,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     return tracked(bookId, { pages: [pg] }, () => write(bookId, null, [pg]));
   };
 
-  async function storePlace(bookId: string, place: Place | undefined, checked?: P) {
+  async function storePlace(bookId: string, place: Place, checked?: P) {
     const newer = await deps.store.keepPlace(bookId, place, checked);
     places.delete(bookId);
     return newer;
@@ -246,23 +245,20 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
   return {
     save: pg => savePage(pg, true),
     saveResult: pg => savePage(pg, false),
-    saveBook(book, pages = [], place) {
+    saveBook(book, pages = []) {
       if (removedBooks.has(book.id)) return Promise.resolve("skipped");
       const snapshot = { ...book, pageIds: [...book.pageIds] };
       for (const pg of pages) edited.add(pg);
-      return tracked(book.id, { book: snapshot, pages: [...pages] }, () => write(book.id, snapshot, pages, place));
+      return tracked(book.id, { book: snapshot, pages: [...pages] }, () => write(book.id, snapshot, pages));
     },
     keepPlace(bookId, place, check) {
       const job = async () => {
         if (removedBooks.has(bookId)) return undefined;
-        places.set(bookId, place);
         if (unsaved.has(bookId)) await write(bookId, null, []);
+        places.set(bookId, place);
         if (unsaved.has(bookId)) throw new Error("The book has changes that could not be saved");
         const pg = check?.current() ? check.pg : undefined;
-        // The place may be stored already, with what failed before. Not again: another tab may have moved on.
-        const waiting = places.get(bookId);
-        if (!waiting && !pg) return undefined;
-        const newer = await storePlace(bookId, waiting, pg);
+        const newer = await storePlace(bookId, place, pg);
         if (pg && newer === undefined && check?.current()) pg.checked = true;
         return newer;
       };

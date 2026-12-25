@@ -1,7 +1,5 @@
 // Browser storage for books and pages (IndexedDB). Data stays on the device.
 
-import { resumePage } from "./bookshelf";
-
 type StoreName = "books" | "pages";
 
 let dbp: Promise<IDBDatabase> | null = null;
@@ -66,12 +64,10 @@ export interface PageChange<R> { page: R; base: string | undefined; ifCurrent?: 
 export type PageOutcome<R> = { page: R } | { newer: R | null };
 
 /** What the storage rules look at in a book record; older versions stored it without a page list. */
-export interface StoredBook { id: string; pageIds?: string[]; lastPage?: number; updated?: number }
-
-/** Where a stored book is open in a new page order: on the same page, or, without it, at the same number. */
-function samePlace(stored: StoredBook, pageIds: string[]): number {
-  const at = pageIds.indexOf(stored.pageIds?.[stored.lastPage ?? 0] ?? "");
-  return at >= 0 ? at : resumePage(stored.lastPage, pageIds.length);
+export interface StoredBook {
+  id: string; pageIds?: string[]; lastPage?: number;
+  /** When the page it is open on was chosen (ms since 1970); missing in older versions. */
+  placed?: number;
 }
 
 export const DB = {
@@ -96,10 +92,9 @@ export const DB = {
    * Store changed pages and, if given, their book record in one transaction: all of them or none. A page
    * keeps the check another tab has put on the very text that was changed: the same stored revision, from the
    * same recognition. Returns for each page what became of it.
-   * A stored book stays open where it is, unless `place` names another page: where the record says it is open
-   * may be older than what another tab has stored.
+   * The book is open on the page chosen last: another tab may have moved on since this record's page was chosen.
    */
-  saveBook: async <R extends StoredPage, B extends StoredBook>(book: B | null, changes: readonly PageChange<R>[], place?: { pageId: string; updated: number }): Promise<PageOutcome<R>[]> => {
+  saveBook: async <R extends StoredPage, B extends StoredBook>(book: B | null, changes: readonly PageChange<R>[]): Promise<PageOutcome<R>[]> => {
     const d = await open();
     return new Promise((resolve, reject) => {
       const tx = d.transaction(["books", "pages"], "readwrite"), pages = tx.objectStore("pages");
@@ -112,9 +107,9 @@ export const DB = {
         if (book) {
           const books = tx.objectStore("books"), r = books.get(book.id) as IDBRequest<StoredBook | undefined>;
           r.onsuccess = () => attempt(() => {
-            const pageIds = book.pageIds ?? [], at = place ? pageIds.indexOf(place.pageId) : -1;
-            const lastPage = at >= 0 ? at : r.result ? samePlace(r.result, pageIds) : book.lastPage;
-            books.put({ ...book, lastPage, updated: place ? Math.max(place.updated, book.updated ?? 0) : book.updated });
+            const stored = r.result, later = stored && (stored.placed ?? 0) > (book.placed ?? 0);
+            const at = later ? book.pageIds?.indexOf(stored.pageIds?.[stored.lastPage ?? 0] ?? "") ?? -1 : -1;
+            books.put(at < 0 ? book : { ...book, lastPage: at, placed: stored?.placed });
           });
         }
         changes.forEach(({ page, base, ifCurrent }, i) => {
@@ -135,27 +130,27 @@ export const DB = {
   /** One stored page. */
   page: <T>(id: string) => run("pages", "readonly", (o) => o.get(id) as IDBRequest<T | undefined>),
   /**
-   * Save where a book was left and that a page was checked, each if given, on the records as they are stored now:
-   * nothing else in them changes, and nothing is created. Only a book stored without a page list gets the given one. A page counts as checked only if its stored revision
+   * Save where a book was left and, if given, that a page was checked, on the records as they are stored now:
+   * nothing else in them changes, and nothing is created. A place chosen before the stored one does not replace it. Only a book stored without a page list gets the given one. A page counts as checked only if its stored revision
    * is still the given one. Otherwise returns what is stored instead, or null if the page was deleted.
    */
   keepPlace: async <T>(
-    bookId: string, place: { pageId: string; updated: number; pageIds?: string[] } | undefined, check?: { id: string; revision: string | undefined },
+    bookId: string, place: { pageId: string; updated: number; pageIds?: string[] }, check?: { id: string; revision: string | undefined },
   ): Promise<T | null | undefined> => {
     const d = await open();
     return new Promise((resolve, reject) => {
       const tx = d.transaction(["books", "pages"], "readwrite"), books = tx.objectStore("books"), pages = tx.objectStore("pages");
-      const b = books.get(bookId), left = pages.get(place?.pageId ?? ""), checked = pages.get(check?.id ?? "");
+      const b = books.get(bookId), left = pages.get(place.pageId), checked = pages.get(check?.id ?? place.pageId);
       let newer: T | null | undefined;
       // Requests finish in order, so the last one finds the others done.
       checked.onsuccess = () => {
         const book = b.result, isPage = (r: typeof left) => !!book && r.result?.bookId === bookId && !r.result.deleted;
-        if (book && place) {
+        if (book) {
           // A page the list has lost is a page of the book all the same (openBook shows it at the end).
           const list: string[] = book.pageIds?.length ? book.pageIds : place.pageIds ?? [];
           const pageIds = list.includes(place.pageId) || !isPage(left) ? list : [...list, place.pageId];
-          const at = pageIds.indexOf(place.pageId);
-          books.put({ ...book, pageIds, lastPage: at < 0 ? book.lastPage : at, updated: place.updated });
+          const at = (book.placed ?? 0) > place.updated ? -1 : pageIds.indexOf(place.pageId);
+          books.put({ ...book, pageIds, ...(at < 0 ? {} : { lastPage: at, placed: place.updated }), updated: Math.max(book.updated ?? 0, place.updated) });
         }
         if (!check) return;
         if (!isPage(checked)) newer = null;

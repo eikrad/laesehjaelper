@@ -122,7 +122,7 @@ interface Page {
   cleanBlob?: Blob | null;
 }
 interface Book {
-  id: string; title: string; pageIds: string[]; lastPage: number; cover: string | null;
+  id: string; title: string; pageIds: string[]; lastPage: number; placed?: number; cover: string | null;
   created: number; updated?: number; demo?: boolean;
   /** The language its photos are read in (#266); missing in books stored before, see bookLanguage. */
   lang?: string;
@@ -643,14 +643,18 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   let persistAsked = false;
   const pageIds = () => pages.map(p => p.id).filter((id): id is string => !!id);
-  /** Where the book is open now. */
-  const openPlace = () => { const pageId = pages[cur]?.id; return pageId ? { pageId, updated: Date.now(), pageIds: pageIds() } : undefined; };
-  /** Save the book record, together with pages that must be stored with it (a newly accepted photo), and the place if the change went to a page. */
-  async function saveBook(withPages: Page[] = [], place?: ReturnType<typeof openPlace>) {
+  /** The time for a page chosen now: later than any this tab knows of, also if the clock was put back. */
+  const choiceTime = (b: Book) => Math.max(Date.now(), (b.placed ?? 0) + 1);
+  /**
+   * Save the book record, together with pages that must be stored with it (a newly accepted photo). `moved`: the
+   * change also chose the page now open. Otherwise a page chosen later in another tab stays the one to go on with.
+   */
+  async function saveBook(withPages: Page[] = [], moved = false) {
     clearTimeout(titleTimer); titleTimer = 0;   // The record carries the title.
     if (!book || book.demo || !pages.length) return;
     book.pageIds = pageIds();
     book.lastPage = cur;
+    if (moved) book.placed = choiceTime(book);
     book.updated = Date.now();
     const first = pages[0];
     if (first && first.canvas && !book.cover) {
@@ -659,7 +663,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       c.getContext("2d")!.drawImage(first.canvas, 0, 0, c.width, c.height);
       book.cover = c.toDataURL("image/jpeg", 0.8);
     }
-    await library.saveBook(book, withPages, place);
+    await library.saveBook(book, withPages);
     askToKeep();
   }
   /** Set while a title just entered is not on its way to the library yet. */
@@ -671,18 +675,18 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   /** Save which page is open and, if given, that a page was checked. Only this: another tab may have changed the rest. */
   async function keepPlace(check?: Parameters<typeof library.keepPlace>[2]) {
-    const place = openPlace();
-    if (!book || !place) return undefined;
+    const pageId = pages[cur]?.id;
+    if (!book || !pageId) return undefined;
     if (book.demo) { if (check) check.pg.checked = true; return undefined; }   // The sample is never stored.
     book.lastPage = cur;
-    book.updated = place.updated;
-    const newer = await library.keepPlace(book.id, place, check);
+    book.updated = book.placed = choiceTime(book);
+    const newer = await library.keepPlace(book.id, { pageId, updated: book.updated, pageIds: pageIds() }, check);
     askToKeep();
     return newer;
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
   /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
-  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook([], openPlace()); else savePlace(); };
+  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook([], true); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
@@ -848,7 +852,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     render();
     if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
-    await saveBook([pg], openPlace());
+    await saveBook([pg], true);
   }
   /** Offer Undo for a deleted page for the rest of its undo time; then the deletion is final. */
   function offerUndo(pg: Page, bookId: string) {
@@ -870,7 +874,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (at === 0) book.cover = null;
     cur = at;
     if (pg.status === "wait") recognition.enqueue(pg);
-    render(); saveBook([pg], openPlace()); recognition.run();
+    render(); saveBook([pg], true); recognition.run();
   }
   /** The undo time is over, or another page was deleted: the page goes for good. */
   function finishDeletion() {
@@ -1991,7 +1995,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (at === 0) owner.cover = null;
       cur = selectedIndex(pages, added[0], cur); since = adultSteps;
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
-      const saving = saveBook([pg], openPlace());
+      const saving = saveBook([pg], true);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
       lastAccepted = index === total - 1;
       if (lastAccepted && !owner.demo) leadOn(); else render();
