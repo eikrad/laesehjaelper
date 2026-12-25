@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
-import { action, type PageChange } from "../../src/bookchange";
+import { action, type Detail, type PageChange } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
 import { DB } from "../../src/db";
 import { createSessions } from "../../src/sessions";
@@ -174,6 +174,12 @@ describe("a check and a page replaced by whole-book recognition count only once 
     expect((await b.now()).cover).toBe("cover P");
     expect(await mine.retry()).toBe("saved");
     expect(await b.now()).toMatchObject({ list: "Q", cover: "cover Q", pages: { P: "stored P*", Q: "stored Q" } });
+  });
+
+  it("a check cannot be part of an ordinary change", async () => {
+    const mine = tab().sessions.create(uid());
+    // @ts-expect-error A check is stored now or not at all, so only `commit` takes it.
+    expect(await mine.save(action({ pages: new Map([["P", pageChange("text", { check: true })]]) }))).toBe("unsaved");
   });
 
   it("a check does not wait either when nothing of the book can be stored", async () => {
@@ -445,6 +451,7 @@ describe("work that cannot be stored any more can always be reached", () => {
     a.reading.reached = 0; a.reading.close();
     const opening = a.sessions.open(b.id);
     await expect.poll(() => a.reading.reached).toBe(1);
+    mine.drafts.type("question", "Who?", P);
     const saving = mine.save(edit(P, "mine"));
     a.reading.open();
     expect([(await opening).state, await saving]).toEqual(["refused", "refused"]);
@@ -626,7 +633,7 @@ describe("a session that was overtaken", () => {
     const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), other = tab(), mine = await a.session(b.id), theirs = await other.session(b.id);
     await theirs.save(edit(P, "theirs"));
     expect(await mine.remove()).toBe("changed");
-    expect(a.sessions.refusal(b.id)).toMatchObject({ reason: "changed", work: false });
+    expect(a.sessions.refusal(b.id)).toMatchObject({ reason: "changed", work: true });
     await DB.put("pages", { id: `${b.id} lost`, bookId: b.id, status: "done", text: "not in the list" });
     await failing("no new data", () => theirs.save(edit(Q, "waits")));
     await expect(failing("late abort", () => theirs.remove())).rejects.toThrow();
@@ -808,16 +815,241 @@ describe("what is on its way", () => {
     expect([a.sessions.atRisk(), mine.saving(), mine.isUnsaved(), a.told.changed]).toEqual([false, null, false, told]);
     await choosing;
   });
+});
 
-  it("is stored even if showing its progress fails", async () => {
-    const b = await book("P");
-    let drawn = true;
-    const sessions = createSessions({ store: storage, encode: async () => null, uid, now: () => 1, failed: () => {}, newer: () => {}, changed: () => { if (!drawn) throw new Error("Cannot draw"); } });
+describe("opening shows exactly the pages there are", () => {
+  it.each([["a page that is there", 4, "P"], ["one that is gone", 1, "P"], ["one behind the end", 9, "S"]])(
+    "in an old list with a page twice, a deleted, a missing and a forgotten one, on %s", async (_what, lastPage, at) => {
+      const b = await book("P", "Q", "R", "S"), [P, Q, R, S] = b.ids, X = b.page("X"), mark = newMark();
+      const { book: stored, rows } = await storage.read(b.id);
+      await DB.put("pages", { ...rows.get(R)!, deleted: mark });
+      const old = { ...stored!, pageIds: [Q, X, R, Q, P], lastPage };
+      await DB.put("books", old);
+      const a = tab(), { session, view } = await a.open(b.id), list = [Q, P, S];
+      expect([view.list, view.book.pageIds, view.book.pageIds![view.book.lastPage!]]).toEqual([list, list, b.page(at)]);
+      expect((await storage.read(b.id)).book, "opening repairs nothing").toEqual(old);
+      expect([view.book.revision, view.book.updated]).toEqual([old.revision, old.updated]);
+      expect([session.isUnsaved(), session.revision, view.rows.get(R)?.deleted]).toEqual([false, stored!.revision, mark]);
+      // The first change to the list does.
+      await session.save(action({ list: [S, P, Q] }));
+      expect((await b.now()).list).toBe("S P Q");
+    });
+});
+
+it("a book whose last page the old app has deleted opens empty, with its title", async () => {
+  const b = await book("P"), row = (await b.row("P"))!;
+  await DB.put("pages", { ...row, deleted: newMark() });
+  expect((await tab().open(b.id)).view).toMatchObject({ book: { title: "Title", pageIds: [], lastPage: 0 }, list: [] });
+});
+
+describe("a book being deleted here that the other tab has changed", () => {
+  it.each(["first", "last", "behind a held result"])("is a refusal and not gone, with the deletion asked for %s", async order => {
+    const b = await book("P?", "Q"), P = b.page("P"), a = tab(), mine = await a.session(b.id), theirs = await tab().session(b.id);
+    await theirs.save(title("Theirs"));
+    a.encoder.close();
+    if (order === "behind a held result") void mine.save(edit(P, pageChange("recognised", { result: true, pictures: { cleanBlob: canvas("background") } })));
+    const early = order === "last" ? a.sessions.open(b.id) : undefined, removing = mine.remove(), opening = early ?? a.sessions.open(b.id);
+    expect(a.sessions.atRisk(), "until it has settled").toBe(true);
+    const opened = await opening;
+    a.encoder.open();
+    expect([await removing, opened.state, a.sessions.refusal(b.id)?.reason, a.sessions.refusal(b.id)?.work, (await b.now()).title]).toEqual(["changed", "refused", "changed", true, "Theirs"]);
+  });
+
+  it("is simply gone if the other tab has deleted it as well, or if it is opened while it goes", async () => {
+    for (const both of [true, false]) {
+      const b = await book("P"), a = tab(), mine = await a.session(b.id);
+      if (both) await (await tab().session(b.id)).remove();
+      expect((await Promise.all([mine.remove(), a.sessions.open(b.id)]))[1]).toEqual({ state: "missing" });
+      expect([a.sessions.refusal(b.id), a.sessions.atRisk(), (await storage.read(b.id)).book]).toEqual([undefined, false, undefined]);
+    }
+  });
+
+  it("is gone, and nothing to be told, if the other tab has deleted it while the deletion here still waits its turn", async () => {
+    const b = await book("P?"), a = tab(), mine = await a.session(b.id);
+    a.encoder.close();
+    void mine.save(edit(b.page("P"), pageChange("recognised", { result: true, pictures: { cleanBlob: canvas("background") } })));
+    const removing = mine.remove();
+    await (await tab().session(b.id)).remove();
+    expect([await a.sessions.open(b.id), a.sessions.refusal(b.id)]).toEqual([{ state: "missing" }, undefined]);
+    a.encoder.open();
+    expect(await removing).toBe("gone");
+  });
+
+  it("is no work any more once the device has refused", async () => {
+    const b = await book("P"), a = tab(), mine = await a.session(b.id);
+    await expect(failing("no writes", () => mine.remove())).rejects.toThrow();
+    expect([a.sessions.atRisk(), (await a.open(b.id)).session]).toEqual([false, mine]);
+  });
+});
+
+describe("an answer is about what was asked for", () => {
+  it("trying again is not done while a page still waits; what has been stored beside it is", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, N = b.page("N"), a = tab(), mine = await a.session(b.id);
+    a.encoder.broken = true;
+    expect(await mine.save(photo(N, [P, Q, N]))).toBe("unsaved");
+    expect([await mine.retry(), mine.isUnsaved(N)]).toEqual(["unsaved", true]);
+    expect(await mine.save(action({ list: [N, Q, P] })), "the order waits with its page").toBe("unsaved");
+    expect(await b.now()).toMatchObject({ list: "Q P" });
+    expect([await mine.save(edit(Q, "corrected")), await mine.save(title("New"))]).toEqual(["saved", "saved"]);
+    // A change of a page that is gone is nothing any more, and not another try.
+    const mark = newMark();
+    await mine.save(marks(P, null, mark, [N, Q])); await mine.end(P, mark);
+    expect(await mine.save(edit(P, "late"))).toBe("saved");
+    a.encoder.broken = false;
+    expect([await mine.retry(), (await b.now()).list]).toEqual(["saved", "N Q"]);
+  });
+
+  it("a cover that waits with its page is not stored, and a choice of page alone is nothing that waits", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mine = await a.session(b.id);
+    a.encoder.broken = true;
+    await mine.save(edit(P, pageChange("", { pictures: { inputBlob: canvas("new") } }, { status: "wait", recognition: "r2" })));
+    expect(await mine.save(action({ covers: new Map([[P, "cover new"]]) }))).toBe("unsaved");
+    a.encoder.broken = false;
+    await mine.retry();
+    await failing("no writes", async () => { await mine.choose(Q); expect([await mine.retry(), mine.isUnsaved()]).toEqual(["saved", false]); });
+    expect([await mine.retry(), (await b.now()).at]).toEqual(["saved", "Q"]);
+    // Nothing waits, no choice either: the device is not even asked.
+    const { failed } = a.told;
+    expect([await failing("unreachable", () => mine.retry()), a.told.failed]).toEqual(["saved", failed]);
+  });
+});
+
+describe("what is asked for is taken as it is at that moment", () => {
+  it("typed texts: one added to the caller's list later is not stored with it", async () => {
+    const b = await book("P"), P = b.page("P"), a = tab(), mine = await a.session(b.id);
+    for (const how of ["save", "commit"]) {
+      const inputs = [mine.drafts.type("text", "first", P)], change = pageChange("first", { inputs });
+      const saving = how === "save" ? mine.save(edit(P, change)) : mine.commit(P, { ...change, check: true });
+      const second = mine.drafts.type("text", "second", P);
+      inputs.push(second);
+      await saving;
+      expect([mine.drafts.all(), a.sessions.atRisk()]).toEqual([[second], true]);
+    }
+  });
+
+  it("titles, covers and marks", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, mine = await tab().session(b.id), mark = newMark(), until = mark.until;
+    const input = mine.drafts.type("title", "intended"), inputs = [input], detail = { value: "intended", inputs }, setup = { size: 1 }, pictures = { cleanBlob: new Blob(["new"]) }, covers = new Map([[Q, "cover Q"]]), to = { from: null, to: mark };
+    const change = action({ list: [Q], details: new Map<string, Detail>([["title", detail], ["setup", { value: setup }]]), pages: edit(Q, pageChange("Q", { pictures })).pages, covers, marks: new Map([[P, to]]) }), saving = mine.save(change);
+    detail.value = "later"; setup.size = 2; pictures.cleanBlob = new Blob(["later"]); inputs.push(mine.drafts.type("title", "later")); covers.set(Q, "later"); mark.until = -1;
+    await saving;
+    expect([await b.now(), (await b.row("P"))?.deleted?.until, mine.drafts.all().map(i => i.text)]).toMatchObject([{ title: "intended", cover: "cover Q" }, until, ["later"]]);
+    expect([(await storage.read(b.id)).book?.setup, await seenIn((await b.row("Q"))?.cleanBlob)]).toEqual([{ size: 1 }, "new"]);
+    mark.until = until;
+    const ending = mine.end(P, mark);
+    mark.until = -1;
+    await ending;
+    expect((await b.now()).pages).toEqual({ Q: "Q" });
+  });
+
+  it("and what is shown is a copy", async () => {
+    const b = await book("P"), a = tab(), { session, view } = await a.open(b.id);
+    Object.assign(view.book, { title: "changed on screen only" }); view.book.pageIds!.push("on screen only");
+    expect(view.list).toEqual(b.ids);
+    await (await tab().session(b.id)).save(title("Theirs"));
+    await session.save(title("Mine"));
+    expect(a.sessions.refusal(b.id)?.book?.title).toBe("Title");
+  });
+});
+
+describe("errors of whoever uses the sessions", () => {
+  it("an encoder that throws at once only makes the page wait", async () => {
+    const b = await book("P"), P = b.page("P"), N = b.page("N"), told: unknown[] = []; let broken = true;
+    const sessions = createSessions({ store: storage, encode: () => { if (broken) throw new Error("No canvas"); return Promise.resolve(new Blob(["made"])); }, uid, now: () => 1, failed: () => {}, newer: () => {}, changed: () => {}, notTold: e => { told.push(e); } });
     const opened = await sessions.open(b.id);
     if (opened.state !== "open") throw new Error(opened.state);
-    drawn = false;
-    await expect(opened.session.save(title("New"))).rejects.toThrow("Cannot draw");
-    await expect.poll(() => opened.session.saving()).toBeNull();
-    expect((await b.now()).title).toBe("New");
+    expect(await opened.session.save(photo(N, [P, N]))).toBe("unsaved");
+    expect([sessions.atRisk(), ((await sessions.open(b.id)) as typeof opened).view.list]).toEqual([true, [P, N]]);
+    broken = false;
+    expect([await opened.session.retry(), (await b.now()).list, told]).toEqual(["saved", "P N", []]);
   });
+
+  it.each(["before it", "after it"])("an error in showing progress (%s) changes no answer, and is told on its own", async when => {
+    const b = await book("P?", "Q"), [P, Q] = b.ids, told: unknown[] = []; let breaks = false;
+    const draws = () => { if (breaks) throw new Error("Cannot draw"); };
+    const sessions = createSessions({ store: storage, encode: async () => null, uid, now: () => 1, failed: draws, newer: draws, changed: draws, notTold: e => { told.push(e); } });
+    const opened = await sessions.open(b.id);
+    if (opened.state !== "open") throw new Error(opened.state);
+    const { session } = opened;
+    breaks = when === "before it";
+    const replacing = session.commit(Q, pageChange("recognised", {}, { recognition: "r2" })), saving = session.save(title("New"));
+    breaks = true;
+    expect([await replacing, await saving, (await b.now()).pages.Q, (await b.now()).title]).toEqual(["saved", "saved", "recognised", "New"]);
+    // Neither do errors in telling of a failure or of the other tab's result.
+    expect(await failing("no writes", () => session.save(title("Newer")))).toBe("unsaved");
+    await (await tab().session(b.id)).save(edit(P, pageChange("theirs", { result: true })));
+    expect(await session.save(edit(P, pageChange("mine", { result: true })))).toBe("saved");
+    expect(told.length).toBeGreaterThan(4);
+  });
+});
+
+describe("text on a page whose Undo has ended", () => {
+  it("is kept until its deletion has really been stored", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id), theirs = await tab().session(b.id);
+    const input = mine.drafts.type("text", "mine", P);
+    await failing("late abort", async () => {
+      await mine.save(edit(P, pageChange("mine", { inputs: [input] })));
+      await mine.save(marks(P, null, mark, [Q]));
+      expect(await mine.end(P, mark)).toBe("unsaved");
+    });
+    expect([mine.drafts.all(), (await a.open(b.id)).view.rows.has(P)], "kept, but hidden").toEqual([[input], false]);
+    await theirs.save(title("Theirs"));
+    expect(await mine.retry()).toBe("refused");
+    expect([a.sessions.refusal(b.id)?.texts, (await b.now()).pages.P]).toEqual([[input], "stored P"]);
+  });
+
+  it("goes with the page when a later try stores the deletion", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id);
+    mine.drafts.type("question", "Who?", P);
+    await failing("no writes", async () => { await mine.save(marks(P, null, mark, [Q])); await mine.end(P, mark); });
+    expect(a.sessions.atRisk()).toBe(true);
+    expect([await mine.retry(), mine.drafts.all(), a.sessions.atRisk(), (await b.now()).pages]).toEqual(["saved", [], false, { Q: "stored Q" }]);
+  });
+
+  it("is kept while the deletion waits for a page that is to take over", async () => {
+    const b = await book("P"), P = b.page("P"), N = b.page("N"), a = tab(), mark = newMark(), mine = await a.session(b.id), input = mine.drafts.type("question", "Who?", P);
+    a.encoder.broken = true;
+    await mine.save(photo(N, [P, N])); await mine.save(marks(P, null, mark, [N]));
+    expect([await mine.end(P, mark), mine.drafts.all()]).toEqual(["unsaved", [input]]);
+    a.encoder.broken = false;
+    expect([await mine.retry(), mine.drafts.all(), (await b.now()).pages]).toEqual(["saved", [], { N: "wait" }]);
+  });
+
+  it("goes with a stored deletion, also if only cleaning up fails", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id);
+    await mine.save(marks(P, null, mark, [Q]));
+    mine.drafts.type("question", "Who?", P);
+    await failing("no writes", () => mine.end(P, mark));
+    expect([mine.drafts.all(), a.sessions.atRisk(), a.told.failed]).toEqual([[], false, 1]);
+  });
+
+  it("is kept with a page the other tab has brought back", async () => {
+    const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), mark = newMark(), mine = await a.session(b.id);
+    await mine.save(marks(P, null, mark, [Q]));
+    const input = mine.drafts.type("question", "Who?", P);
+    await (await tab().session(b.id)).save(marks(P, mark, null, [P, Q]));
+    await mine.end(P, mark);
+    expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { reason: "changed", texts: [input] } });
+  });
+});
+
+it("a page's text and background stay together when its result waited while the page was deleted", async () => {
+  const b = await book("P?", "Q"), [P, Q] = b.ids, a = tab(), mine = await a.session(b.id), clean = canvas("background");
+  a.encoder.broken = true;
+  await mine.save(edit(P, pageChange("recognised", { result: true, pictures: { cleanBlob: clean } })));
+  await mine.save(marks(P, null, newMark(), [Q]));
+  expect(await b.row("P")).toMatchObject({ status: "wait", deleted: {} });
+  a.encoder.broken = false;
+  expect(await mine.retry()).toBe("saved");
+  expect([(await b.row("P"))?.text, await seenIn((await b.row("P"))?.cleanBlob)]).toEqual(["recognised", "background"]);
+});
+
+it("a book deleted in the other tab is not on the shelf because of a page choice", async () => {
+  for (const retried of [true, false]) {
+    const b = await book("P", "Q"), a = tab(), mine = await a.session(b.id);
+    await failing("no writes", () => mine.choose(b.page("Q")));
+    if (retried) await mine.retry();
+    await (await tab().session(b.id)).remove();
+    expect(await a.sessions.shelf([])).toEqual([]);
+  }
 });

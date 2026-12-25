@@ -57,19 +57,21 @@ export interface PageChange {
   /** Set by `compose`: the result in this change. What it alone made is not an adult's change. */
   fill?: PageChange;
 }
+/** A change that is no check: one that may wait for a later try. */
+export type Unchecked = PageChange & { check?: never };
 /** From the mark expected on the device (null: none) to the one wanted; "gone" removes the page for good. */
 export interface MarkChange { from: DeletedMark | null; to: DeletedMark | "gone" | null }
 /** A field of the book. With `page`, it is stored only together with that page's change, as the language of a new photo is. */
 export interface Detail { value: unknown; page?: string; inputs?: readonly Input[] }
 
-export interface Action {
+export interface Action<P = PageChange> {
   /** One assignment per field: the latest one asked for counts, whichever page it came with. */
   details: ReadonlyMap<string, Detail>;
   /** The wanted order; only for changes to the list. */
   list?: readonly string[];
   /** For pages that may become the first one: the cover made from the page's picture in this change. */
   covers: ReadonlyMap<string, string>;
-  pages: ReadonlyMap<string, PageChange>;
+  pages: ReadonlyMap<string, P>;
   marks: ReadonlyMap<string, MarkChange>;
 }
 /** `seen`: the place mark on the device when the choice was made (null: none). `always`: it is being made now. */
@@ -115,7 +117,7 @@ export interface Applied {
   list: string[];
 }
 
-export const action = (parts: Partial<Action>): Action => ({ details: new Map(), covers: new Map(), pages: new Map(), marks: new Map(), ...parts });
+export const action = <P extends PageChange = Unchecked>(parts: Partial<Action<P>>): Action<P> => ({ details: new Map(), covers: new Map(), pages: new Map(), marks: new Map(), ...parts });
 export const nothing = action({});
 export const isEmpty = (a: Action) => !a.list && a.details.size + a.covers.size + a.pages.size + a.marks.size === 0;
 export const isContent = (a: Action) => !!a.list || a.details.size + a.covers.size + a.marks.size > 0 || [...a.pages.values()].some(p => !p.result);

@@ -59,9 +59,9 @@ The version of a book's content on this device. It is new after every change an 
 _Avoid_: Timestamp, page revision (older versions of the app kept one per page)
 
 **Book session**:
-One opened copy of a book in one tab, from one book revision, with the changes that tab still has to store. It ends for good when another tab has changed or deleted the book first.
+One opened copy of a book in one tab, from one book revision, with the changes that tab still has to store. It ends for good when it finds that another tab has changed or deleted the book first.
 _Avoid_: Lock, connection
 
 **Refusal**:
-What a book session leaves behind when it ends because of another tab: the reason, and the typed text that was not stored. It stays until the newest version is loaded or the adult gives the text up.
+What a book session leaves behind when it ends because of another tab and an adult's work or text would be lost: the reason, and the typed text that was not stored. With text, it stays until the newest version is loaded.
 _Avoid_: Conflict, merge
