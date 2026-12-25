@@ -14,8 +14,6 @@
 //
 // Where a book was left and that a page was checked are no content: they are put on the stored records as
 // they are now (`keepPlace`), so they never bring back what another tab has changed or deleted since.
-// A book record brings its own place, and when it was chosen (`placed`): the place chosen last wins, in
-// whichever tab, and however late it is stored (`DB.saveBook`, `DB.keepPlace`).
 //
 // What was asked for and is not settled yet is outstanding work, held per book until storage has answered:
 // it can still be lost with the tab. Leaving and reopening a book meanwhile therefore goes on with it (`held`):
@@ -215,9 +213,10 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
     const superseded = written.filter(({ pg }, i) => !settle(pg, outcomes[i])).map(w => w.pg);
     // Writes for a book run in order, so a stored record is never older than an unsaved one.
     if (forget(bookId, written.map(w => w.pg), !!record)) deps.changed(bookId);
-    // The waiting place follows once anything can be stored. A later one the device has by now stays (`DB.keepPlace`).
+    // A book record carries its own place; anything else that can be stored takes the waiting one along.
     const place = places.get(bookId);
-    if (place) await storePlace(bookId, place).catch(deps.failed);
+    if (record) places.delete(bookId);
+    else if (place) await storePlace(bookId, place).catch(deps.failed);
     return asked.some(pg => superseded.includes(pg)) ? "superseded" : "saved";
   }
 
@@ -280,7 +279,7 @@ export function createLibrary<P extends PageLike, B extends BookLike, R>(deps: L
       return queued(bookId, async () => {
         const ids = [...new Set([...known, ...(unsaved.get(bookId)?.pages ?? []).map(pg => pg.id)])].filter(id => id !== undefined);
         await deps.store.remove(ids, bookId);
-        removedBooks.add(bookId); outstanding.delete(bookId); places.delete(bookId);
+        removedBooks.add(bookId); outstanding.delete(bookId);
         for (const id of ids) removedPages.add(id);
         if (unsaved.delete(bookId)) deps.changed(bookId);
       });

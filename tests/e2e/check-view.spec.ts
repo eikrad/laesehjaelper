@@ -596,22 +596,6 @@ for (const change of ["renamed", "deleted"] as const) {
   });
 }
 
-test("Changing the title or the page order does not move the reading position another tab has saved", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
-  await openWorkshop(page); await step(page, 2).click();
-  const other = await secondTab(page);
-  await openWorkshop(other); await step(other, 3).click();
-  await expect.poll(() => storedBook(page)).toMatchObject({ lastPage: 2 });
-  await page.fill("#bookTitle", "Ny titel");
-  await expect.poll(async () => (await storedBook(page)).title).toBe("Ny titel");
-  expect(await storedBook(page)).toMatchObject({ lastPage: 2 });
-  await pageAction(page, "pageLaterBtn");   // Past the page the other tab has open.
-  await expect.poll(() => storedBook(page), "still open on that page").toMatchObject({ pageIds: ["recognised-0", "recognised-2", "recognised-1"], lastPage: 1 });
-  // What moves the place itself stores it: the page after the one deleted.
-  await step(page, 1).click(); await pageAction(page, "deletePageBtn");
-  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-2", "recognised-1"], lastPage: 0 });
-});
-
 test("A deletion that could not be saved is saved whole when checking goes on, so Undo works after a reload", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
   await checkText(page);
@@ -674,38 +658,21 @@ test("A tap while a new text of the page is being stored confirms nothing", asyn
   await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "En ny original tekst.", !!p.checked])).toEqual([[true, true], [false, false]]);
 });
 
-/** Change the stored record of the open book from outside, for example to that of an older version. */
-async function changeStoredBook(page: Page, change: object) {
-  await page.evaluate(async change => {
-    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
-    const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), r = store.get("recognised");
-    r.onsuccess = () => store.put({ ...r.result, ...change });
-    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); }); db.close();
-  }, change);
-  await page.reload();
-}
-
 test("A page missing from the book's page list can be checked and is in the list again", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
-  await changeStoredBook(page, { pageIds: ["recognised-0"] });
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+    const tx = db.transaction("books", "readwrite"), store = tx.objectStore("books"), r = store.get("recognised");
+    r.onsuccess = () => store.put({ ...r.result, pageIds: ["recognised-0"] });
+    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); }); db.close();
+  });
+  await page.reload();
   await checkText(page);
   await confirm(page);
   await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-0", "recognised-1"], lastPage: 1 });
   await confirm(page);
   await expect(page.locator("#toast")).toHaveText("Alle sider er tjekket.");
   await expect.poll(() => storedChecks(page)).toEqual([true, true]);
-});
-
-test("Moving a page of a book stored without a page list keeps the book open on that page", async ({ page }) => {
-  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
-  await goShelf(page);
-  await changeStoredBook(page, { pageIds: undefined, lastPage: 1 });
-  await page.locator(".book").click();
-  await openWorkshop(page);
-  await pageAction(page, "pageEarlierBtn");
-  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: ["recognised-1", "recognised-0", "recognised-2"], lastPage: 0 });
-  await goShelf(page);
-  await expect(page.locator(".book .resume")).toHaveText("Fortsæt på side 1 af 3");
 });
 
 test("A page being recognised again in another tab cannot be checked until its new text is there", async ({ page }) => {

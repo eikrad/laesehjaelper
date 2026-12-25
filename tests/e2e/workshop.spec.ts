@@ -407,7 +407,8 @@ test("The storage warning stays beside a failed check, in another book and over 
   await expect(notices(page), "still there in the other book").toHaveText(noStorage);
   await chooseAddedPages(page, ["side-da.jpg"]);
   await expect(page.locator("#crop")).toBeVisible();
-  expect(await page.evaluate(() => Number(getComputedStyle(document.getElementById("notices")!).zIndex) - Number(getComputedStyle(document.getElementById("crop")!).zIndex)), "not behind the photo").toBeGreaterThan(0);
+  await page.addStyleTag({ content: "#notices * { pointer-events: auto !important; }" });   // So that it counts in the next line.
+  expect(await notices(page).locator("p").evaluate(p => { const b = p.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === p; }), "not behind the photo").toBe(true);
   await page.click("#cropCancel");
   await page.clock.fastForward(11_000);
   await expect(notices(page)).toBeEmpty();
@@ -571,7 +572,8 @@ test("Every failed deletion of a book is told, also after a storage warning, in 
   await openThreePages(page);
   await page.click("#pageMenuBtn"); await page.keyboard.press("Escape");
   await failWrites(page, "all", ["put", "delete"]);
-  await page.fill("#bookTitle", "");
+  await page.clock.install(); await page.clock.pauseAt(new Date(Date.now() + 60_000));   // The messages stay as long as it takes.
+  await page.fill("#bookTitle", ""); await page.clock.fastForward(1_000);
   await expect(notices(page)).toHaveText(noStorage);
   for (const [lang, message] of [
     ["da", "„Bog uden titel“ kunne ikke slettes. Bogen er her stadig."],
@@ -580,10 +582,16 @@ test("Every failed deletion of a book is told, also after a storage warning, in 
   ] as const) {
     await setUiLanguage(page, lang);
     await deleteBook(page);
-    await expect(notices(page).locator("p").last()).toHaveText(message);
+    await expect(notices(page).locator("p"), "one message about this book, below the warning").toHaveText([noStorage, message]);
     await expect(page.locator("#thumbs .thumb")).toHaveCount(3);
+    // The same message once more is a new one, so that screen readers read it again.
+    const first = await notices(page).locator("p").last().elementHandle();
+    await deleteBook(page);
+    await expect.poll(() => first!.evaluate(p => p.isConnected)).toBe(false);
+    await expect(notices(page).locator("p")).toHaveText([noStorage, message]);
   }
-  await expect(notices(page), "it goes by itself").toBeEmpty({ timeout: 15_000 });
+  await page.clock.fastForward(11_000);
+  await expect(notices(page), "they go by themselves").toBeEmpty();
 });
 
 test.describe("A deletion that takes a while", () => {
