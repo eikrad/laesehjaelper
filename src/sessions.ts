@@ -125,6 +125,8 @@ interface Owner extends Session {
   committing(): Promise<unknown> | undefined;
   /** Null: something that waits cannot be done to the stored book any more. */
   view(got: Stored, shown: boolean): View | null;
+  /** The book as it is stored. What it says about pages whose cleaning up failed is taken in at once. */
+  read(): Promise<Stored>;
   shelf(): Promise<ShelfBook | undefined>;
   /** The device has another version, or none. Nothing is returned if nothing an adult made is lost by that. */
   outrun(how: Refusal["reason"]): Refusal | undefined;
@@ -201,13 +203,29 @@ export function createSessions(deps: SessionDeps): Sessions {
     const late = new Map<string, { row: Row; told?: boolean }>();
     /** Pages the device has or had, so that none of them is ever created again. */
     const confirmed = new Set(opened?.rows.keys()), ended = new Set<string>();
+    /** Pages found to be gone for good, and those of which that is unknown because cleaning up failed, with their marks. */
+    const gone = new Set<string>(), unknown = new Map<string, DeletedMark>();
     const isNew = (id: string) => !confirmed.has(id);
     const openedIds = (book?.pageIds?.length ? book.pageIds : [...confirmed]).filter(id => confirmed.has(id) && !opened?.rows.get(id)?.deleted);
+
+    /** What waits from now on. A page can have been found to be gone while something of it was being stored. */
+    const wait = (a: Action) => { waiting = [...gone].reduce(withoutPage, a); };
+    function dropPage(id: string) { gone.add(id); wait(waiting); drafts.dropPage(id); }
+    async function read(): Promise<Stored> {
+      const asked = [...unknown];   // A page can have been brought back since an earlier read.
+      const got = await store.read(bookId);
+      for (const [id, mark] of asked) {
+        const row = got.rows.get(id);
+        // Else another tab has brought it back: what this one still has of it is refused, not dropped.
+        if (unknown.delete(id) && (!row || same(row.deleted, mark))) { dropPage(id); changed(bookId); }
+      }
+      return got;
+    }
 
     /** Run after everything already asked for this book. `work` is held until it has settled. */
     function queued<T>(work: Work | null, job: () => Promise<T>): Promise<T> {
       if (work) onItsWay.add(work);
-      const next = queue.then(job);
+      const next = queue.then(() => (unknown.size ? read().then(job, job) : job()));
       queue = next.catch(() => {});
       if (work) changed(bookId);
       return next.finally(() => { if (work) onItsWay.delete(work); tellLate(); changed(bookId); });
@@ -277,12 +295,17 @@ export function createSessions(deps: SessionDeps): Sessions {
         r = await writing;
       } catch (e) {
         if (over) return "refused";
-        if (!only) waiting = all;
+        if (!only) wait(all);
         failed(e);
         return only || overlap(asked, waiting) ? "unsaved" : "saved";   // A page choice that failed is no change that waits.
       } finally { committing = undefined; }
       if (over) return "refused";
-      if (r.outcome !== "stored") { outrun(r.outcome); return "refused"; }
+      if (r.outcome !== "stored") {
+        // Perhaps only because of a page that has been found to be gone meanwhile.
+        if (waiting !== earlier) return run(work, made, only);
+        outrun(r.outcome);
+        return "refused";
+      }
 
       revision = r.revision ?? revision;
       book = r.book ?? book;
@@ -297,7 +320,7 @@ export function createSessions(deps: SessionDeps): Sessions {
       drafts.settle(inputsOf(all).filter(i => !waits.has(i)));
       for (const [id, m] of all.marks) if (m.to === "gone" && !left.marks.has(id)) drafts.dropPage(id);
       // A commit does not wait for better times, whatever else does.
-      waiting = only && left.pages.has(only.page) ? earlier : left;
+      wait(only && left.pages.has(only.page) ? earlier : left);
       if (only) {
         // The session knows this at once; whoever asks `current` may not have seen the answer yet.
         for (const w of onItsWay) if (w.page === only.page && !(w.check && work?.check)) w.outdated = true;
@@ -364,10 +387,15 @@ export function createSessions(deps: SessionDeps): Sessions {
           const asked = waiting.marks.get(id);
           // Its deletion has not been stored yet: then the page goes together with everything else of it.
           if (asked && same(asked.to, from)) return storeAll(null, removal);
-          // If this fails, the next session finds the mark and removes the page.
-          const gone = await store.purge(bookId, id, from).catch(e => { failed(e); return true; });
-          // Else another tab has brought it back: what this one still has of the page is refused, not dropped.
-          if (gone) { waiting = withoutPage(waiting, id); drafts.dropPage(id); }
+          try {
+            // Else another tab has brought it back: what this one still has of the page is refused, not dropped.
+            if (await store.purge(bookId, id, from)) dropPage(id);
+          } catch (e) {
+            // The next session finds the mark and removes the page. Whether it is still there, only reading can tell.
+            failed(e);
+            unknown.set(id, from);
+            await read().catch(() => {});   // It stays unknown until the book can be read.
+          }
           return "saved";
         });
       },
@@ -388,10 +416,10 @@ export function createSessions(deps: SessionDeps): Sessions {
       isUnsaved: id => (id === undefined ? !isEmpty(waiting) : waiting.pages.has(id) || waiting.marks.has(id)),
       saving: () => (!onItsWay.size ? null : [...onItsWay].some(w => w.check) ? "check" : "other"),
       committing: () => committing,
-      atWork, view, outrun,
+      atWork, view, read, outrun,
       async shelf() {
         if (isEmpty(waiting) && !onItsWay.size && !choice && !drafts.all().length) return undefined;
-        const got = await store.read(bookId).catch((): Stored | null => (revision === undefined ? { rows: new Map() } : null));
+        const got = await read().catch((): Stored | null => (revision === undefined ? { rows: new Map() } : null));
         const sent = new Set([...onItsWay].flatMap(w => (w.action ? inputsOf(w.action) : [])));
         const state = !isEmpty(waiting) || drafts.all().some(i => !sent.has(i)) ? "unsaved" as const : undefined;
         const shown = got && revisionOf(got.book) === revision ? view(got, false) : null;
@@ -415,7 +443,7 @@ export function createSessions(deps: SessionDeps): Sessions {
       // Once more if a save of this tab has finished meanwhile: that is no other tab's change.
       do {
         owner = sessions.get(bookId); revision = owner?.revision;
-        got = await store.read(bookId).catch(e => {
+        got = await (owner ?? store).read(bookId).catch(e => {
           const here = sessions.get(bookId);
           if (here && here.revision === undefined) return { rows: new Map() };
           throw e;
