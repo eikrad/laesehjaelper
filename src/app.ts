@@ -731,7 +731,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     session.choose(id);
     if (session.isUnsaved()) saveAgain();
   }
-  const saveLeaving = () => { sendTitle(); savePlace(); };
+  /** The book is left: what could not be saved is tried again. Where it opens next was decided when a page was last turned to. */
+  function saveLeaving() { sendTitle(); if (session?.waits()) saveAgain(); }
 
   /** Save that an adult has checked a page (#208). It counts, and the page list shows it, once it is stored. */
   async function saveCheck(pg: Page) {
@@ -1160,7 +1161,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $("finishRead").onclick = () => {
     if (!book) return;
     $<HTMLButtonElement>("finishRead").disabled = true;   // A second tap would go back one step too many.
-    cur = 0;
+    cur = 0; savePlace();
     saveLeaving();
     show(nav.go({ to: "reading", bookId: book.id, pageId: pages[0]?.id }));
   };
@@ -1371,7 +1372,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     guide.configure(S.guide, `${book?.id}/${pages[cur]?.id || cur}`);
     applySettings();
   };
-  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { leaveQuestion(); cur = index; render(); }, storageFail);
+  const practice = new PracticeView(t, () => ({ reader: prof!.active, book: book?.id || "", pages: pages.map(p => ({ ...p, id: p.id || (book?.demo ? "sample-page" : undefined) })), current: cur }), stopSpeech, (word, lang) => { stopSpeech(); speak(word, null, undefined, false, lang); }, index => { leaveQuestion(); cur = index; render(); savePlace(); }, storageFail);
   $("practiceOpen").onclick = () => practice.open();
   const phraseEditor = new PhraseEditor(t, stopSpeech);
   const ocrRegionEditor = new OcrRegionsEditor(t, stopSpeech);
