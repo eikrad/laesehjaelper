@@ -13,7 +13,7 @@ import { marksSyllables, silben } from "./silben";
 import { swipeDirection } from "./swipe";
 import { turn } from "./pageturn";
 import { resumePage } from "./bookshelf";
-import { action, type BookRow, type Detail, type Row } from "./bookchange";
+import { action, type BookRow, type Detail, type Row, same } from "./bookchange";
 import * as bookStorage from "./bookstorage";
 import { createSessions, type Opened, type Refusal, type Session } from "./sessions";
 import type { Input } from "./typed";
@@ -734,52 +734,68 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
 
   function shownPage(row: Row, owner: Session | undefined): Page {
-    const content = pageFrom(row), { canvas, inputBlob, cleanBlob } = content;
-    return {
-      ...content, owner, progress: 0,
-      img: inputBlob ? URL.createObjectURL(inputBlob) : canvas?.toDataURL("image/jpeg", 0.88) ?? null,
-      clean: cleanBlob ? URL.createObjectURL(cleanBlob) : null,
-    };
+    const pg: Page = { ...pageFrom(row), owner, progress: 0, img: null, clean: null }, { canvas, inputBlob, cleanBlob } = pg;
+    try {
+      pg.img = inputBlob ? URL.createObjectURL(inputBlob) : canvas?.toDataURL("image/jpeg", 0.88) ?? null;
+      pg.clean = cleanBlob ? URL.createObjectURL(cleanBlob) : null;
+      return pg;
+    } catch (e) { releasePageImages(pg); throw e; }
   }
 
   /**
    * Load a book and show it, unless a newer navigation came first (`route.ticket`). `newest`: in place of the
-   * notice that it was changed in another tab. Answers false if the device could not be read.
+   * notice that it was changed in another tab, which stays until then. Answers false if it could not be shown.
    */
   async function openBook(route: Extract<Route, { to: "load" }>, newest = false): Promise<boolean> {
-    sendTitle();   // The book may be the one that is open.
-    let opened: Opened;
-    try { opened = await sessions.open(route.bookId, { load: newest, current: () => nav.isCurrent(route.ticket) }); } catch (e) {
+    const notLoaded = (e: unknown) => {
       console.error(e);
-      if (newest || !nav.isCurrent(route.ticket)) return false;
-      showShelf(); failureNotice(route.bookId, t("bookNotLoaded"));
+      if (!newest && nav.isCurrent(route.ticket)) { showShelf(); failureNotice(route.bookId, t("bookNotLoaded")); }
       return false;
-    }
+    };
+    let opened: Opened;
+    try { opened = await sessions.open(route.bookId, { load: newest, current: () => nav.isCurrent(route.ticket) }); } catch (e) { return notLoaded(e); }
     if (!nav.isCurrent(route.ticket) || opened.state === "overtaken") return true;
+    sendTitle();   // The book on screen could be given a title until now.
     if (opened.state === "missing") { showShelf(); return true; }
     if (opened.state === "refused") { showOutdated(opened.refusal, route); return true; }
-    const { session: owner, view: { book: stored, rows, list } } = opened;
-    closeBook();
-    session = owner;
-    book = { ...stored, title: (stored.title ?? "") as string } as Book;
+    const { session: owner, view: { book: stored, rows, list } } = opened, refusal = sessions.refusal(owner.bookId);
     // Deleted pages wait out their undo time (src/page-undo.ts): only the latest open deletion can be
     // undone, and every other one is final now.
     const deletions = pendingDeletions([...rows.values()], Date.now()), open = deletions.undo;
-    for (const row of deletions.final) answerOf(owner, owner.end(row.id, row.deleted!));
+    // Undo, also after a reload, for the rest of the time. An offer for another deletion of this book ends.
+    const kept = undoable && open && undoable.pg.owner === owner && undoable.pg.id === open.id && same(undoable.pg.deleted, open.deleted) ? undoable.pg : null;
     // A page still waiting for or in recognition from an earlier visit stays the same object: it is recognised once.
     const recognising = new Map(recognitionPages().filter(pg => pg.owner === owner).map(pg => [pg.id, pg]));
-    pages.push(...list.map(id => {
-      const row = rows.get(id)!, pg = recognising.get(id);
-      return pg && row.status !== "done" && row.recognition === pg.recognition ? pg : shownPage(row, owner);
-    }));
-    cur = resumePage(stored.lastPage, pages.length);
-    if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
+    // Everything that is to be shown is made before anything on screen goes: it can fail for want of memory.
+    const made: Page[] = [], shown = (row: Row) => { const pg = shownPage(row, owner); made.push(pg); return pg; };
+    let loaded: Page[], offered: Page | null;
+    try {
+      loaded = list.map(id => {
+        const row = rows.get(id)!, pg = recognising.get(id);
+        return pg && row.status !== "done" && row.recognition === pg.recognition ? pg : shown(row);
+      });
+      offered = open && (kept ?? shown(open));
+    } catch (e) { made.forEach(releasePageImages); return notLoaded(e); }
+    try {
+      closeBook();
+      session = owner;
+      book = { ...stored, title: (stored.title ?? "") as string } as Book;
+      pages.push(...loaded);
+      cur = resumePage(stored.lastPage, pages.length);
+      if (route.pageId) { const i = pages.findIndex(pg => pg.id === route.pageId); if (i >= 0) cur = i; }
+      showView(route.view); render();
+    } catch (e) {
+      if (!refusal) throw e;
+      made.forEach(releasePageImages);
+      showOutdated(refusal, route);
+      return notLoaded(e);
+    }
+    if (refusal) sessions.dismiss(refusal);
+    for (const row of deletions.final) answerOf(owner, owner.end(row.id, row.deleted!));
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
-    showView(route.view); render(); recognition.run();
-    // Undo, also after a reload, for the rest of the time. An offer for another deletion of this book ends.
-    const same = undoable && undoable.pg.owner === owner && undoable.pg.id === open?.id && undoable.pg.deleted?.until === open?.deleted?.until;
-    if (undoable?.pg.owner?.bookId === owner.bookId && !same) finishDeletion();
-    if (open) offerUndo(same ? undoable!.pg : shownPage(open, owner));
+    recognition.run();
+    if (undoable?.pg.owner?.bookId === owner.bookId && !kept) finishDeletion();
+    if (offered) offerUndo(offered);
     return true;
   }
 
@@ -787,7 +803,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const outdated = new OutdatedView(t, {
     load: bookId => openBook({ to: "load", bookId, view, ...(outdatedPage ? { pageId: outdatedPage } : {}), ticket: nav.begin() }, true),
     // Without a text to copy there is nothing to come back for.
-    leave: refusal => { if (!refusedTexts(refusal).length) sessions.dismiss(refusal.bookId); goHome(); },
+    leave: refusal => { if (!refusedTexts(refusal).length) sessions.dismiss(refusal); goHome(); },
   });
   /** The page that was open when the notice took the book's place. */
   let outdatedPage: string | undefined;
@@ -854,6 +870,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     cur = Math.min(cur, pages.length - 1);
     offerUndo(pg);
     if (guideOf(workshopScreen)) goOn(i - 1);   // The page after it has taken its place.
+    savePlace();
     render();
     if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
@@ -951,6 +968,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
     session.drafts.type("title", book.title);
     clearTimeout(titleTimer); titleTimer = window.setTimeout(sendTitle, 400);
   };
+  /** The book whose title the fields show. */
+  let titled: string | undefined;
+  /** Show the open book's title. A field in use keeps exactly what is typed in it, but never into another book. */
+  function renderTitle() {
+    const own = titled === book?.id;
+    titled = book?.id;
+    for (const field of titleFields) if (!own || document.activeElement !== field) field.value = book?.title || "";
+  }
   // Reading has one quiet entry into the adult workshop.
   // Design inference from distracting storybook extras, not a tested benefit of this navigation:
   // Takacs, Swart & Bus (2015), doi:10.3102/0034654314566989; Bus et al. (2026),
@@ -1643,7 +1668,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur];
     $<HTMLButtonElement>("correctPageBtn").disabled = pg?.status !== "done";
     $("readingTitle").textContent = book?.demo ? t("sampleTitle") : book?.title || t("untitled");
-    renderSampleBar();
+    renderTitle(); renderSampleBar();
     if (!$("app").hidden) syncLocation();
     // A page that is not ready shows its status in place of the text.
     const editing = checking() && pg?.status === "done";
@@ -1652,7 +1677,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!pg) { showStatus(t("noText")); renderThumbs(); return; }
     $<HTMLTextAreaElement>("text").disabled = pg.status !== "done";
     $("count").textContent = t("pageOf", { a: cur + 1, b: pages.length });
-    for (const field of titleFields) if (document.activeElement !== field) field.value = book?.title || "";
     $<HTMLButtonElement>("delBookBtn").hidden = !book || !!book.demo;
     $<HTMLButtonElement>("exportBtn").hidden = !book || !!book.demo;
     $("bookMenuSeparator").hidden = $("delBookBtn").hidden;

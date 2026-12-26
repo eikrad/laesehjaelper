@@ -47,7 +47,7 @@ export function tab() {
     if (opened.state !== "open") throw new Error(`Not opened: ${opened.state}`);
     return opened;
   }
-  return { sessions, encoder, reading, told, open, session: async (bookId: string) => (await open(bookId)).session };
+  return { sessions, encoder, reading, told, open, session: async (bookId: string, load = false) => (await open(bookId, load)).session };
 }
 
 /** A stored book of these pages. A name with "?" waits for the recognition "r1". Page IDs start with the book's ID. */

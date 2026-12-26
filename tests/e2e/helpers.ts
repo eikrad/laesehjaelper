@@ -392,3 +392,32 @@ export async function watchAttempts(page: Page) {
   let seen = 0;
   return async () => { await expect.poll(ended).toBeGreaterThan(seen); seen = await ended(); };
 }
+/** The book this tab asks the device for next: resolves once it has been asked for, also while the device holds it back. */
+export async function watchRead(page: Page) {
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    Object.assign(window, { asked: false });
+    IDBDatabase.prototype.transaction = function (...args) {
+      if ((args[1] ?? "readonly") === "readonly" && [args[0]].flat().includes("pages")) Object.assign(window, { asked: true });
+      return transaction.apply(this, args);
+    };
+  });
+  return async () => { await page.waitForFunction(() => (window as unknown as { asked: boolean }).asked); };
+}
+/** Pictures for laying out an export are not ready until the returned function is called. */
+export async function holdLayout(page: Page) {
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode, held = { reached: false, go: () => {} }, gate = new Promise<void>(resolve => { held.go = resolve; });
+    HTMLImageElement.prototype.decode = async function () { held.reached = true; await gate; return decode.call(this); };
+    Object.assign(window, { layout: held });
+  });
+  type Held = { layout: { reached: boolean; go: () => void } };
+  const release = () => page.evaluate(() => (window as unknown as Held).layout.go());
+  return Object.assign(release, { reached: async () => { await page.waitForFunction(() => (window as unknown as Held).layout.reached); } });
+}
+/** Errors nobody has caught, for a test to compare with none. */
+export function pageErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", e => { errors.push(e.message); });
+  return errors;
+}

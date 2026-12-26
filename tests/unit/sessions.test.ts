@@ -384,7 +384,7 @@ describe("work that cannot be stored any more can always be reached", () => {
     expect(await a.sessions.shelf([])).toMatchObject([{ book: { id: b.id, title: "Title" }, state: "unsaved" }]);
     expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { reason: "deleted", texts: [{ text: "Who?" }] } });
     expect(await a.sessions.shelf([])).toMatchObject([{ book: { id: b.id, title: "Title" }, state: "refused" }]);
-    a.sessions.dismiss(b.id);
+    a.sessions.dismiss(a.sessions.refusal(b.id)!);
     expect(await a.sessions.shelf([])).toEqual([]);
   });
 
@@ -438,8 +438,34 @@ describe("work that cannot be stored any more can always be reached", () => {
     current = false; a.reading.open();
     expect(await overtaken).toEqual({ state: "overtaken" });
     expect(a.sessions.refusal(b.id)?.texts).toEqual([input]);
-    const { session, view } = await a.open(b.id, true);
-    expect([view.book.title, session.drafts.all(), a.sessions.refusal(b.id)]).toEqual(["Theirs", [], undefined]);
+    // Reading it is not yet showing it: that can fail as well, and then be tried again.
+    const refusal = a.sessions.refusal(b.id)!;
+    for (let tries = 0; tries < 2; tries++) {
+      const { session, view } = await a.open(b.id, true);
+      expect([view.book.title, session.drafts.all(), a.sessions.refusal(b.id), a.sessions.atRisk()]).toEqual(["Theirs", [], refusal, true]);
+      expect(await a.sessions.open(b.id)).toMatchObject({ state: "refused", refusal: { texts: [input] } });
+    }
+    a.sessions.dismiss(refusal);
+    expect([a.sessions.refusal(b.id), a.sessions.atRisk(), (await a.sessions.open(b.id)).state]).toEqual([undefined, false, "open"]);
+  });
+
+  it("showing the newest version ends the refusal it was loaded for, not a later one of the same book", async () => {
+    const b = await book("P"), a = tab(), other = tab(), mine = await a.session(b.id), theirs = await other.session(b.id);
+    await theirs.save(title("Theirs")); await mine.save(title("Mine", mine.drafts.type("title", "Mine")));
+    const early = a.sessions.refusal(b.id)!, next = await a.session(b.id, true);
+    await theirs.save(title("Theirs again")); const input = next.drafts.type("title", "Mine again"); await next.save(title("Mine again", input));
+    a.sessions.dismiss(early);
+    expect(a.sessions.refusal(b.id)?.texts).toEqual([input]);
+  });
+
+  it("a picture is made into a file once, for the device and for an export", async () => {
+    const b = await book("P"), a = tab(), mine = await a.session(b.id), picture = canvas("new"), stored = new Blob(["stored"]);
+    a.encoder.broken = true;
+    expect(await a.sessions.file(picture, "inputBlob"), "not now").toBeNull();
+    a.encoder.broken = false; a.encoder.reached = 0;
+    await mine.save(edit(b.ids[0], pageChange("new", { pictures: { inputBlob: picture, photoBlob: null, cleanBlob: null } })));
+    const file = await a.sessions.file(picture, "inputBlob");
+    expect([a.encoder.reached, await seenIn(file), await a.sessions.file(stored, "inputBlob")]).toEqual([1, "new", stored]);
   });
 
   it("a refusal while the book is being read is not passed over, and says what was lost and of which book", async () => {
@@ -457,7 +483,7 @@ describe("work that cannot be stored any more can always be reached", () => {
     a.reading.open();
     expect([(await opening).state, await saving]).toEqual(["refused", "refused"]);
     expect(a.sessions.refusal(b.id)).toMatchObject({ reason: "changed", work: true, book: { title: "New" } });
-    a.sessions.dismiss(b.id);
+    a.sessions.dismiss(a.sessions.refusal(b.id)!);
     expect(a.sessions.refusal(b.id)).toBeUndefined();
     // Refused by a change, while the book is being read.
     const next = await a.session(b.id);

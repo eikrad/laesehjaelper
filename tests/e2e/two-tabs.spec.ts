@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openReadingSetup, openWorkshop, otherTab, pageAction, readBook, seedBooks, storageWorks, storedRows, waitForText, watchAttempts } from "./helpers";
+import { bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdLayout, holdStorage, openBookOptions, openRecognisedBook, openReadingSetup, openWorkshop, otherTab, pageAction, pageErrors, readBook, seedBooks, storageWorks, storedRows, waitForText, watchAttempts, watchRead } from "./helpers";
 
 // The same book open in two tabs (#285): the first tab that saves a change wins, the other one stops, stores
 // nothing over it and shows what was typed. `page` is always the tab that comes too late.
@@ -361,6 +361,54 @@ test("Text refused just before going to the shelf can still be copied there, als
   await goShelf(page);
   await expect(page.locator(".book .unsaved")).toHaveCount(0);
   await allSaved(page);
+});
+
+for (const [when, broken] of [["is prepared", "createObjectURL"], ["is drawn", "scrollTo"]] as const) {
+  test(`Text stays with its notice when the newest version was read but fails while it ${when}`, async ({ page }) => {
+    const errors = pageErrors(page), other = await twoTabs(page, 2);
+    await checkText(page);
+    await correct(other, "Rettet i den anden fane.");
+    await page.fill("#text", "Skrevet her.");
+    await expect(notice(page)).toBeVisible();
+    await page.evaluate(broken => {
+      const owner = broken === "scrollTo" ? Element.prototype : URL, original = owner[broken as never];
+      Object.assign(owner, { [broken]() { Object.assign(owner, { [broken]: original }); throw new Error("No memory"); } });
+    }, broken);
+    await loadNewest(page);
+    await expect(page.locator("#outdatedStatus")).toHaveText("Bogen kunne ikke hentes. Prøv igen.");
+    await expect(page.getByLabel("Sidens tekst, side 1")).toHaveValue("Skrevet her.");
+    expect(await asksBeforeLeaving(page), "the text would be lost with the tab").toBe(true);
+    await page.click("#outdatedStart");
+    await expect(page.locator(".book .unsaved")).toHaveText("Ikke gemt");
+    await page.locator(".book").click();
+    await expect(page.getByLabel("Sidens tekst, side 1")).toHaveValue("Skrevet her.");
+    await page.getByRole("button", { name: "Kopiér teksten" }).focus();
+    await loadNewest(page);
+    await expect(notice(page)).toBeHidden();
+    await expect(page.locator("#reader")).toContainText("Rettet i den anden fane.");
+    await allSaved(page);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("A title typed while the notice of another book is being opened is saved for its own book", async ({ page }) => {
+  await seedBooks(page, [{ id: "a", title: "Bog A", texts: ["Side A."] }, { id: "b", title: "Bog B", texts: ["Side B."] }]);
+  await page.goto("/#edit/b/b-0");
+  const other = await otherTab(page); await openWorkshop(other);
+  await failWrites(page, "books"); await page.fill("#bookTitle", "Gammel B"); await expect(page.locator("#bookUnsaved")).toBeVisible();
+  await goShelf(page); await page.locator(".book", { hasText: "Bog A" }).click(); await openWorkshop(page);
+  await storageWorks(page);
+  await other.fill("#bookTitle", "Ny B"); await expect.poll(async () => (await storedRows(page, "b")).book!.title).toBe("Ny B");
+  // Only reading the book tells this tab that the other one was first.
+  const release = await holdStorage(page), asked = await watchRead(page);
+  await page.evaluate(() => { location.hash = "#edit/b/b-0"; });
+  await asked();
+  await page.fill("#bookTitle", "Ny A");
+  await release();
+  await expect(notice(page).getByLabel("Bogens titel")).toHaveValue("Gammel B");
+  await expect.poll(async () => (await storedRows(page, "a")).book!.title).toBe("Ny A");
+  await loadNewest(page);
+  await expect(page.locator("#bookTitle")).toHaveValue("Ny B"); await allSaved(page);
 });
 
 test("Back while the newest version is being loaded keeps the text", async ({ page }) => {
