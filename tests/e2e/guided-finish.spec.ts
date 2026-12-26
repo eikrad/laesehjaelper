@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { addPhotos, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { addPhotos, bookAction, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages, storedRows } from "./helpers";
 
 // The guided finish (#209): from the photos through every new page to a book ready to read.
 // The fake text recognition must not come from the service worker's cache.
@@ -40,6 +40,13 @@ async function withoutRecognition(page: Pick<Page, "route">) {
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
     "window.Tesseract = { createWorker: async () => new Promise(() => {}) };",
   }));
+}
+
+/** Another tab was first (#285): load its version in place of the notice. */
+async function loadNewest(page: Page) {
+  await expect(page.locator("#outdatedTitle")).toBeFocused();
+  await page.getByRole("button", { name: "Hent den nyeste udgave" }).click();
+  await expect(page.locator("#outdated")).toBeHidden();
 }
 
 test("The workshop says how many pages are not checked yet, and leads on through just those", async ({ page }) => {
@@ -133,24 +140,45 @@ test("Opening a book without a page list keeps the title another tab has given i
   expect(await storedBook(page)).toEqual({ title: "Ny titel", pageIds: ["old-0", "old-1", "old-2"], lastPage: 1 });
 });
 
+/** Keep the transaction open that stores this page as checked, whatever else is stored before or after it. */
+async function holdCheck(page: Page, id: string) {
+  await page.evaluate(id => {
+    const put = IDBObjectStore.prototype.put, state = { holding: false, release: false };
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>) {
+      const request = put.apply(this, args), record = args[0] as { id: string; checked?: boolean };
+      if (this.name === "pages" && record.id === id && record.checked && !state.holding) {
+        const keepOpen = () => { state.holding = true; this.get("held").onsuccess = () => { if (!state.release) keepOpen(); }; };
+        keepOpen();
+      }
+      return request;
+    };
+    Object.assign(window, { heldCheck: state });
+  }, id);
+  type Held = { heldCheck: { holding: boolean; release: boolean } };
+  return {
+    held: () => page.waitForFunction(() => (window as unknown as Held).heldCheck.holding),
+    release: () => page.evaluate(() => { (window as unknown as Held).heldCheck.release = true; }),
+  };
+}
+
 test("While a check is being saved, the workshop says so; a page confirmed twice counts once", async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg", "side-da.jpg"]);
   await checkText(page);
   const first = await holdStorage(page);
   await confirm(page);
   await onPage(page, "Side 2 / 3");
-  const second = await holdStorage(page);
+  const second = await holdCheck(page, "recognised-1");
   await confirm(page);
   await onPage(page, "Side 3 / 3");
   await step(page, 2).click(); await confirm(page);
   await leaveCheck(page);
   await expect(page.locator("#checkCount")).toHaveText("Gemmer …");
   await expect(goOnChecking(page)).toBeHidden();
-  await first(); await second.active();
+  await first(); await second.held();
   await expect(step(page, 1), "the first one is stored").toContainText("Tjekket");
   await expect(page.locator("#checkCount"), "the second one is not").toHaveText("Gemmer …");
   await expect(goOnChecking(page)).toBeHidden();
-  await second();
+  await second.release();
   await expect(page.locator("#checkCount")).toHaveText("1 side er ikke tjekket endnu.");
   await expect(goOnChecking(page)).toBeVisible();
   expect(await storedChecks(page)).toEqual([true, true, false]);
@@ -184,7 +212,7 @@ test("A check that could not be saved is still to be done", async ({ page }) => 
   expect(await storedChecks(page)).toEqual([true]);
 });
 
-test("A page corrected and checked in another tab meanwhile is not to be checked again", async ({ page }) => {
+test("A page corrected and checked in another tab meanwhile is not to be checked again", { tag: "@outdated" }, async ({ page }) => {
   await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
   await checkText(page);
   const other = await page.context().newPage();
@@ -192,7 +220,7 @@ test("A page corrected and checked in another tab meanwhile is not to be checked
   await checkText(other); await other.fill("#text", "Rettet i en anden fane."); await confirm(other);
   await expect.poll(() => storedChecks(page)).toEqual([true, false]);
   await confirm(page);
-  await leaveCheck(page);
+  await loadNewest(page);
   await expect(page.locator("#checkCount")).toHaveText("1 side er ikke tjekket endnu.");
 });
 
@@ -386,6 +414,18 @@ test("A title typed just before following a link to another book is saved for it
   });
   await expect(page.locator("#reader")).toContainText("Side B.");
   await expect.poll(() => storedTitles(page)).toEqual({ a: "Ny titel A", b: "Bog B" });
+});
+
+test("A title typed just before going to the shelf is saved at once, not after the pause in typing", async ({ page }) => {
+  await page.clock.install();
+  await seedBooks(page, [{ id: "a", title: "Bog A", texts: ["Side A."] }]);
+  await page.goto("/#edit/a/a-0");
+  await expect(page.locator("#reader")).toContainText("Side A.");
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));   // From here on no timer runs out.
+  await page.fill("#bookTitle", "Ny titel A");
+  await page.evaluate(() => { location.hash = "#shelf"; });
+  await expect.poll(() => storedTitles(page)).toEqual({ a: "Ny titel A" });
+  await expect(page.locator(".book")).toContainText("Ny titel A");
 });
 
 test("A title still waiting to be saved is shown on the shelf and when its book is opened again, and stays the newest", async ({ page }) => {
@@ -845,7 +885,30 @@ async function otherTab(page: Page) {
 /** Everything asked for in this tab has been stored. */
 const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 
-test("A check still waiting does not bring back the text another tab has corrected since", async ({ page }) => {
+test("Recognising a whole book asks before the tab closes, and no longer once finished or cancelled", async ({ page }) => {
+  await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
+    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => {
+      await new Promise(resolve => { window.releasePass = () => { delete window.releasePass; resolve(); }; });
+      return { data: { text: "Ny original tekst.", blocks: null } };
+    } }) };
+  ` }));
+  const held = () => page.waitForFunction(() => "releasePass" in window);
+  const pass = async () => { await held(); await page.evaluate(() => (window as unknown as { releasePass: () => void }).releasePass()); };
+  await openRecognisedBook(page, [photo, photo], [{ manualEdits: false }, { manualEdits: false }]);
+  for (const end of ["cancelled", "finished"]) {
+    await bookAction(page, "reprocessBookBtn");
+    expect(await asksBeforeLeaving(page), "nothing has started").toBe(false);
+    await page.click("#batchStart"); await held();
+    expect(await asksBeforeLeaving(page), `held in recognition, before being ${end}`).toBe(true);
+    if (end === "cancelled") await page.click("#batchCancel");
+    for (let n = end === "cancelled" ? 2 : 4; n; n--) await pass();   // Each page is read twice.
+    await expect(page.locator("#batchStart")).toBeVisible();
+    await expect.poll(() => asksBeforeLeaving(page), end).toBe(false);
+    await page.click("#batchClose");
+  }
+});
+
+test("A check still waiting does not bring back the text another tab has corrected since", { tag: "@outdated" }, async ({ page }) => {
   await withoutRecognition(page);
   await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
   const other = await otherTab(page);
@@ -854,7 +917,8 @@ test("A check still waiting does not bring back the text another tab has correct
   await goShelf(page);
   await step(other, 1).click(); await checkText(other); await other.fill("#text", "Rettet i en anden fane");
   await expect.poll(async () => (await storedPages(page))[0].text).toBe("Rettet i en anden fane");
-  await page.locator(".book").click(); await openWorkshop(page); await step(page, 1).click(); await checkText(page);
+  await page.locator(".book").click();
+  await loadNewest(page); await openWorkshop(page); await step(page, 1).click(); await checkText(page);
   await expect(page.locator("#text")).toHaveValue("Rettet i en anden fane");
   await page.locator("#text").press("ControlOrMeta+End"); await page.keyboard.type("!");
   await encoding.release(); await allSaved(page);
@@ -862,7 +926,7 @@ test("A check still waiting does not bring back the text another tab has correct
   expect(await storedChecks(page), "nobody has checked the new text").toEqual([false, false]);
 });
 
-test("A check still waiting does not bring back a page another tab has deleted since", async ({ page }) => {
+test("A check still waiting does not bring back a page another tab has deleted since", { tag: "@outdated" }, async ({ page }) => {
   await withoutRecognition(page);
   await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
   const other = await otherTab(page);
@@ -871,7 +935,8 @@ test("A check still waiting does not bring back a page another tab has deleted s
   await goShelf(page);
   await pageAction(other, "deletePageBtn", 0);
   await expect(other.locator(".thumb")).toHaveCount(1); await allSaved(other);
-  await page.locator(".book").click(); await openWorkshop(page);
+  await page.locator(".book").click();
+  await loadNewest(page); await openWorkshop(page);
   await expect(page.locator(".thumb")).toHaveCount(1);
   await encoding.release(); await allSaved(page);
   await page.reload();
@@ -879,19 +944,13 @@ test("A check still waiting does not bring back a page another tab has deleted s
 });
 
 test("A book opens on the page it was left on although another tab has deleted an earlier one", async ({ page }) => {
-  await withoutRecognition(page);
   await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
   const other = await otherTab(page);
-  const encoding = await holdNewCrop(page, 3);
+  await step(page, 2).click();
   await pageAction(other, "deletePageBtn", 0);
   await expect(other.locator(".thumb")).toHaveCount(2); await allSaved(other);
   await goShelf(page);
-  await page.locator(".book").click(); await openWorkshop(page);
-  await encoding.release(); await allSaved(page);
-  await step(page, 1).click(); await goShelf(page);
-  // The list this tab had still to store has the deleted page in it, so the page left is the second there.
-  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: three, lastPage: 1 });
-  await page.reload();
+  await expect.poll(() => storedBook(page)).toMatchObject({ pageIds: three.slice(1), lastPage: 0 });
   await page.locator(".book").click(); await openWorkshop(page);
   await expect(page.locator(".thumb")).toHaveCount(2);
   await expect(step(page, 1)).toHaveAttribute("aria-current", /.+/);
@@ -952,7 +1011,7 @@ test("A title still being saved is kept although the clock has been set back", a
   expect(await storedBook(page)).toMatchObject({ title: "Bog A", pageIds: three });
 });
 
-test("A page another tab has added is shown although this tab's older page list is still being saved", async ({ page }) => {
+test("A page another tab has added stays although this tab's older page list was still being saved", { tag: "@outdated" }, async ({ page }) => {
   await withoutRecognition(page); await withoutRecognition(page.context());
   await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
   const other = await otherTab(page);
@@ -961,14 +1020,15 @@ test("A page another tab has added is shown although this tab's older page list 
   await chooser.setFiles(await image()); await crop(other);
   await expect.poll(() => storedPages(page)).toHaveLength(3);
   await goShelf(page);
-  await page.locator(".book").click(); await openWorkshop(page);
+  await page.locator(".book").click();
+  await loadNewest(page); await openWorkshop(page);
   await expect(page.locator(".thumb")).toHaveCount(3);
   await encoding.release(); await allSaved(page);
   await page.reload();
-  await expect(page.locator(".thumb"), "its record is on the device, whatever the list says").toHaveCount(3);
+  await expect(page.locator(".thumb")).toHaveCount(3);
 });
 
-test("A page just deleted stays away although another tab has stored the list with it since", async ({ page }) => {
+test("A deletion still being saved does not touch the book once another tab has changed it", { tag: "@outdated" }, async ({ page }) => {
   await withoutRecognition(page);
   await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
   const other = await otherTab(page);
@@ -976,11 +1036,14 @@ test("A page just deleted stays away although another tab has stored the list wi
   await pageAction(page, "deletePageBtn", 0);
   await other.fill("#bookTitle", "Ny titel");
   await expect.poll(() => storedTitles(page)).toEqual({ recognised: "Ny titel" });
+  const newest = await storedRows(page);
   await goShelf(page);
-  await page.locator(".book").click(); await openWorkshop(page);
-  await expect(page.locator(".thumb")).toHaveCount(2);
+  await page.locator(".book").click();
+  await loadNewest(page); await openWorkshop(page);
+  await expect(page.locator(".thumb")).toHaveCount(3);
   await encoding.release(); await allSaved(page);
-  expect((await storedBook(page)).pageIds).toEqual(["recognised-1", "recognised-2"]);
+  expect((await storedRows(page)).rows).toEqual(newest.rows);
+  expect((await storedBook(page)).pageIds).toEqual(three);
 });
 
 /** From now on, note which of the app's image addresses still hold their picture in memory. */

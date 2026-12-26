@@ -9,7 +9,25 @@ import { e2eCoverage } from "./coverage-options";
  * Reloading discards coverage counts from the previous page. Before each
  * `goto`/`reload`, save the current counts and restart coverage collection.
  */
-export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void }>({
+export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void; outdated: boolean; outdatedCheck: void }>({
+  /**
+   * Whether the notice that a book was changed in another tab may come up (#285). With one tab it never may: a
+   * test that shows it there has found an adult being told off for their own change. `test.use({ outdated: true })` for a file, the tag
+   * "@outdated" for one test.
+   */
+  outdated: [false, { option: true }],
+  outdatedCheck: [async ({ page, outdated }, use, info) => {
+    const mark = "The notice about another tab came up", seen: string[] = [];
+    if (!outdated && !info.tags.includes("@outdated")) {
+      page.on("console", m => { if (m.text() === mark) seen.push(page.url()); });
+      await page.addInitScript(mark => document.addEventListener("DOMContentLoaded", () => {
+        const notice = document.getElementById("outdated");
+        if (notice) new MutationObserver(() => { if (!notice.hidden) console.debug(mark); }).observe(notice, { attributeFilter: ["hidden"] });
+      }), mark);
+    }
+    await use();
+    expect(seen, mark).toEqual([]);
+  }, { auto: true }],
   /**
    * Whether file inputs support `capture`, as on phones and tablets (#270). The tests run in desktop
    * Chromium, which ignores it; by default they act as the main device, a tablet with a camera.

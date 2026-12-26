@@ -288,7 +288,7 @@ export async function bookAction(page: Page, id: "exportBtn" | "pdfBtn" | "repro
 /** Choose a tool for the selected page, optionally selecting another page first. */
 export async function pageAction(page: Page, id: string, index?: number) {
   await openWorkshop(page);
-  if (index !== undefined) await page.locator(".thumb > button").nth(index).click();
+  if (index !== undefined) await page.locator(".thumb").nth(index).locator("> button").first().click();   // "Save again" can stand beside it.
   if (await page.locator("#pageMenu").isHidden()) await page.click("#pageMenuBtn");
   await page.click(`#${id}`);
 }
@@ -348,3 +348,47 @@ export const holdEncoding = (page: Page) => page.evaluate(() => {
   Object.assign(window, { encodingGoesOn: () => { HTMLCanvasElement.prototype.toBlob = toBlob; for (const go of waiting) go(); } });
 });
 export const encodingGoesOn = (page: Page) => page.evaluate(() => (window as unknown as { encodingGoesOn: () => void }).encodingGoesOn());
+
+/** A stored book with every page row that belongs to it, also those its list does not name. Pictures come as their size in bytes. */
+export async function storedRows(page: Page, bookId = "recognised") {
+  return page.evaluate(async bookId => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("laesehjaelper", 1);
+      r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    });
+    const tx = db.transaction(["books", "pages"]);
+    const book = tx.objectStore("books").get(bookId), pages = tx.objectStore("pages").index("book").getAll(bookId);
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
+    db.close();
+    interface Row { id: string; text: string; status: string; lang: string; checked?: boolean; deleted?: { until: number }; question?: string; recognition?: string; paras?: { place?: object }[] | null; inputBlob: number | null; photoBlob: number | null; cleanBlob: number | null }
+    const size = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Blob ? v.size : v])) as unknown as Row;
+    return {
+      book: book.result as { title: string; lang?: string; pageIds: string[]; lastPage: number; cover: string | null; revision?: string } | undefined,
+      rows: Object.fromEntries(pages.result.map(r => [r.id as string, size(r)])),
+    };
+  }, bookId);
+}
+/** The same address in a second tab of the browser. */
+export async function otherTab(page: Page) {
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  return other;
+}
+/**
+ * Counts what this tab has tried to store: `attempts()` waits until one more transaction that may write has ended
+ * than when it was last asked, whatever became of it.
+ */
+export async function watchAttempts(page: Page) {
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction, state = { ended: 0 };
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (tx.mode === "readwrite") for (const end of ["complete", "abort"]) tx.addEventListener(end, () => { state.ended++; });
+      return tx;
+    };
+    Object.assign(window, { attempts: state });
+  });
+  const ended = () => page.evaluate(() => (window as unknown as { attempts: { ended: number } }).attempts.ended);
+  let seen = 0;
+  return async () => { await expect.poll(ended).toBeGreaterThan(seen); seen = await ended(); };
+}

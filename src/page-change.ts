@@ -1,7 +1,7 @@
 // Between a page on screen and its stored record (#285): the one place that says what of a page is stored.
 // Pure: addresses for showing pictures and everything else of the screen stay in src/app.ts.
 
-import type { PageChange, Row, Unchecked } from "./bookchange";
+import type { Row, Unchecked } from "./bookchange";
 import type { OcrRegion } from "./ocr-regions";
 import { pageState } from "./page-check";
 import type { PhraseCues } from "./phrases";
@@ -53,7 +53,7 @@ export function pageChange(pg: PageContent, inputs?: readonly Input[]): Unchecke
   };
 }
 /** What the first result of a recognition brings: it may only fill a page that still waits for it. */
-export const pageResult = (pg: PageContent): PageChange => ({ ...pageChange(pg), result: true });
+export const pageResult = (pg: PageContent): Unchecked => ({ ...pageChange(pg), result: true });
 
 /** What is shown of a stored page. A picture that is not stored yet is still the canvas it was given. */
 export function pageFrom(row: Row): PageContent & Pick<Row, "id" | "deleted"> {
@@ -61,6 +61,9 @@ export function pageFrom(row: Row): PageContent & Pick<Row, "id" | "deleted"> {
   const file = (picture: unknown) => (picture instanceof Blob ? picture : null);
   const drawn = (picture: unknown) => (picture && !file(picture) ? picture as HTMLCanvasElement : undefined);
   return {
+    // Every field, so that none of an earlier state stays when this one takes its place.
+    manualEdits: undefined, rawText: undefined, paras: undefined, workW: undefined, workH: undefined, corners: undefined, question: undefined,
+    phraseCues: undefined, ocrRegions: undefined, checked: undefined, recognition: undefined, deleted: undefined,
     ...content as Partial<PageContent>, id: row.id, lang: row.lang as string, text: (row.text ?? "") as string, status: row.status === "done" ? "done" : "wait",
     canvas: drawn(inputBlob), inputBlob: file(inputBlob), photo: drawn(photoBlob), photoBlob: file(photoBlob), cleanBlob: file(cleanBlob),
   };

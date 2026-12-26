@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, failWrites, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, failWrites, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storageWorks, storedRows, toggleReadingSetup } from "./helpers";
 
 // Layout checks. Unlike the other specs, these run at every screen size the app is
 // designed for: phone, tablet portrait, tablet landscape and laptop (see playwright.config.ts).
@@ -1450,6 +1450,47 @@ test("How many pages are not checked yet fits above the page list in every langu
     expect(go.y + go.height, lang).toBeLessThanOrEqual(list.y);
     expect(await sidewaysScroll(page), lang).toBe(0);
     await expect.poll(() => smallControls(page, 48, "#checkNotice"), { message: lang }).toEqual([]);
+  }
+});
+
+test.describe(() => {
+  test.use({ outdated: true });
+  for (const enlarged of [false, true]) {
+    test(`The notice about a book changed in another tab fits every screen in every language${enlarged ? ", also with enlarged text" : ""} (#285)`, async ({ page }) => {
+      await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]);
+      const other = await page.context().newPage();
+      await other.goto(page.url()); await openWorkshop(other);
+      // Texts of two pages and the title wait here, so that all three are refused together.
+      await failWrites(page, "all"); await openWorkshop(page);
+      await page.fill("#bookTitle", "En ret lang titel på en bog om et pindsvin, der gerne vil sove hele vinteren");
+      await checkText(page);
+      for (const [n, text] of [[1, "En kort tekst."], [2, Array.from({ length: 12 }, (_, i) => `Afsnit ${i + 1} med et par ord mere.`).join("\n\n")]] as const) {
+        await page.locator(".thumb").nth(n - 1).locator("> button").first().click(); await page.fill("#text", text);
+        await expect(page.locator(".thumb .unsaved")).toHaveCount(n);
+      }
+      await other.fill("#bookTitle", "Fra den anden fane");
+      await expect.poll(async () => (await storedRows(page)).book!.title).toBe("Fra den anden fane");
+      await storageWorks(page); await page.locator(".save-again").first().click();
+      const notice = page.locator("#outdated");
+      await expect(notice.locator("textarea")).toHaveCount(3);
+      if (enlarged) await page.addStyleTag({ content: "#outdated { zoom: 1.6; }" });
+      for (const lang of ["da", "de", "en"]) {
+        // The settings are out of reach here: load the notice again from the shelf, in the next language.
+        await page.click("#outdatedStart"); await setUiLanguage(page, lang); await page.locator(".book").first().click();
+        await expect(page.locator("#outdatedTitle")).toBeFocused();
+        expect(await sidewaysScroll(page), lang).toBe(0);
+        await expect.poll(() => smallControls(page, 44, "#outdated"), { message: lang }).toEqual([]);
+        const width = page.viewportSize()!.width;
+        for (const part of await notice.locator("h2, p:visible, label, textarea, button:visible").all()) {
+          const box = (await part.boundingBox())!;
+          expect(box.x >= 0 && box.x + box.width <= width, `${lang}: ${await part.innerText()}`).toBe(true);
+        }
+        expect(await page.evaluate(() => scrollY), "it starts at its heading").toBe(0);
+        const heading = (await page.locator("#outdatedTitle").boundingBox())!, warning = await page.locator("#notices p").first().boundingBox({ timeout: 100 }).catch(() => null);
+        if (lang === "da") expect(warning, "the device had refused something just before").not.toBeNull();
+        if (warning) expect(warning.y + warning.height, `${lang}: the storage warning covers no heading`).toBeLessThanOrEqual(heading.y);
+      }
+    });
   }
 });
 

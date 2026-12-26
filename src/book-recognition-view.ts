@@ -43,6 +43,8 @@ export class BookRecognitionView {
     }
     this.dialog.showModal(); this.el("batchTitle").focus();
   }
+  /** Its book is gone from the screen: close, and go on with no other page. */
+  stop() { this.cancelled = true; this.dialog.close(); }
   progress(state: BatchProgress) {
     const message = this.t("batchProgress", { ...state });
     this.el("batchProgress").textContent = message;
