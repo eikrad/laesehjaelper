@@ -538,6 +538,61 @@ test("An imported book does not cover a notice", async ({ page }) => {
   await expect(notice(page)).toBeVisible();
 });
 
+for (const [what, end] of [["is there", "Fra den anden fane"], ["turns out to be none", "Filen er ikke en e-bog fra Læsehjælper."]] as const) {
+  test(`Undo stays when an imported book ${what} only after another book was opened and changed`, async ({ page }) => {
+    await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+    await rename(page);
+    const [download] = await Promise.all([page.waitForEvent("download"), bookAction(page, "exportBtn")]);
+    const file = what === "is there" ? await download.path() : fixture(photo);
+    await goShelf(page);
+    await page.evaluate(() => {
+      const { arrayBuffer } = Blob.prototype, gate = new Promise<void>(resolve => { Object.assign(window, { fileRead: resolve }); });
+      Blob.prototype.arrayBuffer = async function () { if (this instanceof File) await gate; return arrayBuffer.call(this); };
+    });
+    await page.setInputFiles("#importFile", file);
+    await page.locator(".book").click(); await pageAction(page, "deletePageBtn", 0);
+    const undo = page.locator("#toastAction"); await expect(undo).toBeVisible();
+    await page.evaluate(() => (window as unknown as { fileRead: () => void }).fileRead());
+    await expect(page.locator("#notices")).toHaveText(end);
+    await expect(page.locator("#toast")).toContainText("Siden er slettet");
+    await undo.click();
+    await expect(page.locator(".thumb")).toHaveCount(2); await allSaved(page);
+    expect((await storedRows(page)).book!.pageIds).toEqual([first, second]);
+    await goShelf(page);
+    await expect(page.locator(".book")).toHaveCount(what === "is there" ? 2 : 1);
+  });
+}
+
+test("A message beside Undo goes when what it is about has ended", async ({ page }) => {
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  const release = await holdLayout(page);
+  await pageAction(page, "deletePageBtn", 0);
+  await bookAction(page, "exportBtn"); await release.reached();
+  await expect(page.locator("#notices")).toHaveText("Laver e-bogen …");
+  await page.click("#toastAction");
+  await release();
+  await expect(page.locator("#toast")).toHaveText("E-bogen er gemt: Prøvebog.epub");
+  await expect(page.locator("#notices")).toBeEmpty();
+});
+
+test("Undo stays when an export or a PDF of the book left meanwhile ends in another book", async ({ page }) => {
+  await openRecognisedBook(page, [photo, photo]); await page.goto("/#shelf");
+  await seedBooks(page, [{ id: "b", title: "Bog B", texts: ["Side B.", "Mere B."] }]);
+  await page.locator(".book", { hasText: "Prøvebog" }).click(); await openWorkshop(page);
+  const release = await holdLayout(page), undo = page.locator("#toastAction"), downloads: unknown[] = [];
+  page.on("download", d => downloads.push(d));
+  await bookAction(page, "exportBtn"); await release.reached();
+  await bookAction(page, "pdfBtn"); await expect(page.locator("#pdfBtn")).toBeDisabled();
+  await page.goto("/#edit/b/b-0"); await expect(page.locator("#reader")).toContainText("Side B.");
+  await pageAction(page, "deletePageBtn", 0); await expect(undo).toBeVisible();
+  await release();
+  await expect(page.locator("#pdfBtn")).toBeEnabled();
+  await expect(page.locator("#notices")).toHaveText(/kunne ikke laves/);
+  await undo.click();
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  expect(downloads).toEqual([]);
+});
+
 test("Turning pages never stops a tab, and a full device is not reported as a change in another tab", async ({ page }) => {
   const other = await twoTabs(page, 3);
   await rename(other);
