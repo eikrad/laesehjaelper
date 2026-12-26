@@ -621,6 +621,8 @@ body.reading .toast:has(#toastAction:not([hidden])) { top: auto; bottom: calc(va
 }
 .practice-dialog, .book-dialog { font-family: var(--ui); color: var(--ink); width: min(560px, calc(100vw - 32px)); max-height: 88dvh; overflow: auto; border: 1px solid var(--line); border-radius: 18px; padding: 20px; box-sizing: border-box; }
 .practice-dialog::backdrop, .book-dialog::backdrop { background: #0007; }
+/* Usually they wait too shortly to be seen: only a long wait dims them. */
+#pagePhotoDialog button:disabled { opacity: .45; cursor: default; transition: opacity 0s .3s; }
 .book-dialog h2 { margin: 0 0 16px; font-size: 20px; }
 .book-dialog ul { margin: 8px 0 0; padding-left: 1.2em; line-height: 1.55; }
 .book-dialog .close { margin-top: 20px; min-height: 48px; }

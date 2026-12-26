@@ -1,0 +1,287 @@
+import fs from "node:fs";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { allSaved, bookAction, checkText, comeBack, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storageWorks, storedPages, storedRows } from "./helpers";
+
+// A tab whose book was changed in another one says so when an adult comes back to it, and before they take or choose
+// photos, crop, mark something or have the whole book read (#285). `page` is always the outdated tab.
+test.use({ serviceWorkers: "block", outdated: true });
+test.beforeEach(async ({ page }) => { await fresh(page); });
+
+const notice = (page: Page) => page.locator("#outdated");
+const photo = "side-da.jpg";
+/** A book open in the workshop of both tabs. */
+async function twoTabs(page: Page, pages = 2) {
+  await openRecognisedBook(page, Array.from({ length: pages }, () => photo));
+  await openWorkshop(page);
+  const other = await otherTab(page); await openWorkshop(other);
+  return other;
+}
+async function rename(page: Page, title = "Fra den anden fane") {
+  await page.fill("#bookTitle", title); await allSaved(page);
+  expect((await storedRows(page)).book!.title).toBe(title);
+}
+const quickRecognition = (page: Page) => page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
+  `window.Tesseract = { createWorker: async () => { window.readAgain = true; return { setParameters: async () => {}, recognize: async () => ({ data: { text: "Ny side.", blocks: null } }) }; } };` }));
+/** How often this tab has opened the photos or the camera. */
+async function watchChoosers(page: Page) {
+  const choosers: unknown[] = []; page.on("filechooser", c => choosers.push(c));
+  return choosers;
+}
+const pastePhoto = (page: Page) => page.evaluate(async url => {
+  const blob = await (await fetch(url)).blob(), data = new DataTransfer();
+  data.items.add(new File([blob], "side.jpg", { type: "image/jpeg" }));
+  document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+}, `data:image/jpeg;base64,${fs.readFileSync(fixture("side-overskrift.jpg")).toString("base64")}`);
+
+test("Coming back to a book changed in another tab says so and loads the newest version", async ({ page }) => {
+  const other = await twoTabs(page);
+  await comeBack(page);
+  await rename(other);
+  await expect(notice(page), "nobody has come back yet").toBeHidden();
+  await comeBack(page);
+  await expect(page.locator("#outdatedTitle")).toBeFocused();
+  await expect(page.locator("#outdatedRefused"), "nothing was refused").toBeHidden();
+  await expect(page.locator("#outdatedCopy")).toBeHidden();
+  await page.click("#outdatedLoad");
+  await expect(notice(page)).toBeHidden();
+  await expect(page.locator("#bookTitle")).toHaveValue("Fra den anden fane");
+  await rename(page, "Og videre her");   // The newest version can be changed.
+});
+
+test("Leaving the notice of a tab without unsaved work leaves nothing unsaved on the shelf", async ({ page }) => {
+  const other = await twoTabs(page);
+  await rename(other); await comeBack(page);
+  await page.click("#outdatedStart");
+  await expect(page.locator(".book")).toContainText("Fra den anden fane");
+  await expect(page.locator(".book .unsaved")).toHaveCount(0);
+  await page.locator(".book").click();
+  await expect(page.locator("#reader")).toContainText("Pindsvinet");
+});
+
+test("A deleted book is reported on return and can only be left", async ({ page }) => {
+  const other = await twoTabs(page);
+  await bookAction(other, "delBookBtn"); await other.click("#delBookBtn"); await expect(other.locator("#start")).toBeVisible();
+  await comeBack(page);
+  await expect(page.locator("#outdatedTitle")).toHaveText("Bogen er blevet slettet i en anden fane");
+  await expect(page.locator("#outdatedLoad")).toBeHidden();
+  await page.click("#outdatedStart");
+  await expect(page.locator("#start")).toBeVisible();
+  await expect(page.locator(".book")).toHaveCount(0);
+});
+
+test("A book deleted while its notice is open is said to be deleted when it is to be loaded", async ({ page }) => {
+  const other = await twoTabs(page);
+  await rename(other); await comeBack(page); await expect(notice(page)).toBeVisible();
+  await bookAction(other, "delBookBtn"); await other.click("#delBookBtn"); await expect(other.locator("#start")).toBeVisible();
+  await page.click("#outdatedLoad");
+  await expect(page.locator("#outdatedTitle")).toHaveText("Bogen er blevet slettet i en anden fane");
+});
+
+for (const way of ["the adult menu", "Forward"] as const) {
+  test(`A tab that is only read in is not interrupted, and says so on the way into the workshop (${way})`, async ({ page }) => {
+    const other = await twoTabs(page);
+    await readBook(page); await rename(other);
+    await comeBack(page); await page.click("#next");
+    await page.waitForTimeout(500);
+    await expect(notice(page)).toBeHidden(); await expect(page.locator("#reader")).toBeVisible();
+    if (way === "Forward") await page.goForward(); else { await page.click("#editBookBtn"); await page.click("#openWorkshopBtn"); }
+    await expect(notice(page)).toBeVisible();
+  });
+}
+
+for (const unsaved of [false, true]) {
+  test(`No photo can be chosen in an outdated tab${unsaved ? ", also while a correction here could not be saved" : ""}`, async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page);
+    if (unsaved) {
+      await failWrites(page, "all"); await checkText(page); await page.fill("#text", "Rettet her.");
+      await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+    }
+    await rename(other);
+    if (unsaved) await storageWorks(page);
+    const slow = await holdStorage(other); await slow.active();
+    await pageAction(page, "insertAfterBtn");
+    await expect(page.locator("#pagePhotoDialog")).toBeVisible();
+    await expect(page.locator("#takePagePhotoBtn")).toBeDisabled(); await expect(page.locator("#choosePagePhotoBtn")).toBeDisabled();
+    await slow();
+    await expect(notice(page)).toBeVisible(); await expect(page.locator("#pagePhotoDialog")).toBeHidden();
+    await expect(page.locator("#outdatedTexts textarea")).toHaveCount(unsaved ? 1 : 0);
+    if (unsaved) await expect(page.locator("#outdatedTexts textarea")).toHaveValue("Rettet her.");
+    expect(choosers).toEqual([]);
+  });
+}
+
+test("The photo buttons can be used once the tab is known to be the newest, and the keyboard keeps its place", async ({ page }) => {
+  const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "insertAfterBtn");
+  await expect(page.locator("#takePagePhotoBtn")).toBeDisabled();
+  await expect(page.locator("#takePagePhotoBtn"), "a longer wait can be seen").toHaveCSS("opacity", "0.45");
+  await slow();
+  await expect(page.locator("#takePagePhotoBtn")).toBeEnabled(); await expect(page.locator("#takePagePhotoBtn")).toHaveCSS("opacity", "1"); await expect(page.locator("#takePagePhotoBtn")).toBeFocused();
+  // Closed and opened again while waiting: the buttons belong to the latest question.
+  const again = await holdStorage(other); await again.active();
+  await page.keyboard.press("Escape"); await pageAction(page, "insertBeforeBtn"); await page.keyboard.press("Escape"); await pageAction(page, "insertAfterBtn");
+  await again();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+  expect(chooser.isMultiple()).toBe(true);
+});
+
+test("Coming back to an open photo dialog asks again before a photo is taken", async ({ page }) => {
+  const other = await twoTabs(page), choosers = await watchChoosers(page);
+  await pageAction(page, "replacePhotoBtn"); await expect(page.locator("#takePagePhotoBtn")).toBeEnabled();
+  await rename(other); await comeBack(page);
+  await expect(notice(page)).toBeVisible();
+  expect(choosers).toEqual([]);
+});
+
+for (const how of ["with a photo", "without one"] as const) {
+  test(`Coming back from the camera ${how} asks nothing before the photo is in the book`, async ({ page }) => {
+    await quickRecognition(page);
+    const other = await twoTabs(page);
+    await pageAction(page, "insertAfterBtn");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#takePagePhotoBtn")]);
+    await rename(other);   // While the camera is open.
+    await comeBack(page); await page.waitForTimeout(300);
+    await expect(notice(page)).toBeHidden();
+    if (how === "without one") {
+      await page.evaluate(() => { document.getElementById("pageCameraFile")!.dispatchEvent(new Event("cancel")); });
+      await expect(notice(page), "the photo will not come any more").toBeVisible();
+      return;
+    }
+    await chooser.setFiles(fixture("side-overskrift.jpg"));
+    await comeBack(page);
+    await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+    await expect(notice(page), "the adult still has the photo in hand").toBeHidden();
+    await page.click("#cropWhole");
+    await expect(notice(page), "it could not be stored").toBeVisible();
+  });
+}
+
+test("Coming back from the camera adds the photo in the newest tab, however slowly it is read", async ({ page }) => {
+  await quickRecognition(page);
+  await openRecognisedBook(page, [photo]); await openWorkshop(page);
+  await pageAction(page, "insertAfterBtn");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#takePagePhotoBtn")]);
+  await holdEncoding(page);
+  await comeBack(page); await chooser.setFiles(fixture("side-overskrift.jpg")); await comeBack(page);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 }); await page.click("#cropWhole");
+  await expect(page.locator(".thumb")).toHaveCount(2);
+  await comeBack(page); await encodingGoesOn(page); await comeBack(page);
+  await expect(page.locator("#text")).toHaveValue("Ny side."); await allSaved(page);
+  expect((await storedPages(page)).map(p => p.photo)).toEqual([true, true]);
+  await expect(notice(page)).toBeHidden();
+});
+
+test.describe("On a laptop", () => {
+  test.use({ camera: false });
+  test("The photos are not opened in an outdated tab", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page);
+    await rename(other); await page.locator("#thumbs .add").click();
+    await expect(notice(page)).toBeVisible();
+    expect(choosers).toEqual([]);
+  });
+  test("A check that takes too long leads to a second tap", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
+    await page.locator("#thumbs .add").click();
+    // The browser forgets the tap after a while.
+    await page.evaluate(() => { Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false, hasBeenActive: true } }); });
+    await slow();
+    await expect(page.locator("#pagePhotoDialog")).toBeVisible(); await expect(page.locator("#pagePhotoTitle")).toHaveText("Tilføj sider");
+    await expect(page.locator("#takePagePhotoBtn")).toBeHidden();
+    expect(choosers).toEqual([]);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+    expect(chooser.isMultiple()).toBe(true);
+  });
+  test("An adult who has left the book while the answer was waited for is asked for no photos", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
+    await page.locator("#thumbs .add").click();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false, hasBeenActive: true } });
+      location.hash = "#shelf";
+    });
+    await expect(page.locator("#start")).toBeVisible();
+    await slow(); await expect(page.locator(".book")).toBeVisible(); await page.waitForTimeout(300);
+    await expect(page.locator("#pagePhotoDialog")).toBeHidden(); expect(choosers).toEqual([]);
+  });
+  test("Of two taps while the answer is waited for, one opens the photos", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
+    await page.locator("#thumbs .add").click(); await page.locator("#thumbs .add").click();
+    await slow();
+    await expect.poll(() => choosers.length).toBe(1);
+    await page.waitForTimeout(300); expect(choosers.length).toBe(1);
+  });
+});
+
+test("Crop again opens nothing after the page was changed meanwhile", async ({ page }) => {
+  const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "recropBtn", 0);
+  await page.locator(".thumb > button").nth(1).click();
+  await slow(); await page.waitForTimeout(500);
+  await expect(page.locator("#crop")).toBeHidden();
+  await pageAction(page, "recropBtn", 1);
+  await expect(page.locator("#crop")).toBeVisible();
+});
+
+const tools: [string, (page: Page) => Promise<unknown>][] = [
+  ["Crop again", page => pageAction(page, "recropBtn")],
+  ["Phrase marks", page => pageAction(page, "phraseEdit")],
+  ["Excluded areas", page => pageAction(page, "ocrRegionsBtn")],
+  ["A pasted photo", pastePhoto],
+  ["Whole-book recognition", page => bookAction(page, "reprocessBookBtn")],
+];
+for (const [tool, start] of tools) {
+  test(`${tool}: an outdated tab says so before the work, not after it`, async ({ page }) => {
+    const other = await twoTabs(page);
+    await rename(other);
+    await start(page);
+    await expect(notice(page)).toBeVisible();
+    await expect(page.locator("#crop")).toBeHidden(); await expect(page.locator("dialog[open]")).toHaveCount(0);
+  });
+}
+
+test("Whole-book recognition asks again when it starts, and reads no page in vain", async ({ page }) => {
+  await quickRecognition(page);
+  await openRecognisedBook(page, [photo, photo], [{ manualEdits: false }, { manualEdits: false }]); await openWorkshop(page);
+  const other = await otherTab(page); await openWorkshop(other);
+  await bookAction(page, "reprocessBookBtn"); await expect(page.locator("#bookRecognition")).toBeVisible();
+  await rename(other);
+  await comeBack(page); await expect(notice(page), "not over an open dialog").toBeHidden();
+  await page.click("#batchStart");
+  await expect(notice(page)).toBeVisible(); await expect(page.locator("#bookRecognition")).toBeHidden();
+  expect(await page.evaluate(() => "readAgain" in window)).toBe(false);
+  await page.click("#outdatedLoad"); await expect(page.locator("#bookTitle")).toHaveValue("Fra den anden fane");
+  await expect(page.locator("#batchNotice")).toBeEmpty();
+});
+
+test("An open dialog is not taken away on return; the notice comes once it is closed", async ({ page }) => {
+  const other = await twoTabs(page);
+  await pageAction(page, "phraseEdit"); await expect(page.locator("#phraseEditor")).toBeVisible();
+  await rename(other); await comeBack(page); await page.waitForTimeout(300);
+  await expect(notice(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(notice(page)).toBeVisible();
+});
+
+test("A device that cannot answer does not keep the adult from going on", async ({ page }) => {
+  await openRecognisedBook(page, [photo]); await openWorkshop(page);
+  await page.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    IDBDatabase.prototype.transaction = function (...args) { if (args[0] === "books") throw new Error("Not now"); return transaction.apply(this, args); };
+  });
+  await comeBack(page);
+  await pageAction(page, "recropBtn");
+  await expect(page.locator("#crop")).toBeVisible();
+  await expect(notice(page)).toBeHidden();
+});
+
+test("A tab's own saves never lead to a notice, however fast", async ({ page }) => {
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  await checkText(page);
+  for (let i = 0; i < 25; i++) {
+    await page.locator("#text").press("End"); await page.keyboard.type("x"); await comeBack(page);
+    if (i % 5 === 0) { await page.locator(".thumb > button").nth((i / 5) % 2).click(); await comeBack(page); }
+  }
+  await goShelf(page); await page.locator(".book").click(); await openWorkshop(page); await comeBack(page);
+  await allSaved(page); await page.waitForTimeout(300);
+  await expect(notice(page)).toBeHidden(); await expect(page.locator("#app")).toBeVisible();
+});

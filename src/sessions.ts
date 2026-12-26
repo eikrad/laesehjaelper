@@ -46,7 +46,7 @@ export type Opened =
   | { state: "overtaken" };
 
 export interface SessionDeps {
-  store: Pick<typeof storage, "read" | "write" | "purge" | "removeBook">;
+  store: Pick<typeof storage, "read" | "revision" | "write" | "purge" | "removeBook">;
   /** Make a file of a picture that is not one yet. Null or an error: not now. */
   encode(picture: object, field: string): Promise<Blob | null>;
   uid(): string;
@@ -89,6 +89,12 @@ export interface Session {
   begin(): () => void;
   /** Whether something of the book, or of this page, waits because it could not be stored. */
   isUnsaved(pageId?: string): boolean;
+  /**
+   * Asked before new work of an adult, which could not be stored if another tab was first: then the session ends
+   * here, if that is still `wanted`. Without anything to lose, what it leaves behind is only returned, not kept.
+   * This saves the adult the work; what is stored is decided when it is stored. Rejects if the device cannot be read.
+   */
+  overtaken(wanted?: () => boolean): Promise<Refusal | undefined>;
   /** What is on its way to the device: a check among it, only other work, or none. */
   saving(): "check" | "other" | null;
 }
@@ -428,6 +434,17 @@ export function createSessions(deps: SessionDeps): Sessions {
         return () => { if (!done) { done = true; running--; } };
       },
       isUnsaved: id => (id === undefined ? !isEmpty(waiting) : waiting.pages.has(id) || waiting.marks.has(id)),
+      async overtaken(wanted = () => true) {
+        let asked: string | undefined, stored: string | undefined;
+        // Once more if a save of this tab has finished meanwhile: that is no other tab's change.
+        do {
+          if (over || revision === undefined) return refusals.get(bookId);
+          asked = revision; stored = await store.revision(bookId);
+        } while (over || revision !== asked);
+        if (stored === revision || !wanted()) return undefined;
+        const reason = stored === undefined ? "deleted" : "changed", known = book;
+        return outrun(reason) ?? { bookId, reason, book: known, texts: [], work: false };
+      },
       saving: () => (!onItsWay.size ? null : [...onItsWay].some(w => w.check) ? "check" : "other"),
       committing: () => committing,
       atWork, view, read, outrun,

@@ -35,6 +35,18 @@ describe("Photo acceptance", () => {
     expect(accepted).toEqual(["first 1/3", "last 3/3"]);
   });
 
+  it("Says that it is running from the first photo loaded until the last one is accepted", async () => {
+    const seen: boolean[] = [], batches: PhotoBatches<string, string, string, string> = new PhotoBatches({
+      load: async file => { seen.push(batches.running); return file; },
+      crop: async photo => { seen.push(batches.running); return photo; },
+      accept: async () => { seen.push(batches.running); },
+      error: () => {},
+    });
+    expect(batches.running).toBe(false);
+    await batches.start("a", ["only"]);
+    expect([seen, batches.running]).toEqual([[true, true, true], false]);
+  });
+
   it("Skips a cancelled crop and prepares the remaining photos", async () => {
     const pages: string[] = [];
     const batches = new PhotoBatches({

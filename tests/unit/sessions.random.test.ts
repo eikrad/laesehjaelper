@@ -44,7 +44,7 @@ class Tab {
       async (...args: A) => { const answer = await job(...args), made = commit(answer, ...args); if (made) run.committed(made); return answer; };
     this.sessions = createSessions({
       store: {
-        read: storage.read,
+        read: storage.read, revision: storage.revision,
         write: log(storage.write, (r, a) => (r.outcome === "stored" ? { tab: this, action: a, result: r } : null)),
         purge: async (book, id, mark) => {
           // Rarely called, so it fails more often than the rest, as does looking at the book right after.
@@ -196,7 +196,7 @@ class Run {
       this.act(of, `end ${u.page.id}`, of.session.end(u.page.id, u.mark));
     };
     const sent = (input: Input) => { tab.typed.find(t => t.input === input)!.sent = true; return [input]; };
-    switch (pick(["title", "type only", "text", "text", "question", "recognise", "recognise", "recognise", "photo", "restart", "check", "check", "replace", "replace", "move", "add", "delete", "delete", "undo", "undo", "end", "turn", "language", "retry", "remove", "open", "open"])) {
+    switch (pick(["title", "type only", "text", "text", "question", "recognise", "recognise", "recognise", "photo", "restart", "check", "check", "replace", "replace", "move", "add", "delete", "delete", "undo", "undo", "end", "turn", "language", "retry", "ask", "ask", "remove", "open", "open"])) {
       case "title": tab.title = once(3) ? "same" : `title ${n}`; save(`title ${tab.title}`, { details: new Map([["title", { value: tab.title, inputs: sent(tab.type("title", tab.title)) }]]) }); return;
       case "type only": if (once(3)) { tab.type("question", `unsent ${n}`, page.id); this.say(`${tab.name} types a question`); } return;
       case "text": touched(); page.data = { ...page.data, status: "done", text: `text ${n}` }; save(`edit ${page.id} text ${n}`, { pages: tab.change(page, { inputs: sent(tab.type("text", `text ${n}`, page.id)) }) }); return;
@@ -261,6 +261,8 @@ class Run {
       case "turn": this.say(`${tab.name} turns to ${page.id}`); this.jobs.push(session.choose(page.id)); return;
       case "language": tab.lang = `language ${n}`; save(tab.lang, { details: new Map([["lang", { value: tab.lang }]]) }); return;
       case "retry": this.act(tab, "retry", session.retry(), answer => { if (answer !== "refused") expect(session.isUnsaved(), "the answer says whether anything waits").toBe(answer === "unsaved"); }); return;
+      // The tab's own changes, on their way or stored, must never look like another tab's.
+      case "ask": this.act(tab, "ask", session.overtaken().then(refusal => (refusal ? "refused" as const : "saved" as const), () => "unsaved" as const)); return;
       case "remove":
         if (once(12)) { this.act(tab, "remove", session.remove().then(r => (r === "changed" ? "refused" as const : "saved" as const), () => "unsaved" as const), answer => {
           if (answer !== "saved") return;
@@ -363,6 +365,6 @@ it("whatever two tabs do, no newer work is replaced and nothing is lost without 
     }
   } finally { device.fault = () => null; }
   if (process.env.RANDOM_COUNTS) console.log(Object.fromEntries([...seen].sort()));
-  for (const what of ["content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
+  for (const what of ["ask refused", "ask saved", "content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
     expect(seen.get(what) ?? 0, what).toBeGreaterThan(5);
 });
