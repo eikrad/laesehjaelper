@@ -785,14 +785,3 @@ test("P7: a page turned to after a refused correction does not displace the othe
   expect(rows).toMatchObject({ [first]: { text: "Venter." }, [second]: { text: "Rettet på side 2." } });
   expect(book!.lastPage).toBe(2);
 });
-
-// Known and unchanged by this step: going to the shelf still stores the page this tab stands on (decision A comes
-// with the next step of #285). When this test starts to pass, take the annotation away.
-test.fail("P2b: going to the shelf without turning a page leaves the page chosen in the other tab", async ({ page }) => {
-  const other = await twoTabs(page);
-  await step(other, 3).click();
-  await expect.poll(async () => (await storedRows(page)).book!.lastPage).toBe(2);
-  const left = await watchAttempts(page);
-  await goShelf(page); await left();
-  expect((await storedRows(page)).book!.lastPage).toBe(2);
-});

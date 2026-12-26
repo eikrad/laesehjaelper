@@ -95,6 +95,8 @@ export interface Session {
    * This saves the adult the work; what is stored is decided when it is stored. Rejects if the device cannot be read.
    */
   overtaken(wanted?: () => boolean): Promise<Refusal | undefined>;
+  /** Whether trying again has anything to do: what waits, or a page choice the device refused. */
+  waits(): boolean;
   /** What is on its way to the device: a check among it, only other work, or none. */
   saving(): "check" | "other" | null;
 }
@@ -434,6 +436,7 @@ export function createSessions(deps: SessionDeps): Sessions {
         return () => { if (!done) { done = true; running--; } };
       },
       isUnsaved: id => (id === undefined ? !isEmpty(waiting) : waiting.pages.has(id) || waiting.marks.has(id)),
+      waits: () => !isEmpty(waiting) || choice?.seen !== undefined,
       async overtaken(wanted = () => true) {
         let asked: string | undefined, stored: string | undefined;
         // Once more if a save of this tab has finished meanwhile: that is no other tab's change.

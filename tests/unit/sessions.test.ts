@@ -995,9 +995,12 @@ describe("an answer is about what was asked for", () => {
     a.encoder.broken = true;
     await mine.save(edit(P, pageChange("", { pictures: { inputBlob: canvas("new") } }, { status: "wait", recognition: "r2" })));
     expect(await mine.save(action({ covers: new Map([[P, "cover new"]]) }))).toBe("unsaved");
+    expect(mine.waits()).toBe(true);
     a.encoder.broken = false;
     await mine.retry();
+    expect(mine.waits()).toBe(false);
     await failing("no writes", async () => { await mine.choose(Q); expect([await mine.retry(), mine.isUnsaved()]).toEqual(["saved", false]); });
+    expect(mine.waits(), "the choice is still to be stored").toBe(true);
     expect([await mine.retry(), (await b.now()).at]).toEqual(["saved", "Q"]);
     // Nothing waits, no choice either: the device is not even asked.
     const { failed } = a.told;

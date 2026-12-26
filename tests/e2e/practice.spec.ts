@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { bookAction, fresh, seedBooks, toggleReadingSetup } from "./helpers";
+import { bookAction, fresh, seedBooks, storedRows, toggleReadingSetup } from "./helpers";
 import { openWorkshop } from "./helpers";
 import { unzipSync, strFromU8 } from "fflate";
 import fs from "node:fs";
@@ -114,4 +114,13 @@ test("a child explicitly saves a book word, tries it again and returns to its se
   await page.reload();
   await page.click("#practiceOpen");
   await expect(page.locator("#practiceWord")).toHaveText("mus");
+});
+
+test("P17: the page a practice word leads to is where the book opens", async ({ page }) => {
+  await saveMouse(page);
+  const place = async () => (await storedRows(page, "practice")).book!.lastPage;
+  await page.click("#next"); await expect.poll(place).toBe(1);
+  await page.click("#practiceOpen"); await page.click("#practiceHear"); await page.click("#practiceContext"); await page.click("#practicePage");
+  await expect(page.locator("#count")).toHaveText("1 / 2");
+  await expect.poll(place).toBe(0);
 });
