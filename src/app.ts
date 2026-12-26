@@ -574,8 +574,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const canvasBlob = (c: HTMLCanvasElement, q = 0.85) => new Promise<Blob | null>(r => c.toBlob(r, "image/jpeg", q));
   const blobToCanvas = (blob: Blob) => new Promise<HTMLCanvasElement>((res, rej) => {
     const url = URL.createObjectURL(blob), img = new Image();
-    img.onload = () => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; ctx2d(c).drawImage(img, 0, 0); URL.revokeObjectURL(url); res(c); };
-    img.onerror = rej; img.src = url;
+    img.onload = () => {
+      try { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; ctx2d(c).drawImage(img, 0, 0); res(c); } catch (e) { rej(e); }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = e => { URL.revokeObjectURL(url); rej(e); }; img.src = url;
   });
 
   // The loaded copies of books in this tab, and what each still has to store (src/sessions.ts).
@@ -681,12 +684,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
       marks: new Map(mark ? [[mark.pg.id!, { from: mark.from, to: mark.to }]] : []),
     })));
   }
-  /** A book's cover on the shelf. */
-  function thumbnail(picture: HTMLCanvasElement) {
-    const c = document.createElement("canvas"), k = 240 / Math.max(picture.width, picture.height);
-    c.width = Math.round(picture.width * k); c.height = Math.round(picture.height * k);
-    ctx2d(c).drawImage(picture, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.8);
+  /** A book's cover on the shelf, or null if it cannot be made: that must not keep the change it goes with from being stored. */
+  function thumbnail(picture: HTMLCanvasElement): string | null {
+    try {
+      const c = document.createElement("canvas"), k = 240 / Math.max(picture.width, picture.height);
+      c.width = Math.round(picture.width * k); c.height = Math.round(picture.height * k);
+      ctx2d(c).drawImage(picture, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.8);
+    } catch (e) { console.error(e); return null; }
   }
   /** Save what recognition made of a page, also after its book was left. */
   function saveResult(pg: Page) {
@@ -869,13 +874,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
     recognition.discard(pg);
     cur = Math.min(cur, pages.length - 1);
     offerUndo(pg);
+    // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
+    // Asked for before drawing, which may fail.
+    const saving = saveChange({ list: true, mark: { pg, from: null, to: mark } });
     if (guideOf(workshopScreen)) goOn(i - 1);   // The page after it has taken its place.
     savePlace();
     render();
     if (finishing()) focusScreen();
-    // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
-    const saving = saveChange({ list: true, mark: { pg, from: null, to: mark } });
-    savePlace();
     await saving;
   }
   /** Offer Undo for a deleted page for the rest of its undo time; then the deletion is final. */
@@ -897,7 +902,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pages.splice(at, 0, pg);
     cur = at;
     if (pg.status === "wait") recognition.enqueue(pg);
-    render(); saveChange({ list: true, mark: { pg, from: mark, to: null } }); savePlace(); recognition.run();
+    saveChange({ list: true, mark: { pg, from: mark, to: null } }); savePlace(); render(); recognition.run();
   }
   /** The undo time is over, or another page was deleted: the page goes for good. */
   function finishDeletion() {
@@ -1895,9 +1900,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
         const max = 2200, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement("canvas");
         c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-        c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+        try { ctx2d(c).drawImage(img, 0, 0, c.width, c.height); res({ canvas: c }); } catch (e) { console.error(e); rej(new Error(t("imgError"))); }
         cleanup();
-        res({ canvas: c });
       };
       img.onerror = () => { cleanup(); rej(new Error(t("imgError"))); };
       img.src = url;
@@ -2031,7 +2035,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
         if (first && lang !== S.lang) { S.lang = lang; applySettings(); }   // The next new book starts in it.
       }
       // A stored book's page gets its ID right away: page actions refer to pages by ID.
-      const pg: Page = { id: session ? uid() : undefined, owner: session ?? undefined, photo, corners, img: canvas.toDataURL("image/jpeg", 0.88), canvas, lang, text: "", ...restarted(uid()) };
+      const pg: Page = { id: session ? uid() : undefined, owner: session ?? undefined, photo, corners, img: null, canvas, lang, text: "", ...restarted(uid()) };
       // Pages may have been deleted or moved since the last photo: place it by the pages themselves.
       const at = insertIndex(pages, added, target, placement);
       pages.splice(at, 0, pg); added.push(pg); recognition.enqueue(pg);
@@ -2039,6 +2043,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
       const saving = saveChange({ pages: [pg], list: true, lang: first });
       savePlace();
+      pg.img = canvas.toDataURL("image/jpeg", 0.88);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
       lastAccepted = index === total - 1;
       if (lastAccepted && !owner.demo) leadOn(); else render();
@@ -2241,7 +2246,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
         question: p.question, phraseCues: p.phraseCues, ocrRegions: p.ocrRegions, checked: p.checked,
         inputBlob: file(p.input), photoBlob: file(p.photo), cleanBlob: file(p.clean),
       })]));
-      const list = [...imported.keys()], first = file(d.pages[0].input), covers = new Map(first ? [[list[0], thumbnail(await blobToCanvas(first))]] : []);
+      const list = [...imported.keys()], first = file(d.pages[0].input);
+      const cover = first && await blobToCanvas(first).then(thumbnail, () => null), covers = new Map(cover ? [[list[0], cover]] : []);
       await answerOf(owner, owner.save(action({ list, pages: imported, covers, details: new Map([["title", { value: d.title }], ["created", { value: Date.now() }]]) })));
       toast(d.title || t("untitled"), 2000);
       // The adult may have gone elsewhere meanwhile, and stays there: the book is on the shelf.
@@ -2418,8 +2424,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartPage(pg: Page, { canvas, corners }: CropResult, change: Partial<Page> = {}) {
     touchPage(pg);
     releasePageImages(pg);
-    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
-    saveChange({ pages: [pg], picture: true });
+    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: null, ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
+    saveChange({ pages: [pg], picture: true });   // Before showing it, which may fail.
+    pg.img = canvas.toDataURL("image/jpeg", 0.88);
     recognition.enqueue(pg); render(); recognition.run();
   }
 
