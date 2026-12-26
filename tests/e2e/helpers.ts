@@ -421,3 +421,27 @@ export function pageErrors(page: Page) {
   page.on("pageerror", e => { errors.push(e.message); });
   return errors;
 }
+/**
+ * Drawing a page fails once: "at the start", or "at the photo", when the text field is on screen again but still has
+ * what was in it before. `failed()` waits until that has happened.
+ */
+export async function failDrawing(page: Page, where: "at the start" | "at the photo") {
+  await page.evaluate(where => {
+    const fail = () => { Object.assign(window, { drawing: "failed" }); throw new Error("Nothing can be drawn"); };
+    if (where === "at the photo") {
+      const img = document.querySelector<HTMLImageElement>("#origImg")!;
+      Object.defineProperty(img, "src", { configurable: true, set() { Reflect.deleteProperty(img, "src"); fail(); } });
+      return;
+    }
+    const { setAttribute } = Element.prototype;
+    Element.prototype.setAttribute = function (...args) {
+      if (this.id !== "phraseToggle") { setAttribute.apply(this, args); return; }
+      Element.prototype.setAttribute = setAttribute; fail();
+    };
+  }, where);
+  return { failed: async () => { await page.waitForFunction(() => "drawing" in window); } };
+}
+/** Whether the browser asks before the tab is closed or reloaded: it does when the page cancels "beforeunload". */
+export const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+/** Nothing an adult made is still on its way to the device, or could not be stored. */
+export const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);

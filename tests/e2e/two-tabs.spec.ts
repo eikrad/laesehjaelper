@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdLayout, holdStorage, openBookOptions, openRecognisedBook, openReadingSetup, openWorkshop, otherTab, pageAction, pageErrors, readBook, seedBooks, storageWorks, storedRows, waitForText, watchAttempts, watchRead } from "./helpers";
+import { allSaved, asksBeforeLeaving, bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdLayout, holdStorage, openBookOptions, openRecognisedBook, openReadingSetup, openWorkshop, otherTab, pageAction, pageErrors, readBook, seedBooks, storageWorks, storedRows, waitForText, watchAttempts, watchRead } from "./helpers";
 
 // The same book open in two tabs (#285): the first tab that saves a change wins, the other one stops, stores
 // nothing over it and shows what was typed. `page` is always the tab that comes too late.
@@ -19,9 +19,6 @@ async function contentOf(page: Page) {
 const step = (page: Page, n: number) => page.locator(".thumb").nth(n - 1).locator("> button").first();   // An unsaved page has a second one.
 const photo = "side-da.jpg";
 const [first, second, third] = ["recognised-0", "recognised-1", "recognised-2"];
-/** Whether the browser asks before the tab is closed or reloaded: it does when the page cancels "beforeunload". */
-const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
-const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 /** Recognition starts and never finishes. */
 async function withoutRecognition(page: Page) {
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: "window.Tesseract = { createWorker: async () => new Promise(() => {}) };" }));
@@ -591,7 +588,7 @@ test("Undo stays when an export or a PDF of the book left meanwhile ends in anot
   await pageAction(page, "deletePageBtn", 0); await expect(undo).toBeVisible();
   await release();
   await expect(page.locator("#pdfBtn")).toBeEnabled();
-  await expect(page.locator("#notices")).toHaveText(/kunne ikke laves/);
+  await expect(page.locator("#notices")).toHaveText("Filen blev ikke lavet, fordi bogen blev lukket eller hentet igen imens.");
   await undo.click();
   await expect(page.locator(".thumb")).toHaveCount(2);
   expect(downloads).toEqual([]);

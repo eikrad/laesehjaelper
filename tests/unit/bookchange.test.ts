@@ -214,6 +214,12 @@ describe("the list, the cover and the place", () => {
     expect(apply(s, title("New")).book?.cover).toBe("old cover");
     expect(apply(s, marks("P", null, MARK, ["Q"])).book?.cover).toBeNull();
   });
+  it("a first page with a new picture but no cover of it shows none, never the earlier one", () => {
+    const s = stored({ P: {}, Q: {} }), photo = (more: Partial<Action>) => apply(s, action({ pages: page("P", text("", {}, { status: "wait" })).pages, ...more })).book?.cover;
+    expect(photo({ covers: new Map([["P", null]]) })).toBeNull();
+    expect(photo({ details: new Map([["title", { value: "New" }]]) })).toBe("old cover");
+    expect(apply(s, compose(action({ covers: new Map([["P", null]]) }), action({ covers: new Map([["P", "cover P"]]) }))).book?.cover).toBe("cover P");
+  });
   it("the place stays with its page, else with its number", () => {
     const s = stored({ P: {}, Q: {}, R: {} }, { lastPage: 1 });
     expect(apply(s, action({ list: ["Q", "R", "P"] })).book?.lastPage).toBe(0);

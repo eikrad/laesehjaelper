@@ -164,7 +164,7 @@ test.describe("What a backup holds (#285)", () => {
     await page.getByRole("button", { name: "Hent den nyeste udgave" }).click();
     await expect(page.locator("#reader")).toContainText("Den anden udgave.");
     await release();
-    await expect(page.locator("#toast")).toHaveText("E-bogen kunne ikke laves. Prøv igen.");
+    await expect(page.locator("#toast")).toHaveText("Filen blev ikke lavet, fordi bogen blev lukket eller hentet igen imens.");
     expect(downloads).toEqual([]);
   });
 
