@@ -185,10 +185,21 @@ export function createSessions(deps: SessionDeps): Sessions {
   const { store } = deps, sessions = new Map<string, Owner>(), refusals = new Map<string, Refusal>();
   /** Files made so far. Only successes are remembered, so that trying again can help. */
   const files = new WeakMap<object, Blob>();
+  /** Files being made, by the field they are for: whoever asks meanwhile waits for the same one. */
+  const making = new WeakMap<object, Map<string, Promise<Blob | null>>>();
   async function fileOf(picture: object, field: string): Promise<Blob | null> {
     if (picture instanceof Blob) return picture;
+    const made = files.get(picture);
+    if (made) return made;
+    const now = making.get(picture) ?? new Map<string, Promise<Blob | null>>();
+    making.set(picture, now);
+    const file = now.get(field) ?? makeFile(picture, field).finally(() => now.delete(field));
+    now.set(field, file);
+    return file;
+  }
+  async function makeFile(picture: object, field: string): Promise<Blob | null> {
     try {
-      const file = files.get(picture) ?? await deps.encode(picture, field);
+      const file = await deps.encode(picture, field);
       if (file) files.set(picture, file);
       return file;
     } catch { return null; }

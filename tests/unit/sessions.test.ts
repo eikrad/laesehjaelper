@@ -468,6 +468,19 @@ describe("work that cannot be stored any more can always be reached", () => {
     expect([a.encoder.reached, await seenIn(file), await a.sessions.file(stored, "inputBlob")]).toEqual([1, "new", stored]);
   });
 
+  it("a picture asked for by two at once is made once, and again only if that failed", async () => {
+    const a = tab(), picture = canvas("new"), both = () => Promise.all([a.sessions.file(picture, "inputBlob"), a.sessions.file(picture, "inputBlob")]);
+    a.encoder.close(); a.encoder.fails = true;
+    const failed = both();
+    a.encoder.open();
+    expect([await failed, a.encoder.reached]).toEqual([[null, null], 1]);
+    a.encoder.fails = false; a.encoder.close();
+    const made = both();
+    a.encoder.open();
+    const [one, other] = await made;
+    expect([await seenIn(one), other === one, a.encoder.reached]).toEqual(["new", true, 2]);
+  });
+
   it("a refusal while the book is being read is not passed over, and says what was lost and of which book", async () => {
     const b = await book("P", "Q"), [P, Q] = b.ids, a = tab(), theirs = await tab().session(b.id), mine = await a.session(b.id);
     await mine.save(title("New"));
