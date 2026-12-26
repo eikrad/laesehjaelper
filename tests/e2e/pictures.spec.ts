@@ -107,7 +107,7 @@ for (const undone of [false, true]) {
 }
 
 const waitsFor = (n: number) => `Billedet til side ${n} kunne ikke gemmes endnu. Tryk på „Gem igen“.`;
-test("What is said about a photo that waits follows its page when pages are moved or added, and goes with it", async ({ page }) => {
+test("What is said about a photo that waits follows its page when pages are moved or deleted, and goes with it", async ({ page }) => {
   await quickRecognition(page);
   await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
   await choosePhoto(page, "replacePhotoBtn", "page", 0); await expect(said(page)).toHaveText(waitsFor(1));

@@ -910,28 +910,36 @@ const Lib = { detectFrame, warpPage, orderCorners };
     window.scrollTo(0, 0);
   }
 
+  /** Counts how often the adult has come back to the tab. */
+  let returns = 0;
   /**
    * Ask whether the open book is still the newest version, before the adult does work that could not be stored. Answers
    * whether to go on: in the same open book, and only while it is still `wanted`. If the book is not the newest version,
    * the notice takes its place, but not when that is not wanted any more: whoever has gone on is not interrupted.
-   * If the device gives no answer they go on: storing compares again.
+   * An answer from before the adult last came back does not count: the book may have been changed since, so it is asked
+   * once more. If the device refuses to answer they go on: storing compares again. If it never answers, nothing follows.
    */
   async function askVersion(asked: Session, wanted: () => boolean): Promise<boolean> {
     const valid = () => session === asked && !isDeleting(asked.bookId) && wanted();
-    const refusal = await asked.overtaken(valid).catch(e => { console.error(e); return undefined; });
-    if (refusal) stopped(asked, refusal);
+    let since: number;
+    do {
+      since = returns;
+      const refusal = await asked.overtaken(valid).catch(e => { console.error(e); return undefined; });
+      if (refusal) stopped(asked, refusal);
+    } while (valid() && since !== returns);
     return valid();
   }
   /** Counts what the adult has asked to open. */
   let requests = 0;
   /**
    * What the adult asks for now, a tool or photos, may still open while the returned function says so: until they ask for
-   * something else, open a dialog, go elsewhere or, if it is about the selected page, select another one.
+   * something else, go elsewhere or, if it is about the selected page, select another one. Nor does it open over a dialog
+   * that was opened since and still is; one closed again does not matter. `within`: it is about this open dialog, until that is closed.
    */
-  function newRequest(aboutPage = true): () => boolean {
+  function newRequest(aboutPage = true, within?: HTMLDialogElement): () => boolean {
     const mine = ++requests, ticket = nav.current(), page = pages[cur], open = document.querySelector("dialog:modal");
-    const opened = () => { const now = document.querySelector("dialog:modal"); return !!now && now !== open; };
-    return () => mine === requests && nav.isCurrent(ticket) && (!aboutPage || pages[cur] === page) && !opened();
+    const free = () => { const now = document.querySelector("dialog:modal"); return !now || now === open; };
+    return () => mine === requests && nav.isCurrent(ticket) && (!aboutPage || pages[cur] === page) && (within ? within.open : free());
   }
   /** Open something after asking, if the adult still wants it then. */
   async function whenCurrent(action: () => void, aboutPage = true) {
@@ -944,7 +952,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     occupied: () => !!photoRequest || photoBatches.running || bookRecognition.running || !!document.querySelector("dialog[open]"),
     ask: async wanted => { if (session) await askVersion(session, wanted); },
   });
-  const comeBack = () => { if (!document.hidden) { returnCheck.back(); checkPhotoDialog(); } };
+  const comeBack = () => { if (!document.hidden) { returns++; returnCheck.back(); checkPhotoDialog(); } };
   document.addEventListener("visibilitychange", comeBack);
   for (const event of ["focus", "pageshow"]) window.addEventListener(event, comeBack);
   document.addEventListener("close", () => { returnCheck.free(); }, true);
@@ -2098,7 +2106,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** What the open chooser is for, and the open dialog that leads to it. */
   let photoRequest: PhotoRequest | null = null, askedRequest: PhotoRequest | null = null;
   const photoDialog = $<HTMLDialogElement>("pagePhotoDialog"), photoButtons = [$<HTMLButtonElement>("takePagePhotoBtn"), $<HTMLButtonElement>("choosePagePhotoBtn")];
-  photoDialog.addEventListener("close", () => { askedRequest = null; });
+  // The browser tells this a little later: the dialog may be open again by then, for another request.
+  photoDialog.addEventListener("close", () => { if (!photoDialog.open) askedRequest = null; });
   const pagePhotoFile = $in("pagePhotoFile"), pageCameraFile = $in("pageCameraFile");
   const photoTitles: Record<PhotoAction, string> = { end: "addPages", before: "insertBefore", after: "insertAfter", replace: "replacePhoto" };
   for (const [id, action] of [["insertBeforeBtn", "before"], ["insertAfterBtn", "after"], ["replacePhotoBtn", "replace"]] as const) {
@@ -2111,24 +2120,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const addPagesAtEnd = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
   /** Whether this photo can still be stored is asked before it is taken or chosen. */
   async function askPagePhoto(request: PhotoRequest) {
-    const wanted = newRequest(request.pageId !== null);
     // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
     if (camera || request.action === "replace") { openPhotoDialog(request); checkPhotoDialog(); return; }
+    const wanted = newRequest(request.pageId !== null);
     if (session && !await askVersion(session, wanted)) return;
     // After waiting too long, a browser opens the photos only for another tap.
     if (navigator.userActivation?.isActive === false) openPhotoDialog(request); else choosePagePhoto(pagePhotoFile, request);
   }
-  /** Counts how often it was asked for the open photo dialog: only the latest answer says that its buttons can be used. */
-  let photoChecks = 0, photoFocus: Element | null = null;
+  /** Whether an answer still counts for the photo dialog as it was opened last. */
+  let photosWanted = () => false;
   /** The buttons of the open photo dialog wait for the answer: a photo taken in vain would be lost. */
   async function checkPhotoDialog() {
-    const request = askedRequest, mine = ++photoChecks;
-    if (!request || !session) return;
-    if (photoDialog.contains(document.activeElement)) photoFocus = document.activeElement;   // A disabled button loses it.
+    const wanted = photosWanted, focused = document.activeElement as HTMLElement | null;
+    if (!session || !wanted() || photoButtons[0].disabled) return;   // Disabled, they wait already.
     for (const b of photoButtons) b.disabled = true;
-    if (!await askVersion(session, () => mine === photoChecks && askedRequest === request && nav.isCurrent(request.navigation))) return;
+    if (!await askVersion(session, wanted)) return;
     for (const b of photoButtons) b.disabled = false;
-    if (!photoDialog.contains(document.activeElement)) (photoFocus as HTMLElement | null)?.focus();
+    if (!photoDialog.contains(document.activeElement)) focused?.focus();   // A disabled button loses it.
   }
   function openPhotoDialog(request: PhotoRequest) {
     const title = $("pagePhotoTitle"), choose = $("choosePagePhotoBtn").querySelector<HTMLElement>("[data-t]")!;
@@ -2137,7 +2145,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("replacePhotoHint").hidden = request.action !== "replace";
     $("takePagePhotoBtn").hidden = !camera;
     for (const b of photoButtons) b.disabled = false;
-    askedRequest = request; photoDialog.showModal();
+    askedRequest = request; photoDialog.showModal(); photosWanted = newRequest(false, photoDialog);
   }
   function choosePagePhoto(input: HTMLInputElement, request = askedRequest) {
     askedRequest = null; photoDialog.close();
