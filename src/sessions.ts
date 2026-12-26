@@ -58,9 +58,11 @@ export interface SessionDeps {
    * Not told while a change made here since may still be stored: that one keeps the text it was made on.
    */
   newer(bookId: string, row: Row): void;
+  /** These pages wait because a file of their photo, or of the page cut out of it, cannot be made now. */
+  notReady(bookId: string, ids: readonly string[]): void;
   /** What a book still has to do has changed. */
   changed(bookId: string): void;
-  /** One of the three above has thrown. That changes neither the work nor its answer. */
+  /** One of the four above has thrown. That changes neither the work nor its answer. */
   notTold(error: unknown): void;
 }
 
@@ -189,7 +191,7 @@ function devicePictures() {
 export function createSessions(deps: SessionDeps): Sessions {
   /** An error in showing something must neither stop work nor change its answer. */
   const told = <A extends unknown[]>(tell: (...args: A) => void) => (...args: A) => { try { tell(...args); } catch (e) { deps.notTold(e); } };
-  const failed = told(deps.failed), newer = told(deps.newer), changed = told(deps.changed);
+  const failed = told(deps.failed), newer = told(deps.newer), changed = told(deps.changed), notReady = told(deps.notReady);
   const { store } = deps, sessions = new Map<string, Owner>(), refusals = new Map<string, Refusal>();
   /** Files made so far. Only successes are remembered, so that trying again can help. */
   const files = new WeakMap<object, Blob>();
@@ -343,6 +345,8 @@ export function createSessions(deps: SessionDeps): Sessions {
       for (const [id, m] of all.marks) if (m.to === "gone" && !left.marks.has(id)) drafts.dropPage(id);
       // A commit does not wait for better times, whatever else does.
       wait(only && left.pages.has(only.page) ? earlier : left);
+      const blocked = [...unready].filter(id => waiting.pages.has(id));   // Not a late result that found its page changed.
+      if (blocked.length) notReady(bookId, blocked);
       if (only) {
         // The session knows this at once; whoever asks `current` may not have seen the answer yet.
         for (const w of onItsWay) if (w.page === only.page && !(w.check && work?.check)) w.outdated = true;

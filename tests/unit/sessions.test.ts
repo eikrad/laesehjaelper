@@ -458,6 +458,20 @@ describe("work that cannot be stored any more can always be reached", () => {
     expect(a.sessions.refusal(b.id)?.texts).toEqual([input]);
   });
 
+  it("whoever shows it hears which pages wait for a file of their photo, and nothing about a check or another reason", async () => {
+    const b = await book("P", "Q"), a = tab(), mine = await a.session(b.id), [P, Q] = b.ids;
+    a.encoder.broken = true;
+    expect(await mine.save(edit(P, pageChange("new", { pictures: { inputBlob: canvas("new crop") } })))).toBe("unsaved");
+    expect(a.told.notReady).toEqual([P]);
+    expect(await mine.commit(Q, pageChange("replaced", { pictures: { inputBlob: canvas("a crop") } }))).toBe("unsaved");
+    expect(a.told.notReady, "a replaced page does not wait").toEqual([P]);
+    await failing("no writes", () => mine.save(title("New")));
+    expect(a.told.notReady, "it was the device this time").toEqual([P]);
+    await mine.retry(); expect(a.told.notReady).toEqual([P, P]);
+    a.encoder.broken = false;
+    expect([await mine.retry(), a.told.notReady.length]).toEqual(["saved", 2]);
+  });
+
   describe("asked before new work whether another tab was first", () => {
     it("a session with nothing to lose ends without anything to keep", async () => {
       const b = await book("P"), a = tab(), mine = await a.session(b.id);
@@ -1049,7 +1063,7 @@ describe("what is asked for is taken as it is at that moment", () => {
 describe("errors of whoever uses the sessions", () => {
   it("an encoder that throws at once only makes the page wait", async () => {
     const b = await book("P"), P = b.page("P"), N = b.page("N"), told: unknown[] = []; let broken = true;
-    const sessions = createSessions({ store: storage, encode: () => { if (broken) throw new Error("No canvas"); return Promise.resolve(new Blob(["made"])); }, uid, now: () => 1, failed: () => {}, newer: () => {}, changed: () => {}, notTold: e => { told.push(e); } });
+    const sessions = createSessions({ store: storage, encode: () => { if (broken) throw new Error("No canvas"); return Promise.resolve(new Blob(["made"])); }, uid, now: () => 1, failed: () => {}, newer: () => {}, changed: () => {}, notReady: () => {}, notTold: e => { told.push(e); } });
     const opened = await sessions.open(b.id);
     if (opened.state !== "open") throw new Error(opened.state);
     expect(await opened.session.save(photo(N, [P, N]))).toBe("unsaved");
@@ -1061,7 +1075,7 @@ describe("errors of whoever uses the sessions", () => {
   it.each(["before it", "after it"])("an error in showing progress (%s) changes no answer, and is told on its own", async when => {
     const b = await book("P?", "Q"), [P, Q] = b.ids, told: unknown[] = []; let breaks = false;
     const draws = () => { if (breaks) throw new Error("Cannot draw"); };
-    const sessions = createSessions({ store: storage, encode: async () => null, uid, now: () => 1, failed: draws, newer: draws, changed: draws, notTold: e => { told.push(e); } });
+    const sessions = createSessions({ store: storage, encode: async () => null, uid, now: () => 1, failed: draws, newer: draws, changed: draws, notReady: draws, notTold: e => { told.push(e); } });
     const opened = await sessions.open(b.id);
     if (opened.state !== "open") throw new Error(opened.state);
     const { session } = opened;

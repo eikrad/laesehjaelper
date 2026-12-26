@@ -65,7 +65,7 @@ class Tab {
         if (broken && below(2)) throw new Error("Out of memory");
         return broken ? null : new Blob([], { type: drawn(picture)! });
       },
-      uid: run.uid, now: () => ++run.clock, failed: () => {}, changed: () => {}, notTold: e => { throw e; },
+      uid: run.uid, now: () => ++run.clock, failed: () => {}, changed: () => {}, notReady: (_, ids) => { count("photo not ready"); for (const id of ids) if (!this.session?.isUnsaved(id)) run.error ??= new Error(`${id} does not wait for its photo`); }, notTold: e => { throw e; },
       newer: (_id, row) => {
         const page = this.all().find(p => p.id === row.id);
         if (!page) return;
@@ -365,6 +365,6 @@ it("whatever two tabs do, no newer work is replaced and nothing is lost without 
     }
   } finally { device.fault = () => null; }
   if (process.env.RANDOM_COUNTS) console.log(Object.fromEntries([...seen].sort()));
-  for (const what of ["ask refused", "ask saved", "content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
+  for (const what of ["photo not ready", "ask refused", "ask saved", "content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
     expect(seen.get(what) ?? 0, what).toBeGreaterThan(5);
 });

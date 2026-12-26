@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { allSaved, bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
+import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -293,32 +293,10 @@ test("A replaced photo stays replaced when the previous photo was still being sa
   await expect.poll(() => page.locator("#origImg").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1000);
 });
 
-/** The browser cannot make a file of this picture (#285): of the photo itself, or of the page cut out of it and its cleaned background. */
-async function failPicture(page: Page, picture: "photo" | "page", how: "nothing" | "an error", times = Number.POSITIVE_INFINITY) {
-  await page.evaluate(({ photo, throws, times }) => {
-    const toBlob = HTMLCanvasElement.prototype.toBlob, state = { failed: 0, works: false };
-    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
-      if (state.works || state.failed >= times || quality !== (photo ? 0.8 : 0.85)) { toBlob.call(this, done, type, quality); return; }
-      state.failed++;
-      if (throws) throw new Error("No memory"); else done(null);
-    };
-    Object.assign(window, { pictures: state });
-  }, { photo: picture === "photo", throws: how === "an error", times: Math.min(times, 1e9) });
-  type State = { pictures: { failed: number; works: boolean } };
-  return {
-    failed: () => page.waitForFunction(() => (window as unknown as State).pictures.failed > 0),
-    works: () => page.evaluate(() => { (window as unknown as State).pictures.works = true; }),
-  };
-}
 const quickRecognition = (page: Page) => page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
   `window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => ({ data: { text: "Teksten på det nye billede.", blocks: null } }) }) };`,
 }));
 
-/** Replace the selected page's photo by one the page is cut out of, so that photo and page are two pictures. */
-async function acceptFoundPage(page: Page) {
-  await expect(page.locator("#cropMsg")).toContainText("Siden er fundet", { timeout: 120_000 });
-  await page.click("#cropOk");
-}
 for (const picture of ["photo", "page"] as const) for (const how of ["nothing", "an error"] as const) {
   test(`A replacement photo never replaces the one on the device while its ${picture} cannot be prepared (the browser answers ${how})`, async ({ page }) => {
     await quickRecognition(page);
