@@ -1,5 +1,5 @@
 // Sessions: one loaded copy of a book in this tab, at one revision, and everything the tab still has to do
-// for it (#285). The app does not use them yet.
+// for it (#285).
 //
 // A change is captured when it is asked for and stored after everything asked for before it. What fails or
 // cannot be stored yet waits, and goes along with the next change as one (`compose`). A check, and a page

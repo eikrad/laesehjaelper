@@ -176,6 +176,8 @@ Sources:
 - On the book page, text size and spacing apply as far as the page has room: the size comes first, then as much of the spacing as fits. When the page has no room for the chosen size, the settings say so; for really large text, use the text-only view.
 - Page detection is conservative: aim at one page in the middle of the photo, with at least three edges visible. Shadows, illustrations and two-page spreads can still confuse it. Check the frame before accepting.
 - Automatic curvature follows the visible page edges. A hidden or clipped edge gives no curvature information; folds inside the page and complex bends can still need manual adjustment of the edge midpoints.
+- The same book can be open in several tabs, and reading works in all of them. The first tab to save a change wins: if you then change something in another one, that tab stops, saves nothing over the newer version, shows what you typed so that you can copy it, and offers to load the newest version. Photos and other changes that were not saved there have to be made again.
+- After an app update, reload tabs that were already open. An older version of the app still running in another tab does not follow this rule and can overwrite newer changes.
 
 The reading-word corrections distinguish syllables from permitted print line breaks: see the [Danish Language Council's guidance](https://sproget.dk/typiske-problemer/orddeling/), [German official rules, §84](https://www.rechtschreibrat.com/DOX/RfdR_Amtliches-Regelwerk_2024.pdf), and [IES guidance on English syllable types](https://ies.ed.gov/use-work/resource-library/resource/other-resource/supporting-your-childs-reading-home). The lists are maintained in this project; no external dictionary is bundled for these corrections.
 

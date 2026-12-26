@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { fixture, fresh, goShelf, holdStorage, openWorkshop, pageAction, seedBooks, storedPages, waitForText, leaveNewPages } from "./helpers";
+import { checkText, fixture, fresh, goShelf, holdStorage, openRecognisedBook, openWorkshop, pageAction, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -281,7 +281,7 @@ test("A replaced photo stays replaced when the previous photo was still being sa
   await page.evaluate(() => { (window as unknown as Gate).blobGate.held = true; });
   await acceptCrop(page);
   await choosePhoto(page, "#replacePhotoBtn", ["side-overskrift.jpg"]);
-  // The first photo's save is still encoding. The replacement's save waits behind it (src/library.ts).
+  // The first photo's save is still encoding. The replacement's save waits behind it (src/sessions.ts).
   await page.evaluate(() => {
     const gate = (window as unknown as Gate).blobGate;
     gate.held = false; gate.waiting.splice(0).forEach(go => go());
@@ -291,6 +291,91 @@ test("A replaced photo stays replaced when the previous photo was still being sa
   await page.reload();
   // side-overskrift.jpg is 1000 px wide, side-da.jpg 1200 px.
   await expect.poll(() => page.locator("#origImg").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1000);
+});
+
+/** The browser cannot make a file of this picture (#285): of the photo itself, or of the page cut out of it and its cleaned background. */
+async function failPicture(page: Page, picture: "photo" | "page", how: "nothing" | "an error", times = Number.POSITIVE_INFINITY) {
+  await page.evaluate(({ photo, throws, times }) => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob, state = { failed: 0, works: false };
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      if (state.works || state.failed >= times || quality !== (photo ? 0.8 : 0.85)) { toBlob.call(this, done, type, quality); return; }
+      state.failed++;
+      if (throws) throw new Error("No memory"); else done(null);
+    };
+    Object.assign(window, { pictures: state });
+  }, { photo: picture === "photo", throws: how === "an error", times: Math.min(times, 1e9) });
+  type State = { pictures: { failed: number; works: boolean } };
+  return {
+    failed: () => page.waitForFunction(() => (window as unknown as State).pictures.failed > 0),
+    works: () => page.evaluate(() => { (window as unknown as State).pictures.works = true; }),
+  };
+}
+const quickRecognition = (page: Page) => page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body:
+  `window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => ({ data: { text: "Teksten på det nye billede.", blocks: null } }) }) };`,
+}));
+
+/** Replace the selected page's photo by one the page is cut out of, so that photo and page are two pictures. */
+async function acceptFoundPage(page: Page) {
+  await expect(page.locator("#cropMsg")).toContainText("Siden er fundet", { timeout: 120_000 });
+  await page.click("#cropOk");
+}
+for (const picture of ["photo", "page"] as const) for (const how of ["nothing", "an error"] as const) {
+  test(`A replacement photo never replaces the one on the device while its ${picture} cannot be prepared (the browser answers ${how})`, async ({ page }) => {
+    await quickRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]); await openWorkshop(page);
+    const before = (await storedRows(page)).rows, id = "recognised-0";
+    await pickPhotos(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+    const encoding = await failPicture(page, picture, how);
+    await acceptFoundPage(page); await encoding.failed();
+    await expect(page.locator(".thumb .recognition").first()).toHaveText("Klar");
+    await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+    // Other pages are not held up by it.
+    await page.locator(".thumb").nth(1).locator("> button").click(); await checkText(page); await page.fill("#text", "Rettet på side 2.");
+    await expect.poll(async () => (await storedRows(page)).rows["recognised-1"].text).toBe("Rettet på side 2.");
+    expect((await storedRows(page)).rows[id], "the old page is still whole").toEqual(before[id]);
+    await encoding.works();
+    await page.locator(".save-again").click();
+    await expect(page.locator(".thumb .unsaved")).toHaveCount(0);
+    const after = (await storedRows(page)).rows[id];
+    expect(after.text).toBe("Teksten på det nye billede.");
+    expect([after.photoBlob, after.inputBlob].every(size => !!size && ![before[id].photoBlob, before[id].inputBlob].includes(size))).toBe(true);
+  });
+
+  test(`A replacement photo whose ${picture} could not be prepared once (${how}) is stored whole with the recognised text`, async ({ page }) => {
+    await quickRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg"]); await openWorkshop(page);
+    const before = (await storedRows(page)).rows["recognised-0"];
+    await pickPhotos(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+    const encoding = await failPicture(page, picture, how, 1);
+    await acceptFoundPage(page); await encoding.failed();
+    await expect.poll(async () => (await storedRows(page)).rows["recognised-0"].text).toBe("Teksten på det nye billede.");
+    const after = (await storedRows(page)).rows["recognised-0"];
+    expect([after.photoBlob, after.inputBlob].every(size => !!size && ![before.photoBlob, before.inputBlob].includes(size))).toBe(true);
+    await expect(page.locator(".thumb .unsaved")).toHaveCount(0);
+  });
+}
+
+test("The last accepted photo is stored although showing it fails", async ({ page }) => {
+  await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: "window.Tesseract = { createWorker: async () => new Promise(() => {}) };" }));
+  await openRecognisedBook(page, ["side-da.jpg"]); await openWorkshop(page);
+  await pickPhotos(page, "#insertAfterBtn", ["side-overskrift.jpg"]);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await page.evaluate(() => { window.scrollTo = () => { throw new Error("Nothing can be drawn"); }; });
+  await page.click("#cropWhole");
+  await expect(page.locator("#toast")).toHaveText("Nothing can be drawn");
+  await expect.poll(async () => (await storedPages(page)).map(p => p.photo)).toEqual([true, true]);
+});
+
+test("A cleaned background that cannot be prepared costs neither the recognised text nor the photo", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg"]); await openWorkshop(page);
+  const before = (await storedRows(page)).rows["recognised-0"];
+  const encoding = await failPicture(page, "page", "nothing");
+  await pageAction(page, "reocrBtn"); await encoding.failed();
+  await expect.poll(async () => (await storedRows(page)).rows["recognised-0"].status).toBe("done");
+  const { text, photoBlob, inputBlob } = (await storedRows(page)).rows["recognised-0"];
+  expect(text).toContain("Pindsvinet");
+  expect({ photoBlob, inputBlob }).toEqual({ photoBlob: before.photoBlob, inputBlob: before.inputBlob });
+  await expect(page.locator(".thumb .unsaved")).toHaveCount(0);
 });
 
 test("Recognition left over from an earlier visit cannot overwrite a page after the book is reopened", async ({ page }) => {

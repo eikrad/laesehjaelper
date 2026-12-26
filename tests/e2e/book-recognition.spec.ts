@@ -109,6 +109,18 @@ test("Explicit inclusion continues after a failed page and keeps its existing re
   await expect(page.locator("#batchResults")).toContainText("Page 2: Failed; previous content kept", { timeout: 1500 });
 });
 
+test("A replaced page the device refused is not stored later with another change", async ({ page }) => {
+  await fakeRecognition(page); await seedBatch(page);
+  const before = await storedPages(page);
+  await bookAction(page, "reprocessBookBtn"); await failWrites(page); await page.click("#batchStart");
+  await expect(page.locator("#batchResults")).toContainText("Page 1: Failed; previous content kept", { timeout: 10_000 });
+  await storageWorks(page); await page.click("#batchClose");
+  await expect(page.locator(".thumb .unsaved"), "nothing waits").toHaveCount(0);
+  await page.fill("#bookTitle", "A new title");
+  await expect.poll(() => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+  expect(await storedPages(page)).toEqual(before);
+});
+
 test("Cancellation finishes the current page and leaves remaining pages untouched", async ({ page }) => {
   await fakeRecognition(page, 0, true); await seedBatch(page);
   const before = await storedPages(page);
@@ -176,7 +188,7 @@ for (const action of ["edit", "delete"] as const) {
 }
 
 for (const action of ["edit", "delete"] as const) {
-  test(`A book job cannot overwrite a newer ${action} from another tab`, async ({ page }) => {
+  test(`A book job cannot overwrite a newer ${action} from another tab, and stops`, { tag: "@outdated" }, async ({ page }) => {
     await fakeRecognition(page, 0, true); await seedBatch(page);
     await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
     await page.waitForFunction(() => "batchRelease" in window);
@@ -184,12 +196,14 @@ for (const action of ["edit", "delete"] as const) {
     await other.goto(page.url()); await openWorkshop(other);
     if (action === "edit") {
       await checkText(other); await other.fill("#text", "Min originale rettelse fra en anden fane.");
+      await expect.poll(async () => (await storedPages(page))[0].text).toBe("Min originale rettelse fra en anden fane.");
     } else {
       await pageAction(other, "deletePageBtn", 0);
-      await expect(other.locator("#thumbs .thumb")).toHaveCount(3);
+      await expect.poll(async () => (await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", "recognised-2", "recognised-3"]);
     }
     await page.evaluate(() => { if ("batchRelease" in window) (window.batchRelease as () => void)(); });
-    await expect(page.locator("#batchProgress")).toContainText("0 succeeded · 0 failed · 1 changed or deleted", { timeout: 3000 });
+    await expect(page.locator("#outdatedTitle")).toBeFocused();
+    await expect(page.locator("#bookRecognition")).toBeHidden();
     await page.reload();
     if (action === "edit") await expect(page.locator("#reader")).toContainText("Min originale rettelse fra en anden fane.");
     else expect((await storedPages(page)).map(p => p.id)).toEqual(["recognised-1", "recognised-2", "recognised-3"]);
