@@ -72,6 +72,7 @@ src/sessions.ts    book sessions: every change to a stored book, what waits or c
 src/bookchange.ts  the rules: what a change makes of the stored book, and two changes as one (pure)
 src/bookstorage.ts a change as one IndexedDB transaction, only on the revision it was made from
 src/typed.ts, page-change.ts, outdated-view.ts   typed text until it is stored; a page and its record; the notice for a book changed in another tab
+src/return-check.ts   when to ask, after an adult has come back to the tab, whether the book was changed in another one
 src/navigation.ts  links, Back steps and which navigation is the latest (browser history behind a port)
 build.ts           bundles everything into dist/ (esbuild)
 ```
