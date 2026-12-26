@@ -29,21 +29,25 @@ async function watchChoosers(page: Page) {
   return choosers;
 }
 /**
- * Counts how often the device has told this tab the version of a book: `answers()` waits for one more, and until the
- * app has done what follows from it.
+ * Counts the transactions of this tab: its questions about the version of a book, or what it stores. The answer waits
+ * until one more has ended, and until the app has done what follows from it; `asked()` until one more has been begun.
  */
-async function watchAnswers(page: Page) {
-  await page.evaluate(() => {
-    const { transaction } = IDBDatabase.prototype, state = { ended: 0 };
+async function watchAnswers(page: Page, mode: "readonly" | "readwrite" = "readonly") {
+  await page.evaluate(mode => {
+    const { transaction } = IDBDatabase.prototype, state = { asked: 0, ended: 0 };
     IDBDatabase.prototype.transaction = function (...args) {
       const tx = transaction.apply(this, args);
-      if (args[0] === "books" && tx.mode === "readonly") tx.addEventListener("complete", () => { setTimeout(() => { state.ended++; }); });
+      if (tx.mode === mode && (args[0] === "books" || mode === "readwrite")) { state.asked++; tx.addEventListener("complete", () => { setTimeout(() => { state.ended++; }); }); }
       return tx;
     };
     Object.assign(window, { answers: state });
+  }, mode);
+  type State = { answers: { asked: number; ended: number } };
+  let ended = 0, asked = 0;
+  return Object.assign(async () => { ended++; await page.waitForFunction(n => (window as unknown as State).answers.ended >= n, ended); }, {
+    asked: async () => { asked++; await page.waitForFunction(n => (window as unknown as State).answers.asked >= n, asked); },
+    count: () => page.evaluate(() => (window as unknown as State).answers.asked),
   });
-  let seen = 0;
-  return async () => { seen++; await page.waitForFunction(seen => (window as unknown as { answers: { ended: number } }).answers.ended >= seen, seen); };
 }
 /** The browser has forgotten the tap, as it does after a while. */
 const forgetTap = (page: Page) => page.evaluate(() => { Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false, hasBeenActive: true } }); });
@@ -253,6 +257,32 @@ test.describe("On a laptop", () => {
       await expect(page.locator("#outdatedTitle")).toBeFocused();
     });
   }
+  for (const action of ["Add", "Add, with the tap forgotten", "Crop again"]) for (const outdated of [true, false]) {
+    test(`${action}: coming back asks again before anything opens, in ${outdated ? "an outdated tab" : "the newest tab, where the tap still counts once"}`, async ({ page }) => {
+      const other = await twoTabs(page), choosers = await watchChoosers(page), answers = await watchAnswers(page);
+      const crop = page.locator("#crop"), choose = page.locator("#choosePagePhotoBtn"), before = (await storedRows(page)).rows;
+      await checkText(other);
+      const slow = await holdStorage(other); await slow.active();
+      if (action === "Crop again") await pageAction(page, "recropBtn"); else await page.locator("#thumbs .add").click();
+      await answers.asked();
+      if (action.includes("forgotten")) await forgetTap(page);
+      if (outdated) { const writes = await watchAnswers(other, "readwrite"); await other.fill("#text", "Rettet i den anden fane."); await writes.asked(); }
+      const slower = await holdStorage(other);   // Behind the first question and the other tab's correction.
+      await comeBack(page); await answers.asked();
+      await slow(); await slower.active(); await answers(); await page.waitForTimeout(300);
+      expect(choosers, "the answer from before does not count").toEqual([]); await expect(crop).toBeHidden(); await expect(dialogs(page)).toHaveCount(0);
+      await slower();
+      if (outdated) {
+        await expect(notice(page)).toBeVisible(); await expect(page.locator("#outdatedTitle")).toBeFocused();
+        await expect(crop).toBeHidden(); await expect(dialogs(page)).toHaveCount(0);
+        const { rows } = await storedRows(page);
+        expect([Object.keys(rows), rows["recognised-0"].text, rows["recognised-1"]]).toEqual([Object.keys(before), "Rettet i den anden fane.", before["recognised-1"]]);
+      } else if (action === "Crop again") await expect(crop).toBeVisible();
+      else if (action.includes("forgotten")) { await expect(choose).toBeEnabled(); await Promise.all([page.waitForEvent("filechooser"), choose.click()]); } else await expect.poll(() => choosers.length).toBe(1);
+      await page.waitForTimeout(300);
+      expect(choosers.length).toBe(outdated || action === "Crop again" ? 0 : 1);
+    });
+  }
   test("Of the photos and a tool tapped later, only the tool opens", async ({ page }) => {
     const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
     await pageAction(page, "insertAfterBtn"); await pageAction(page, "phraseEdit");
@@ -281,6 +311,26 @@ test("The photo buttons wait for the answer to the latest question", async ({ pa
   await slower();
   await expect(buttons.first()).toBeEnabled(); await expect(buttons.last()).toBeEnabled();
   await expect(buttons.last(), "the keyboard keeps its place").toBeFocused();
+});
+
+test("A photo dialog closed and opened again at once can be used", async ({ page }) => {
+  const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "replacePhotoBtn"); await expect(page.locator("#choosePagePhotoBtn")).toBeDisabled();
+  // Before the browser has told that it was closed.
+  await page.evaluate(() => { document.querySelector<HTMLElement>("#pagePhotoDialog .close")!.click(); document.getElementById("replacePhotoBtn")!.click(); });
+  await slow();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+  await chooser.setFiles(fixture("side-overskrift.jpg"));
+  await expect(page.locator("#crop")).toBeVisible();
+});
+
+test("However often an adult comes back while an answer is waited for, it is asked for only once more", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "recropBtn"); await answers.asked();
+  for (let i = 0; i < 5; i++) await comeBack(page);
+  await slow(); await expect(page.locator("#crop")).toBeVisible(); await page.waitForTimeout(300);
+  // Twice for the tool, and as often for having come back.
+  expect(await answers.count()).toBeLessThanOrEqual(4);
 });
 
 test("An adult who closes the photo dialog of an outdated tab before the answer comes is left in peace until they go on", async ({ page }) => {
