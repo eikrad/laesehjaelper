@@ -447,3 +447,40 @@ export const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dis
 export const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 /** The adult comes back to this tab. Playwright does not send these events when tabs change. */
 export const comeBack = (page: Page) => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
+/** The browser cannot make a file of this picture (#285): of the photo itself, or of the page cut out of it and its cleaned background. */
+export async function failPicture(page: Page, picture: "photo" | "page", how: "nothing" | "an error", times = Number.POSITIVE_INFINITY) {
+  await page.evaluate(({ photo, throws, times }) => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob, state = { failed: 0, works: false };
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      if (state.works || state.failed >= times || quality !== (photo ? 0.8 : 0.85)) { toBlob.call(this, done, type, quality); return; }
+      state.failed++;
+      if (throws) throw new Error("No memory"); else done(null);
+    };
+    Object.assign(window, { pictures: state });
+  }, { photo: picture === "photo", throws: how === "an error", times: Math.min(times, 1e9) });
+  type State = { pictures: { failed: number; works: boolean } };
+  return {
+    failed: () => page.waitForFunction(() => (window as unknown as State).pictures.failed > 0),
+    works: () => page.evaluate(() => { (window as unknown as State).pictures.works = true; }),
+  };
+}
+/** Accept the page found in the chosen photo, so that photo and page are two pictures. */
+export async function acceptFoundPage(page: Page) {
+  await expect(page.locator("#cropMsg")).toContainText("Siden er fundet", { timeout: 120_000 });
+  await page.click("#cropOk");
+}
+/**
+ * Recognition that finds one line of text on the page, so that the page gets a cleaned background. With `held`, each
+ * page waits until `readOn()`.
+ */
+export async function lineRecognition(page: Page, text: string, held = false) {
+  await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
+    const words = ${JSON.stringify(text)}.split(" ").map((text, i) => ({ text, confidence: 97, bbox: { x0: 100 + i * 110, y0: 100, x1: 200 + i * 110, y1: 130 } }));
+    const line = { text: ${JSON.stringify(text)}, bbox: { x0: 100, y0: 100, x1: words.at(-1).bbox.x1, y1: 130 }, words };
+    window.held = ${held};
+    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => {
+      if (window.held) await new Promise(resolve => { window.readOn = () => { window.held = false; resolve(); }; });
+      return { data: { text: line.text, blocks: [{ paragraphs: [{ lines: [line] }] }] } };
+    } }) };` }));
+  return async () => { await page.waitForFunction(() => "readOn" in window); await page.evaluate(() => { (window as unknown as { readOn: () => void }).readOn(); }); };
+}

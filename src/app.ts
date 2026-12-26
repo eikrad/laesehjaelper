@@ -91,6 +91,8 @@ interface Page extends PageContent {
   deleted?: DeletedMark;
   changeVersion?: number;
   batchDraft?: boolean;
+  /** Set while the page is read again on the adult's request: text boxes that were moved go back to their places. */
+  resetPlaces?: boolean;
   id?: string;
   /** The loaded copy of its book that stores it (src/sessions.ts); none in the sample. */
   owner?: Session;
@@ -190,7 +192,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Stavelsesfarver", cBlueRed: "Blå og rød", cBlueBlack: "Blå og sort", cRedBlack: "Rød og sort", cPurpleGreen: "Lilla og grøn", syl1: "1. stavelse", syl2: "2. stavelse", view: "Visning", viewPage: "Bogens side", viewText: "Kun teksten", hyph: "Bindestreger i bogen", hyphNormal: "Almindelige", hyphBook: "Stavelsesdeling", hyphHint: "Vælg „Stavelsesdeling“, hvis bogen selv deler ord med bindestreg eller prik, f.eks. „sko-le“ eller „sko·le“.",
       background: "Baggrund", bWhite: "Hvid", bCream: "Creme", bYellow: "Gul", bBlue: "Lyseblå", bGreen: "Lysegrøn",
       original: "Originalside", show: "Vis", hide: "Skjul", origAlt: "Originalside",
-      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", uncheckedN: "{n} sider er ikke tjekket endnu.", unchecked1: "1 side er ikke tjekket endnu.", continueChecking: "Fortsæt med at tjekke", finishHeading: "Hvad hedder bogen?", finishHint: "Du kan også springe titlen over.", finishRead: "Færdig – læs", saving: "Gemmer …", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.",
+      editSummary: "Tjek teksten", backToBook: "Tilbage til bogen", pageText: "Sidens tekst", cropShort: "Beskær igen", checkSkip: "Spring over", checkNext: "Ser rigtigt ud – næste", allChecked: "Alle sider er tjekket.", uncheckedN: "{n} sider er ikke tjekket endnu.", unchecked1: "1 side er ikke tjekket endnu.", continueChecking: "Fortsæt med at tjekke", finishHeading: "Hvad hedder bogen?", finishHint: "Du kan også springe titlen over.", finishRead: "Færdig – læs", saving: "Gemmer …", checkNotSaved: "Side {n} kunne ikke gemmes som tjekket. Prøv igen.", notReadAgain: "Side {n} kunne ikke læses igen. Den har stadig den tidligere tekst.", noBackground: "Siden kunne ikke gøres færdig. Prøv „Genkend teksten igen“.", photoNotReady: "Billedet til side {n} kunne ikke gemmes endnu. Tryk på „Gem igen“.",
       outdatedTitle: "Bogen er blevet ændret i en anden fane", outdatedText: "Denne fane viser en ældre udgave. Hent den nyeste, før du går videre.", outdatedRefused: "Nye billeder og andre ændringer, som ikke nåede at blive gemt her, skal laves igen.",
       outdatedCopy: "Denne tekst er ikke gemt. Kopiér det, du vil beholde, før du går videre.", refusedOn: "{what}, side {n}", copyText: "Kopiér teksten", textCopied: "Teksten er kopieret", copyByHand: "Teksten kunne ikke kopieres automatisk. Den er markeret, så du selv kan kopiere den.",
       loadNewest: "Hent den nyeste udgave", bookNotLoaded: "Bogen kunne ikke hentes. Prøv igen.", bookGoneTitle: "Bogen er blevet slettet i en anden fane", bookGoneText: "Ændringer herfra kan ikke gemmes. Nye billeder skal tilføjes igen i en anden bog.",
@@ -243,7 +245,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Syllable colours", cBlueRed: "Blue and red", cBlueBlack: "Blue and black", cRedBlack: "Red and black", cPurpleGreen: "Purple and green", syl1: "1st syllable", syl2: "2nd syllable", view: "View", viewPage: "Book page", viewText: "Text only", hyph: "Hyphens in the book", hyphNormal: "Normal", hyphBook: "Syllable breaks", hyphHint: "Choose “Syllable breaks” if the book itself splits words with hyphens or dots, e.g. “gar-den” or “gar·den”.",
       background: "Background", bWhite: "White", bCream: "Cream", bYellow: "Yellow", bBlue: "Light blue", bGreen: "Light green",
       original: "Original page", show: "Show", hide: "Hide", origAlt: "Original page",
-      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", uncheckedN: "{n} pages are not checked yet.", unchecked1: "1 page is not checked yet.", continueChecking: "Continue checking", finishHeading: "What is the book called?", finishHint: "You can leave the title out.", finishRead: "Done – read", saving: "Saving …", checkNotSaved: "Page {n} could not be saved as checked. Please try again.",
+      editSummary: "Check text", backToBook: "Back to the book", pageText: "Page text", cropShort: "Crop again", checkSkip: "Skip for now", checkNext: "Looks right – next", allChecked: "All pages are checked.", uncheckedN: "{n} pages are not checked yet.", unchecked1: "1 page is not checked yet.", continueChecking: "Continue checking", finishHeading: "What is the book called?", finishHint: "You can leave the title out.", finishRead: "Done – read", saving: "Saving …", checkNotSaved: "Page {n} could not be saved as checked. Please try again.", notReadAgain: "Page {n} could not be read again. It keeps its earlier text.", noBackground: "The page could not be finished. Try “Recognise the text again”.", photoNotReady: "The photo for page {n} could not be saved yet. Tap “Save again”.",
       outdatedTitle: "This book was changed in another tab", outdatedText: "This tab shows an older version. Load the newest one before you go on.", outdatedRefused: "New photos and other changes that were not saved here have to be made again.",
       outdatedCopy: "This text is not saved. Copy what you want to keep before you go on.", refusedOn: "{what}, page {n}", copyText: "Copy the text", textCopied: "Text copied", copyByHand: "The text could not be copied automatically. It is selected so you can copy it yourself.",
       loadNewest: "Load the newest version", bookNotLoaded: "The book could not be loaded. Try again.", bookGoneTitle: "This book was deleted in another tab", bookGoneText: "Changes from this tab cannot be saved. New photos have to be added again to another book.",
@@ -296,7 +298,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       sylColors: "Silbenfarben", cBlueRed: "Blau und Rot", cBlueBlack: "Blau und Schwarz", cRedBlack: "Rot und Schwarz", cPurpleGreen: "Lila und Grün", syl1: "1. Silbe", syl2: "2. Silbe", view: "Ansicht", viewPage: "Buchseite", viewText: "Nur Text", hyph: "Bindestriche im Buch", hyphNormal: "Normal", hyphBook: "Silbentrennung", hyphHint: "„Silbentrennung“ wählen, wenn das Buch Wörter selbst mit Bindestrich oder Punkt trennt, z. B. „Scho-ko-la-de“ oder „Scho·ko·la·de“.",
       background: "Hintergrund", bWhite: "Weiß", bCream: "Creme", bYellow: "Gelb", bBlue: "Hellblau", bGreen: "Hellgrün",
       original: "Originalseite", show: "Zeigen", hide: "Verbergen", origAlt: "Originalseite",
-      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", uncheckedN: "{n} Seiten sind noch nicht geprüft.", unchecked1: "1 Seite ist noch nicht geprüft.", continueChecking: "Weiter prüfen", finishHeading: "Wie heißt das Buch?", finishHint: "Du kannst den Titel auch weglassen.", finishRead: "Fertig – lesen", saving: "Wird gespeichert …", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.",
+      editSummary: "Text prüfen", backToBook: "Zurück zum Buch", pageText: "Text der Seite", cropShort: "Neu zuschneiden", checkSkip: "Überspringen", checkNext: "Stimmt – weiter", allChecked: "Alle Seiten sind geprüft.", uncheckedN: "{n} Seiten sind noch nicht geprüft.", unchecked1: "1 Seite ist noch nicht geprüft.", continueChecking: "Weiter prüfen", finishHeading: "Wie heißt das Buch?", finishHint: "Du kannst den Titel auch weglassen.", finishRead: "Fertig – lesen", saving: "Wird gespeichert …", checkNotSaved: "Seite {n} konnte nicht als geprüft gespeichert werden. Bitte versuche es noch einmal.", notReadAgain: "Seite {n} konnte nicht noch einmal gelesen werden. Sie behält ihren bisherigen Text.", noBackground: "Die Seite konnte nicht fertiggestellt werden. Versuche „Text neu erkennen“.", photoNotReady: "Das Foto für Seite {n} konnte noch nicht gespeichert werden. Tippe auf „Erneut speichern“.",
       outdatedTitle: "Dieses Buch wurde in einem anderen Tab geändert", outdatedText: "Dieser Tab zeigt eine ältere Fassung. Lade die neueste, bevor du weitermachst.", outdatedRefused: "Neue Fotos und andere Änderungen, die hier nicht gespeichert wurden, musst du noch einmal machen.",
       outdatedCopy: "Dieser Text ist nicht gespeichert. Kopiere, was du behalten möchtest, bevor du weitermachst.", refusedOn: "{what}, Seite {n}", copyText: "Text kopieren", textCopied: "Text kopiert", copyByHand: "Der Text konnte nicht automatisch kopiert werden. Er ist markiert, damit du ihn selbst kopieren kannst.",
       loadNewest: "Neueste Fassung laden", bookNotLoaded: "Das Buch konnte nicht geladen werden. Versuch es noch einmal.", bookGoneTitle: "Dieses Buch wurde in einem anderen Tab gelöscht", bookGoneText: "Änderungen aus diesem Tab können nicht gespeichert werden. Neue Fotos musst du in einem anderen Buch noch einmal hinzufügen.",
@@ -602,8 +604,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     encode: (picture, field) => canvasBlob(picture as HTMLCanvasElement, field === "photoBlob" ? 0.8 : undefined),
     failed: storageFail,
     newer: (bookId, row) => { const pg = pageOf(bookId, row.id); if (pg) showNewer(pg, row); },
+    notReady: tellPhoto,
     // Show what is not saved where an adult can act on it: the open book's page list and the shelf.
     changed: bookId => {
+      if (session?.bookId === bookId && !session.isUnsaved()) endNotice("photo");
       if (session?.bookId === bookId) { if (unsavedPages() === unsavedShown) renderUnchecked(); else renderThumbs(); }
       if (!$("start").hidden) renderShelf();
     },
@@ -721,6 +725,20 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (a === "saved") pages.forEach(pictureFromFile);   // The file of a photo that could not be shown may be there now.
     return a;
   }
+  /** Pictures the adult has been told about. Trying again by hand asks about them anew. */
+  let toldPhotos = new WeakSet<object>();
+  /** Say why a page of the open book is not saved, if its photo is why. A child who reads is not told. */
+  function tellPhoto(bookId: string, ids: readonly string[]) {
+    const picture = (pg: Page) => pg.canvas ?? pg.photo ?? pg;
+    afterDialogs(() => {
+      if (session?.bookId !== bookId || view !== "workshop" || $("app").hidden) return;
+      const i = pages.findIndex(pg => ids.includes(pg.id!) && isUnsaved(pg) && !toldPhotos.has(picture(pg)));
+      if (i < 0) return;
+      toldPhotos.add(picture(pages[i]));
+      failureNotice("photo", t("photoNotReady", { n: i + 1 }));
+    });
+  }
+  function saveAgainByHand() { toldPhotos = new WeakSet(); saveAgain(); }
   /** Try again to save what waits. */
   function saveAgain() { sendTitle(); if (session) answerOf(session, session.retry()); }
 
@@ -1169,7 +1187,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $("finishTitle").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("finishRead").focus(); } };
   $("finishAdd").onclick = () => addPagesAtEnd();
   $("finishBack").onclick = () => { showScreen({ kind: "overview" }); render(); window.scrollTo(0, 0); focusScreen(); };
-  $("finishSaveAgain").onclick = $("bookSaveAgain").onclick = saveAgain;
+  $("finishSaveAgain").onclick = $("bookSaveAgain").onclick = saveAgainByHand;
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
   /** Where the check view's buttons were last tapped, in screen pixels. */
@@ -1361,7 +1379,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     }).catch(() => toast(t("morfFail"))).finally(() => { wordsLoading = null; });
   }
 
-  const isPageMode = (pg: Page | undefined): boolean => !!(S.view === "side" && pg && pg.clean && pg.paras && pg.paras.length > 0);
+  const isPageMode = (pg: Page | undefined): boolean => !!(S.view === "side" && pg?.status === "done" && pg.clean && pg.paras && pg.paras.length > 0);
 
   // Display a recognized page as a book page or plain text.
   let speech: Speech | null = null;   // Read-aloud data for the displayed page.
@@ -1894,7 +1912,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       wrap.append(b);
       if (isUnsaved(pg)) {
         const again = document.createElement("button"); again.className = "save-again"; again.textContent = t("saveAgain");
-        again.onclick = saveAgain;
+        again.onclick = saveAgainByHand;
         wrap.append(again);
       }
       box.append(wrap);
@@ -2556,7 +2574,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function restartPage(pg: Page, { canvas, corners }: CropResult, change: Partial<Page> = {}) {
     touchPage(pg);
     releasePageImages(pg);
-    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: null, ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
+    Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: null, ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null, resetPlaces: undefined }, change);
     // Stored and read before it is shown, which may fail.
     saveChange({ pages: [pg], picture: true });
     recognition.enqueue(pg); recognition.run();
@@ -2580,8 +2598,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   };
   function restartOcr(pg: Page) {
     touchPage(pg);
-    releaseImage(pg.clean);
-    Object.assign(pg, { ...restarted(uid()), paras: null, clean: null, cleanBlob: null });
+    // What was read of this photo before stays until there is something in its place.
+    Object.assign(pg, { ...restarted(uid()), resetPlaces: true });
     saveChange({ pages: [pg] });
     recognition.enqueue(pg); recognition.run(); render();
   }
@@ -2703,6 +2721,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     active = pg; pg.status = "ocr"; pg.stage = "loadingCore";
     const current = recognitionGuard(pg, () => !isRemoved(pg) && valid());
     const stale = () => !current();
+    let painting = false;
     try { if (pages[cur] === pg) render(); else renderThumbStatus(pg); } catch (e) { console.error(e); }   // It is read all the same.
     try {
       const w = await getWorker(pg.lang);
@@ -2725,10 +2744,13 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       // Both passes refer to the straightened image: put back the book's syllable marks they dropped.
       const grey = greyOf(work);
       restoreMarks(data, grey); restoreMarks(flat, grey);
-      const paras = transferPlaces(pg.paras, Layout.parasFromOcr(data, flat));
+      const paras = transferPlaces(pg.resetPlaces ? null : pg.paras, Layout.parasFromOcr(data, flat));
       // OpenCV is usually loaded already for cropping; without it, text on pictures is painted over.
-      const cleanCanvas = paras.length ? erasePage(work, paras, await getCv().catch(() => null)) : null;
-      const cleanBlob = cleanCanvas ? await canvasBlob(cleanCanvas) : null;
+      const cv = paras.length ? await getCv().catch(() => null) : null;
+      painting = true;
+      const cleanCanvas = paras.length ? erasePage(work, paras, cv) : null, cleanBlob = cleanCanvas ? await canvasBlob(cleanCanvas) : null;
+      if (cleanCanvas && !cleanBlob) throw new Error("The cleaned background could not be prepared");
+      painting = false;
       if (stale()) return;
       // Commit: nothing from here on waits, so the page cannot change half-way.
       // Only text the layout trusts is kept. When recognition reports text blocks but the layout keeps
@@ -2738,14 +2760,19 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       Object.assign(pg, { workW: work.width, workH: work.height, paras, rawText: trusted ? data.text || "" : "" });
       retext(pg);
       releaseImage(pg.clean);
-      pg.clean = cleanCanvas ? preview(cleanCanvas, 0.9) : null;
-      pg.cleanBlob = cleanBlob;
+      pg.clean = cleanCanvas && (preview(cleanCanvas, 0.9) ?? URL.createObjectURL(cleanBlob!));
+      pg.cleanBlob = cleanBlob; pg.resetPlaces = undefined;
       pg.status = "done"; pg.manualEdits = !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length;
       if (!pg.batchDraft) saveResult(pg);
     } catch (e) {
       console.error(e);
       if (stale()) return;
-      pg.status = "error"; pg.error = e instanceof Error ? e.message : String(e);
+      // Without its background, a page is not stored (#285). What was read of the same photo before is worth more than none.
+      if (painting && pg.paras && (pg.cleanBlob || !pg.paras.length)) {
+        pg.status = "done"; pg.resetPlaces = undefined;
+        saveResult(pg);
+        tellAboutPage(pg, "notReadAgain");
+      } else { pg.status = "error"; pg.error = painting ? t("noBackground") : e instanceof Error ? e.message : String(e); }
     } finally {
       active = null;
     }
@@ -2837,7 +2864,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     touchPage(pg);
     pg.lang = S.lang;
     if (pg.canvas || pg.inputBlob) {
-      Object.assign(pg, { ...restarted(uid()), cleanBlob: null });
+      Object.assign(pg, restarted(uid()));
       // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
       // and a page that another tab has changed or deleted is not read again at all.
       restarts.set(pg, saveChange({ pages: [pg], lang: true }));
@@ -2854,7 +2881,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function syncLocation() { writeLocation(currentLocation(), false); }
   /** Show the open book in a view. History is already where it should be; only the page is updated. */
   function showView(mode: "read" | "workshop") {
-    view = mode; atEnd = false;
+    view = mode; atEnd = false; endNotice("photo");
     document.body.classList.toggle("reading", view === "read");
     $("adultUiLanguage").append($("uiLang"));
     closeEditEntry(); closeBookDialogs(); showScreen({ kind: "overview" }); showSettings(false);
@@ -2896,7 +2923,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   function goHome() { closeEditors(); show(nav.go({ to: "shelf" })); }
   /** Leave the view of a book: nothing of it stays open, and the screen may go dark again. */
   function leaveView() {
-    closeEditors();
+    closeEditors(); endNotice("photo");
     wake.keepOn(false);
     stopSpeech(); closeEditEntry(); bookMenu.close(); pageMenu.close(); showScreen({ kind: "overview" }); hideUndo();
     document.body.classList.remove("workshop", "reading"); setReadingMode(false);

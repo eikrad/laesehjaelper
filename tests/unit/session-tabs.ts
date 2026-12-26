@@ -31,7 +31,7 @@ export const seenIn = async (picture: unknown) => (picture instanceof Blob ? pic
 /** One tab: its own sessions over the shared device, with an encoder and reads that can be held or fail. */
 export function tab() {
   const encoder = Object.assign(gate(), { broken: false, fails: false }), reading = gate();
-  const told = { newer: [] as Row[], failed: 0, changed: 0 };
+  const told = { newer: [] as Row[], notReady: [] as string[], failed: 0, changed: 0 };
   const sessions = createSessions({
     store: { ...storage, async read(id) { const got = await storage.read(id); reading.reached++; await reading.pass(); return got; } },
     async encode(picture) {
@@ -39,7 +39,7 @@ export function tab() {
       if (encoder.fails) throw new Error("Out of memory");
       return encoder.broken ? null : new Blob([(picture as Canvas).drawn]);
     },
-    uid, now: () => ++count, failed: () => { told.failed++; }, newer: (_id, row) => { told.newer.push(row); }, changed: () => { told.changed++; }, notTold: e => { throw e; },
+    uid, now: () => ++count, failed: () => { told.failed++; }, newer: (_id, row) => { told.newer.push(row); }, changed: () => { told.changed++; }, notReady: (_id, ids) => { told.notReady.push(ids.join()); }, notTold: e => { throw e; },
   });
   /** Open a book that must open. */
   async function open(bookId: string, load = false): Promise<{ session: Session; view: View }> {
