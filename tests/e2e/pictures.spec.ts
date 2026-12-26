@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, lineRecognition, openBookOptions, openReadingSetup, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storageWorks, storedRows } from "./helpers";
@@ -124,17 +123,24 @@ test("What is said about a photo that waits follows its page when pages are move
 test("What is said about a photo that waits goes once that photo is saved, although another one waits", async ({ page }) => {
   await quickRecognition(page);
   await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
-  await page.evaluate(() => { Object.assign(window, { toBlob: HTMLCanvasElement.prototype.toBlob }); });
-  await choosePhoto(page, "replacePhotoBtn", "page", 0); await allRead(page);
-  await chooseFile(page, "replacePhotoBtn", 1, "side-overskrift.jpg");
-  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 }); await page.click("#cropWhole");
-  await expect(said(page)).toHaveText(waitsFor(2)); await allRead(page);
-  // Pictures as large as that of page 2 can be prepared again.
-  const width = await page.evaluate(async url => { const img = new Image(); img.src = url; await img.decode(); return img.naturalWidth; }, `data:image/jpeg;base64,${fs.readFileSync(fixture("side-overskrift.jpg")).toString("base64")}`);
-  await page.evaluate(width => {
-    const { toBlob } = window as unknown as { toBlob: typeof HTMLCanvasElement.prototype.toBlob };
-    HTMLCanvasElement.prototype.toBlob = function (done, ...how) { if (this.width === width) toBlob.call(this, done, ...how); else done(null); };
-  }, width);
+  // No page cut out of its photo can be prepared; `mark` keeps it so only for those there are by then, once `others` can.
+  await page.evaluate(() => {
+    const { toBlob } = HTMLCanvasElement.prototype, seen = new Set<object>(), first = new Set<object>();
+    const state = { others: false, seen: 0, mark: () => { for (const picture of seen) first.add(picture); } };
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      if (quality !== 0.85 || (state.others && !first.has(this))) { toBlob.call(this, done, type, quality); return; }
+      seen.add(this); state.seen = seen.size; done(null);
+    };
+    Object.assign(window, { cut: state });
+  });
+  type Cut = { cut: { others: boolean; seen: number; mark(): void } };
+  for (const n of [1, 2]) {
+    await chooseFile(page, "replacePhotoBtn", n - 1); await acceptFoundPage(page);
+    await page.waitForFunction(n => (window as unknown as Cut).cut.seen === n, n);
+    await expect(said(page)).toHaveText(waitsFor(n)); await allRead(page);
+    if (n === 1) await page.evaluate(() => { (window as unknown as Cut).cut.mark(); });
+  }
+  await page.evaluate(() => { (window as unknown as Cut).cut.others = true; });
   await step(page, 1).click();   // Turning the page tries again.
   await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
   await nothingSaid(page, "page 2 is saved, and page 1 was told before");
