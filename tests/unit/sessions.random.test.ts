@@ -286,7 +286,7 @@ class Run {
     device.fault = () => (this.failNext.count-- > 0 ? this.failNext.fault : trouble === 1 ? "no new data" : trouble === 2 ? "no writes" : trouble === 3 && below(2) ? "late abort" : trouble === 4 && once(3) ? "unreachable" : null);
     const open = async (tab: Tab, load = false) => {
       const refused = tab.sessions.refusal(this.id), opened = await tab.sessions.open(this.id, { load }).catch(() => null);
-      if (refused && opened?.state === "open") { expect(load, "nothing but Load gives a refusal up").toBe(true); 
+      if (refused && opened?.state === "open") { expect(load, "nothing but Load gives a refusal up").toBe(true);
         expect(tab.sessions.refusal(this.id), "text stays until the newest version is shown").toBe(refused);
         if (once(4)) { count("loaded, not shown"); return "refused"; }
         tab.sessions.dismiss(refused); count("loaded"); for (const i of refused.texts) tab.givenUp.add(i);
