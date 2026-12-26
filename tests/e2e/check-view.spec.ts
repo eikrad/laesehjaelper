@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { bookAction, checkText, failWrites, fresh, goShelf, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, seedBooks, setUiLanguage, storageWorks, storedPages, storedRows } from "./helpers";
+import { PASSES } from "../../src/ocr-readings";
 
 // Checking a book (#208): the page photo and its recognised text together, page by page.
 // The fake text recognition must not come from the service worker's cache.
@@ -10,14 +11,13 @@ test.beforeEach(async ({ page }) => { await fresh(page); });
 /** Text recognition that reports half of its first pass and then waits for finishRecognition(). */
 async function heldRecognition(page: Page) {
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
-    let firstPass = true, text = "";
-    window.Tesseract = { createWorker: async (languages, mode, options) => ({ setParameters: async () => {}, recognize: async () => {
-      if (firstPass) {
+    let text = "";
+    window.Tesseract = { createWorker: async (languages, mode, options) => ({ setParameters: async () => {}, recognize: async (image, { rotateAuto }) => {
+      if (rotateAuto) {   // Only the first pass over a page looks for its angle.
         options.logger({ status: "recognizing text", progress: 0.5 });
         text = await new Promise(resolve => { window.finishRecognition = resolve; });
         if (text === null) throw new Error("Recognition unavailable");
       }
-      firstPass = !firstPass;
       return { data: { text, blocks: null } };
     } }) };
   ` }));
@@ -217,7 +217,7 @@ test("Tapping a step opens that page in the check view; a page still being recog
   await expect(page.locator("#text")).toBeHidden();
   await expect(page.locator("#reader .status")).toContainText("Teksten genkendes …");
   const bar = page.locator("#reader .bar i"), width = () => bar.evaluate(el => (el as HTMLElement).style.width);
-  expect(await width()).toBe("25%");   // Half of the first of two passes.
+  expect(await width()).toBe(`${Math.round(50 / PASSES)}%`);   // Half of the first pass.
   await expect(step(page, 1)).not.toHaveAttribute("aria-current", /./);
   await expect(step(page, 2)).toHaveAttribute("aria-current", "step");
   await expect(page.locator("#checkTextBtn"), "the way back stays open").toBeEnabled();
@@ -251,7 +251,7 @@ test("Progress moves on while the page being recognised is shown", async ({ page
   };
   for (const progress of [0.4, 0.9]) {
     await page.evaluate(p => (window as unknown as { reportProgress: (p: number) => void }).reportProgress(p), progress);
-    await expect.poll(filled).toBe(progress * 50);
+    await expect.poll(filled).toBe(Math.round(100 * progress / PASSES));
   }
 });
 

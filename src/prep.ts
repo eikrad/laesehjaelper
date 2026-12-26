@@ -75,3 +75,16 @@ export function rotateLike(src: HTMLCanvasElement, radians: number): HTMLCanvasE
   x.drawImage(src, -src.width / 2, -src.height / 2);
   return c;
 }
+
+/** A smoothly enlarged or reduced copy. */
+export function resizeCanvas(src: HTMLCanvasElement, factor: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = Math.round(src.width * factor); c.height = Math.round(src.height * factor);
+  const x = c.getContext("2d")!;
+  x.imageSmoothingQuality = "high";
+  x.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** Give back the memory of a canvas at once; tablets allow only a limited amount for all of them. */
+export function releaseCanvas(c: HTMLCanvasElement): void { c.width = c.height = 0; }
