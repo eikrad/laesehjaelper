@@ -2,10 +2,11 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { action, type Detail, type PageChange } from "../../src/bookchange";
 import * as storage from "../../src/bookstorage";
-import { DB } from "../../src/db";
+import { allBooks } from "../../src/db";
 import { createSessions } from "../../src/sessions";
 import { device, failing, failingNext } from "./storage-faults";
 import { book, canvas, edit, marks, newMark, pageChange, photo, seenIn, tab, title, uid } from "./session-tabs";
+import { putRecord } from "./stored-record";
 
 describe("typed text is kept until exactly that input is stored", () => {
   it("a correction that failed is settled by the check that stores it, so the book opens again", async () => {
@@ -41,7 +42,7 @@ describe("typed text is kept until exactly that input is stored", () => {
     expect([mine.drafts.all(), mine.isUnsaved()]).toEqual([[input], true]);
     a.encoder.broken = false;
     expect([await mine.retry(), mine.drafts.all()]).toEqual(["saved", []]);
-    expect((await DB.all<{ id: string; title: string }>("books")).find(r => r.id === id)?.title).toBe("My book");
+    expect((await allBooks<{ id: string; title: string }>()).find(r => r.id === id)?.title).toBe("My book");
   });
 
   it("what waits behind one page says nothing about the text of another", async () => {
@@ -390,7 +391,7 @@ describe("work that cannot be stored any more can always be reached", () => {
   it("the shelf shows a book as this tab will leave it", async () => {
     const b = await book("P", "Q"), a = tab(), mine = await a.session(b.id), quiet = await book("P");
     await failing("no new data", async () => { await mine.save(title("New")); await mine.choose(b.page("Q")); });
-    const stored = await DB.all<{ id: string }>("books"), shelf = await a.sessions.shelf(stored.filter(r => r.id === b.id || r.id === quiet.id));
+    const stored = await allBooks<{ id: string }>(), shelf = await a.sessions.shelf(stored.filter(r => r.id === b.id || r.id === quiet.id));
     expect(shelf).toMatchObject([{ book: { id: b.id, title: "New", lastPage: 1 }, state: "unsaved" }, { book: { id: quiet.id, title: "Title" } }]);
     expect(shelf[1].state).toBeUndefined();
     expect(await failing("unreachable", () => a.sessions.shelf([]))).toMatchObject([{ book: { id: b.id }, state: "unsaved" }]);
@@ -420,7 +421,7 @@ describe("work that cannot be stored any more can always be reached", () => {
     });
     expect(await a.sessions.open(b.id)).toMatchObject({ state: "open", session: mine, view: { book: { title: "New" } } });
     expect([await mine.retry(), await created.retry()]).toEqual(["saved", "saved"]);
-    expect((await DB.all<{ id: string }>("books")).some(r => r.id === id)).toBe(true);
+    expect((await allBooks<{ id: string }>()).some(r => r.id === id)).toBe(true);
   });
 
   it("refused text goes only when the newest version is there and is still wanted", async () => {
@@ -634,7 +635,7 @@ describe("a session that was overtaken", () => {
     await theirs.save(edit(P, "theirs"));
     expect(await mine.remove()).toBe("changed");
     expect(a.sessions.refusal(b.id)).toMatchObject({ reason: "changed", work: true });
-    await DB.put("pages", { id: `${b.id} lost`, bookId: b.id, status: "done", text: "not in the list" });
+    await putRecord("pages", { id: `${b.id} lost`, bookId: b.id, status: "done", text: "not in the list" });
     await failing("no new data", () => theirs.save(edit(Q, "waits")));
     await expect(failing("late abort", () => theirs.remove())).rejects.toThrow();
     expect([Object.keys((await b.now()).pages).length, theirs.isUnsaved(Q)]).toEqual([3, true]);
@@ -696,8 +697,8 @@ describe("a tab's own saves", () => {
 
   it("keep a book from an older version of the app on its page: without revision, list or page revisions", async () => {
     const b = await book("P", "Q", "R"), [P, Q, R] = b.ids, { rows } = await storage.read(b.id);
-    await DB.put("books", { id: b.id, title: "Old", lastPage: 1 });
-    for (const row of rows.values()) await DB.put("pages", { ...row, revision: "page revision" });
+    await putRecord("books", { id: b.id, title: "Old", lastPage: 1 });
+    for (const row of rows.values()) await putRecord("pages", { ...row, revision: "page revision" });
     const mine = await tab().session(b.id), theirs = await tab().session(b.id);
     expect(mine.revision).toBe("");
     expect(await mine.save(action({ list: [Q, P, R] }))).toBe("saved");
@@ -822,9 +823,9 @@ describe("opening shows exactly the pages there are", () => {
     "in an old list with a page twice, a deleted, a missing and a forgotten one, on %s", async (_what, lastPage, at) => {
       const b = await book("P", "Q", "R", "S"), [P, Q, R, S] = b.ids, X = b.page("X"), mark = newMark();
       const { book: stored, rows } = await storage.read(b.id);
-      await DB.put("pages", { ...rows.get(R)!, deleted: mark });
+      await putRecord("pages", { ...rows.get(R)!, deleted: mark });
       const old = { ...stored!, pageIds: [Q, X, R, Q, P], lastPage };
-      await DB.put("books", old);
+      await putRecord("books", old);
       const a = tab(), { session, view } = await a.open(b.id), list = [Q, P, S];
       expect([view.list, view.book.pageIds, view.book.pageIds![view.book.lastPage!]]).toEqual([list, list, b.page(at)]);
       expect((await storage.read(b.id)).book, "opening repairs nothing").toEqual(old);
@@ -838,7 +839,7 @@ describe("opening shows exactly the pages there are", () => {
 
 it("a book whose last page the old app has deleted opens empty, with its title", async () => {
   const b = await book("P"), row = (await b.row("P"))!;
-  await DB.put("pages", { ...row, deleted: newMark() });
+  await putRecord("pages", { ...row, deleted: newMark() });
   expect((await tab().open(b.id)).view).toMatchObject({ book: { title: "Title", pageIds: [], lastPage: 0 }, list: [] });
 });
 

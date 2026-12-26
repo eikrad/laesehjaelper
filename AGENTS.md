@@ -67,8 +67,11 @@ src/pagedetect.ts  page detection and dewarping (OpenCV.js)
 src/prep.ts        image preparation (background flattening, rotation)
 src/sample.ts      the sample page: its texts, prepared files and the aid tried in it
 src/fit.ts, bold.ts, sylmarks.ts, place.ts, lines.ts, spacing.ts, readflow.ts, profiles.ts, together.ts   small pure helpers
-src/epub.ts, db.ts EPUB export/import, IndexedDB
-src/library.ts     saving pages with their book record, unsaved pages, deletion (see GLOSSARY.md)
+src/epub.ts, db.ts EPUB export/import, opening IndexedDB
+src/sessions.ts    book sessions: every change to a stored book, what waits or came too late, opening, the shelf (see GLOSSARY.md)
+src/bookchange.ts  the rules: what a change makes of the stored book, and two changes as one (pure)
+src/bookstorage.ts a change as one IndexedDB transaction, only on the revision it was made from
+src/typed.ts, page-change.ts, outdated-view.ts   typed text until it is stored; a page and its record; the notice for a book changed in another tab
 src/navigation.ts  links, Back steps and which navigation is the latest (browser history behind a port)
 build.ts           bundles everything into dist/ (esbuild)
 ```

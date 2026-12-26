@@ -34,7 +34,7 @@ import { type BookLocation, createNavigation, type Route } from "./navigation";
 import { cleanOcr, parasFromOcr } from "./layout";
 import { detectFrame, warpPage, orderCorners, frameFromCorners, toFrame } from "./pagedetect";
 import type { CV } from "./pagedetect";
-import { DB } from "./db";
+import { allBooks } from "./db";
 import { flattenBackground, rotateLike } from "./prep";
 import { type Gray, restoreMarks } from "./sylmarks";
 import { eraseText, halo } from "./erase";
@@ -813,7 +813,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   async function renderShelf() {
     const drawing = ++shelfDrawn;
     let stored: Book[] = [];
-    try { stored = await DB.all<Book>("books"); } catch { /* No storage available: show only books in memory. */ }
+    try { stored = await allBooks<Book>(); } catch { /* No storage available: show only books in memory. */ }
     // Books are shown as this tab will leave them, also when storage has none of them yet.
     const shown = await sessions.shelf(stored);
     if (drawing !== shelfDrawn) return;   // It is being drawn again with newer books.

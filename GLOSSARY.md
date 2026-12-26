@@ -47,7 +47,7 @@ _Avoid_: Approved page, finished page
 ## Storage
 
 **Library**:
-The books and pages kept on this device, together with what has not reached device storage yet. Implemented by `src/library.ts`.
+The books and pages kept on this device, together with what has not reached device storage yet. Implemented by the book sessions in `src/sessions.ts`.
 _Avoid_: Repository, database (for the concept)
 
 **Outstanding work**:
