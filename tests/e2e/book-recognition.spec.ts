@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures";
 import fs from "node:fs";
 import { allSaved, asksBeforeLeaving, pageAction, bookAction, checkText, failEncoding, failWrites, fixture, fresh, holdStorage, openRecognisedBook, openWorkshop, otherTab, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { PASSES } from "../../src/ocr-readings";
 
 test.use({ serviceWorkers: "block" });
 
@@ -93,7 +94,7 @@ test("Book recognition replaces only eligible pages and saves their identity and
 });
 
 test("Explicit inclusion continues after a failed page and keeps its existing result", async ({ page }) => {
-  await fakeRecognition(page, 3);
+  await fakeRecognition(page, PASSES + 1);   // The first pass over the second page.
   await seedBatch(page);
   const before = await storedPages(page);
   await bookAction(page, "reprocessBookBtn"); await page.locator("#batchIncludeManual").check(); await page.click("#batchStart");
@@ -290,7 +291,7 @@ test("A page edited before its turn is skipped while other eligible pages contin
   expect((await storedPages(page)).slice(0, 3).map(p => p.text)).toEqual(["Ny original tekst.", "Meine neuere eigene Korrektur.", "Ny original tekst."]);
 });
 
-test("Single-page recognition waits for a book job's two passes before using the shared worker slot", async ({ page }) => {
+test("Single-page recognition waits for all of a book job's passes before using the shared worker slot", async ({ page }) => {
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
     window.scheduledPasses = [];
     window.Tesseract = { createWorker: async languages => {
@@ -316,7 +317,7 @@ test("Single-page recognition waits for a book job's two passes before using the
   await expect(page.locator("#reader")).toContainText("Single page result.");
   await expect(page.locator("#batchNotice")).toContainText("1 succeeded · 0 failed");
   expect(await page.evaluate(() => (window as unknown as { scheduledPasses: string[] }).scheduledPasses))
-    .toEqual(["dan", "dan", "eng", "eng"]);
+    .toEqual([...Array(PASSES).fill("dan"), ...Array(PASSES).fill("eng")]);
 });
 
 test("A book job cannot replace a page that an adult confirmed while it was being recognised", async ({ page }) => {
@@ -372,7 +373,7 @@ test("A single-page job queued behind a book job cannot overwrite a newer correc
   await expect(page.locator("#batchNotice")).toContainText("1 succeeded · 0 failed");
   await expect(page.locator("#text")).toBeVisible({ timeout: 2500 });
   await expect(page.locator("#text")).toHaveValue("En nyere rettelse før sidens tur.");
-  expect(await page.evaluate(() => (window as unknown as { batchCalls: unknown[] }).batchCalls.length)).toBe(2);
+  expect(await page.evaluate(() => (window as unknown as { batchCalls: unknown[] }).batchCalls.length)).toBe(PASSES);
   await expect.poll(async () => (await storedPages(page))[2]?.text).toBe("En nyere rettelse før sidens tur.");
   await page.reload();
   await expect(page.locator("#reader")).toContainText("En nyere rettelse før sidens tur.");

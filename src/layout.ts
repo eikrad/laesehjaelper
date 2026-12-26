@@ -16,6 +16,10 @@ const WORDLIKE = /^[»«"'‘’„“(]*\p{L}[\p{L}·.\-‐]*(?:['’]\p{L}[\p{
 const usable = (w: OcrWord): boolean => !!w.text && (WORDLIKE.test(w.text) || (ONLY_SIGNS.test(w.text) && w.confidence >= 60));
 // Reliable words establish that a line fragment contains real text.
 const strong = (w: OcrWord): boolean => letters(w.text) >= 2 && w.confidence >= 90 && WORDLIKE.test(w.text);
+/** How many words of a reading are certainly text: tells a good reading of a page from a bad one. */
+export const reliableWords = (data: OcrData): number =>
+  (data.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => (p.lines || []).flatMap(l => l.words || [])))
+    .filter(w => strong({ ...w, text: (w.text || "").trim() })).length;
 // At the edge of a line fragment, a word needs reasonable confidence (slightly lower on the right).
 const edgeOk = (w: OcrWord, min: number): boolean => w.confidence >= min && (letters(w.text) >= 2 || (ONLY_SIGNS.test(w.text) && w.confidence >= 85) || /^[AaIiÅåØøÆæ][.,:;!?]?$/.test(w.text));
 
@@ -39,7 +43,7 @@ function samePlace(a: Box, b: Box): boolean {
   return w > 0 && h > 0 && w * h > 0.5 * Math.max((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
 }
 
-// The two passes sometimes give the same short caption middling confidence. Independent
+// The readings of a page sometimes give the same short caption middling confidence. Independent
 // readings of the same adjacent words in the same positions are evidence for the line.
 function compareReadings(runs: OcrLine[][]): Agreement {
   const agreement: Agreement = { words: new Set(), separateNumbers: new Set() };
@@ -84,7 +88,7 @@ function compareReadings(runs: OcrLine[][]): Agreement {
         const w = ws[i];
         if (!/^\d+$/.test(w.text.trim())) continue;
         const gap = i === 0 ? ws[1].bbox.x0 - w.bbox.x1 : w.bbox.x0 - ws[i - 1].bbox.x1;
-        // Even both passes can attach a folio to the outer end of a caption.
+        // Even several readings can attach a folio to the outer end of a caption.
         if (gap > 3 * spacing || numbers.get(w.text.trim())?.some(n => n.run !== run && samePlace(w.bbox, n.box))) {
           agreement.separateNumbers.add(w.bbox);
         }
@@ -212,7 +216,7 @@ export function cleanOcr(raw: string, { bookSyllables = false }: { bookSyllables
 // For tilted page photos, Tesseract sometimes returns the same line twice (as two
 // overlapping lines). Keep the one with more reliable words; if equal, the one that kept more
 // words (beside an image, one pass may drop an uncertain word that the other reads well).
-// A line read twice (in both passes, or twice in one) shares its words with the other reading;
+// A line read twice (in several readings, or twice in one) shares its words with the other reading;
 // keep the more reliable one. A line that another line's box only reaches into (a tall word, a
 // mark in a picture) is a line of its own.
 function dedupe(units: Unit[]): Unit[] {

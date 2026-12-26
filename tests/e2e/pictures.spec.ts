@@ -327,7 +327,7 @@ test("Boxes that were moved stay when a page cannot be read again, and go back t
   // Recognition finds the same box again.
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
     const bbox = ${JSON.stringify(bbox)}, line = { text: "Prøve", bbox, words: [{ text: "Prøve", confidence: 97, bbox }] };
-    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => ({ data: { text: "Prøve", blocks: [{ paragraphs: [{ lines: [line] }] }] } }) }) };` }));
+    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async (image, options) => ({ data: { text: "Prøve", blocks: options.rotateAuto ? [{ paragraphs: [{ lines: [line] }] }] : [] } }) }) };` }));
   await pageAction(page, "moveBtn"); await expect(page.locator("#reader .grip").first()).toBeVisible();
   const at = (await pageBoxes(page).first().boundingBox())!;
   await page.mouse.move(at.x + 20, at.y + 10); await page.mouse.down(); await page.mouse.move(at.x + 50, at.y + 40, { steps: 4 }); await page.mouse.up(); await allSaved(page);

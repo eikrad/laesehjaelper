@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
+import { PASSES } from "../../src/ocr-readings";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -255,13 +256,13 @@ test("Replacing the photo of a page that waits for recognition recognises it onc
   await page.waitForFunction(() => (window as unknown as Ocr).ocrCalls === 1);
   await page.locator(".thumb > button").nth(1).click();
   await choosePhoto(page, "#replacePhotoBtn", ["side-da.jpg"]);
-  for (let call = 1; call <= 4; call++) {
+  for (let call = 1; call <= 2 * PASSES; call++) {
     await page.waitForFunction(call => !!(window as unknown as Ocr).ocrReleases[call], call);
     await page.evaluate(call => (window as unknown as Ocr).ocrReleases[call](), call);
   }
   await expect.poll(async () => (await storedPages(page)).map(p => p.status)).toEqual(["done", "done"]);
   await page.waitForTimeout(500);
-  expect(await page.evaluate(() => (window as unknown as Ocr).ocrCalls)).toBe(4);
+  expect(await page.evaluate(() => (window as unknown as Ocr).ocrCalls)).toBe(2 * PASSES);
 });
 
 test("A replaced photo stays replaced when the previous photo was still being saved", async ({ page }) => {
@@ -410,9 +411,9 @@ async function failPreview(page: Page, how: "throws" | "gives an empty picture" 
     if (how === "never works") HTMLCanvasElement.prototype.toBlob = done => done(null);
   }, how);
 }
-/** Both passes over a page end; its text is that of the first one. */
-async function finishPage(page: Page) {
-  for (const call of [1, 2]) {
+/** All passes over a page (or the first ones) end; its text is that of the first one. */
+async function finishPage(page: Page, passes = PASSES) {
+  for (let call = 1; call <= passes; call++) {
     await page.waitForFunction(call => !!(window as unknown as Ocr).ocrReleases[call], call);
     await page.evaluate(call => (window as unknown as Ocr).ocrReleases[call](), call);
   }
@@ -541,15 +542,14 @@ for (const photo of ["another", "the same"] as const) {
     await openRecognisedBook(page, ["side-da.jpg"]); await checkText(page);
     const old = await page.locator("#text").inputValue();
     if (photo === "another") await choosePhoto(page, "#replacePhotoBtn", ["side-overskrift.jpg"]); else await pageAction(page, "reocrBtn");
-    await page.waitForFunction(() => !!(window as unknown as Ocr).ocrReleases[1]);
-    await page.evaluate(() => (window as unknown as Ocr).ocrReleases[1]());
-    await page.waitForFunction(() => !!(window as unknown as Ocr).ocrReleases[2]);
-    await page.evaluate(() => {
+    await finishPage(page, PASSES - 1);
+    await page.waitForFunction(last => !!(window as unknown as Ocr).ocrReleases[last], PASSES);
+    await page.evaluate(last => {
       // The page photo is set after the text field appears, and before the field gets its text.
       const img = document.querySelector<HTMLImageElement>("#origImg")!;
       Object.defineProperty(img, "src", { configurable: true, set() { Reflect.deleteProperty(img, "src"); Object.assign(window, { drawing: "failed" }); throw new Error("Nothing can be drawn"); } });
-      (window as unknown as Ocr).ocrReleases[2]();
-    });
+      (window as unknown as Ocr).ocrReleases[last]();
+    }, PASSES);
     await page.waitForFunction(() => "drawing" in window);
     await expect(page.locator("#text")).toHaveValue(old);
     await page.waitForTimeout(600);   // Taps right after a page appears do not count.
@@ -607,7 +607,7 @@ test("Text is recognised although the picture of the page without its text canno
     const word = (text, x0, x1) => ({ text, confidence: 97, bbox: { x0, y0: 100, x1, y1: 130 } });
     const line = { text: "En ny prøveside", bbox: { x0: 100, y0: 100, x1: 450, y1: 130 }, words: [word("En", 100, 130), word("ny", 140, 180), word("prøveside", 200, 450)] };
     window.Tesseract = { createWorker: async () => ({ setParameters: async () => {},
-      recognize: async () => ({ data: { text: line.text, blocks: [{ paragraphs: [{ lines: [line] }] }] } }) }) };` }));
+      recognize: async (image, options) => ({ data: { text: line.text, blocks: options.rotateAuto ? [{ paragraphs: [{ lines: [line] }] }] : [] } }) }) };` }));
   await openRecognisedBook(page, ["side-da.jpg"]); await checkText(page);
   await page.evaluate(() => {
     const { toDataURL } = HTMLCanvasElement.prototype;
@@ -738,14 +738,14 @@ test("Recognition left over from an earlier visit cannot overwrite a page after 
   await openWorkshop(page);
   await page.locator(".thumb > button").nth(1).click();
   await choosePhoto(page, "#replacePhotoBtn", ["side-da.jpg"]);
-  // Let four recognition passes finish: both pages once, each in two passes.
-  for (let call = 1; call <= 4; call++) {
+  // Let recognition finish: both pages once, each with all its passes.
+  for (let call = 1; call <= 2 * PASSES; call++) {
     await page.waitForFunction(call => !!(window as unknown as Ocr).ocrReleases[call], call);
     await page.evaluate(call => (window as unknown as Ocr).ocrReleases[call](), call);
   }
   await expect.poll(async () => (await storedPages(page)).map(p => p.status)).toEqual(["done", "done"]);
   await page.waitForTimeout(500);
-  expect(await page.evaluate(() => (window as unknown as Ocr).ocrCalls)).toBe(4);
+  expect(await page.evaluate(() => (window as unknown as Ocr).ocrCalls)).toBe(2 * PASSES);
   await page.reload();
   await openWorkshop(page);
   await page.locator(".thumb > button").nth(1).click();

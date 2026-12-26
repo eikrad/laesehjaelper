@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { allSaved, asksBeforeLeaving, bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdLayout, holdStorage, openBookOptions, openRecognisedBook, openReadingSetup, openWorkshop, otherTab, pageAction, pageErrors, readBook, seedBooks, storageWorks, storedRows, waitForText, watchAttempts, watchRead } from "./helpers";
+import { PASSES } from "../../src/ocr-readings";
 
 // The same book open in two tabs (#285): the first tab that saves a change wins, the other one stops, stores
 // nothing over it and shows what was typed. `page` is always the tab that comes too late.
@@ -186,11 +187,11 @@ test("Recognising the whole book in an outdated tab replaces nothing, and stops"
 });
 
 test("Pages recognised again before the other tab changed the book stay, and the rest is not replaced", async ({ page }) => {
-  // Every page is read twice; the second page waits.
+  // The first page is read with all its passes; the second page waits.
   await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
     let passes = 0; const held = new Promise(resolve => { window.releaseRecognition = resolve; });
     window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => {
-      if (++passes > 2) { window.recognising = true; await held; }
+      if (++passes > ${PASSES}) { window.recognising = true; await held; }
       return { data: { text: "Ny original tekst.", blocks: null } };
     } }) };
   ` }));

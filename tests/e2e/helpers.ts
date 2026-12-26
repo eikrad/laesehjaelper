@@ -478,9 +478,9 @@ export async function lineRecognition(page: Page, text: string, held = false) {
     const words = ${JSON.stringify(text)}.split(" ").map((text, i) => ({ text, confidence: 97, bbox: { x0: 100 + i * 110, y0: 100, x1: 200 + i * 110, y1: 130 } }));
     const line = { text: ${JSON.stringify(text)}, bbox: { x0: 100, y0: 100, x1: words.at(-1).bbox.x1, y1: 130 }, words };
     window.held = ${held};
-    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => {
+    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async (image, options) => {
       if (window.held) await new Promise(resolve => { window.readOn = () => { window.held = false; resolve(); }; });
-      return { data: { text: line.text, blocks: [{ paragraphs: [{ lines: [line] }] }] } };
+      return { data: { text: line.text, blocks: options.rotateAuto ? [{ paragraphs: [{ lines: [line] }] }] : [] } };   // Found in the first pass only.
     } }) };` }));
   return async () => { await page.waitForFunction(() => "readOn" in window); await page.evaluate(() => { (window as unknown as { readOn: () => void }).readOn(); }); };
 }

@@ -128,9 +128,9 @@ test("A page deleted during OCR stays deleted after reopening", async ({ page })
     let first = true;
     window.Tesseract = { createWorker: async () => ({
       setParameters: async () => {},
-      recognize: async () => {
+      recognize: async (image, options) => {
         if (first) { first = false; await new Promise(r => { window.finishRecognition = r; }); }
-        return { data: { text: 'En prøveside', blocks: [{ paragraphs: [{ lines: [{ text: 'En prøveside',
+        return { data: { text: 'En prøveside', blocks: !options.rotateAuto ? [] : [{ paragraphs: [{ lines: [{ text: 'En prøveside',
           bbox: {x0:100,y0:100,x1:350,y1:130}, words: [
             {text:'En',confidence:97,bbox:{x0:100,y0:100,x1:130,y1:130}},
             {text:'prøveside',confidence:97,bbox:{x0:150,y0:100,x1:350,y1:130}}

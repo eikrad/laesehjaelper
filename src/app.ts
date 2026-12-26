@@ -36,7 +36,8 @@ import { cleanOcr, parasFromOcr } from "./layout";
 import { detectFrame, warpPage, orderCorners, frameFromCorners, toFrame } from "./pagedetect";
 import type { CV } from "./pagedetect";
 import { allBooks } from "./db";
-import { flattenBackground, rotateLike } from "./prep";
+import { PASSES, takeReadings } from "./ocr-readings";
+import { flattenBackground, releaseCanvas, resizeCanvas, rotateLike } from "./prep";
 import { type Gray, restoreMarks } from "./sylmarks";
 import { eraseText, halo } from "./erase";
 import { buildEpub, readEpub } from "./epub";
@@ -200,7 +201,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
-      pageReady: "Klar", pageChecked: "Tjekket", notSaved: "Ikke gemt", saveAgain: "Gem igen", waiting: "Venter på genkendelse …", recognizing: "Teksten genkendes …", recognizing2: "Teksten tjekkes en gang til …", loadingCore: "Genkendelsen indlæses …",
+      pageReady: "Klar", pageChecked: "Tjekket", notSaved: "Ikke gemt", saveAgain: "Gem igen", waiting: "Venter på genkendelse …", recognizing: "Teksten genkendes …", recognizing2: "Teksten tjekkes igen …", loadingCore: "Genkendelsen indlæses …",
       loadingLang: "Sprogdata indlæses …", preparing: "Gøres klar …",
       imgError: "Billedet kunne ikke åbnes.", noSpeech: "Oplæsning understøttes ikke af denne browser.",
       example: "Eksempel", addPages: "Tilføj sider", toStart: "Til forsiden", shelfTitle: "Dine bøger", pagesN: "{n} sider", page1: "1 side", untitled: "Bog uden titel", titlePh: "Bogens titel", editPages: "Rediger sider", done: "Færdig", deleteBook: "Slet bogen", confirmDelete: "Tryk igen for at slette bogen", deletingBook: "Sletter „{title}“ …", bookNotDeleted: "„{title}“ kunne ikke slettes. Bogen er her stadig.", moveLeft: "Flyt til venstre", moveRight: "Flyt til højre", deletePage: "Slet side", pageDeleted: "Siden er slettet", undo: "Fortryd", deleteOnlyPage: "Den eneste side kan ikke slettes. Slet bogen i stedet.", evTitle: "Hvad siger forskningen?", evText: "Det, der hjælper mest, er tidlig, systematisk undervisning i bogstaver og lyde – og en voksen, der lytter, mens barnet læser, hjælper med svære ord og roser indsatsen. Indstillingerne her hjælper mindre.<br><br>Mere afstand mellem bogstaverne giver færre fejl hos nogle børn, men sjældent hurtigere læsning. Korte linjer hjælper nogle børn, men ikke alle. Oplæsning hjælper forståelsen, og at høre en side og så læse den selv gør læsningen mere flydende.<br><br>Farvede stavelser kan hjælpe nogle begyndere lidt, mest ved lange ord. Slå dem fra, når barnet læser flydende.<br><br>Særlige ordblindeskrifter som OpenDyslexic og farvet baggrund har ikke vist nogen effekt i undersøgelser. Brug dem gerne, hvis barnet synes, de er rare, men ikke som behandling. <a href=\"https://github.com/eikrad/laesehjaelper/blob/main/README.da.md#hvad-siger-forskningen\">Kilder</a>", rateLabel: "Oplæsning", rateSlow: "Langsom", rateNormal: "Normal", highlightLabel: "Fremhæv ordene ved oplæsning", highlightOn: "Til", highlightOff: "Fra", highlightHint: "Ordene lyser op, mens de bliver læst. Det har ikke vist sig at hjælpe, men nogle børn kan lide det.", turnLabel: "Efter oplæsning", turnOn: "Din tur", turnOff: "Kun lyt", yourTurn: "Nu er det din tur. Læs siden selv.", again: "Hør igen", linesLabel: "Linjer", linesNormal: "Normale", linesShort: "Korte", linesHint: "Korte linjer med få ord hjælper nogle børn. Gælder kun, når teksten vises alene.", reader: "Læser", reader1: "Læser 1", addReader: "Tilføj", newReaderPh: "Navn på ny læser", removeReader: "Slet læser", confirmReader: "Tryk igen for at slette", readerHint: "Hver læser har sine egne indstillinger for skrift, afstand, stavelser og oplæsning.", sylWordsAll: "Alle ord", sylWordsLong: "Kun lange ord", sylHint: "Farvede stavelser starter slået fra. Slå dem til, hvis de hjælper barnet, og fra igen, når det læser flydende.", togetherLabel: "Læs sammen", togetherOn: "Til", togetherOff: "Fra", togetherHint: "Viser et par åbne spørgsmål til den voksne, der læser med. Ikke en quiz – lad barnet fortælle.", togetherTitle: "Snak om siden", ownQ: "Eget spørgsmål", ownQPh: "Skriv et spørgsmål til denne side", save: "Gem", moveBoxes: "Flyt tekstfelter", moveDone: "Færdig med at flytte", resetPlace: "Nulstil placering", moveHint: "Træk i et felt for at flytte det, eller i hjørnet for at ændre størrelsen.", morf: "Orddele", morfOnlyDa: "Orddele findes indtil videre kun for dansk.", morfFail: "Ordlisten kunne ikke hentes.", aboutTitle: "Om Læsehjælper og ansvarsfraskrivelse", aboutText: "Læsehjælper er et gratis hobbyprojekt og ikke et færdigt produkt. Tekstgenkendelse og stavelsesdeling laver fejl – tjek derfor altid teksten, før et barn læser den. Appen erstatter ikke undervisning, læsevejledning eller en udredning for ordblindhed.<br><br>Billeder og bøger bliver kun behandlet og gemt på din egen enhed og bliver ikke sendt til nogen server. Bøger er beskyttet af ophavsret: brug kun Læsehjælper til bøger, du selv har adgang til, og kun til privat brug. Del ikke omdannede bøger med andre, medmindre du har rettighederne.<br><br>Brug sker på eget ansvar og uden garanti. Kildekoden er åben: <a href=\"https://github.com/eikrad/laesehjaelper\">github.com/eikrad/laesehjaelper</a>", noStorage: "Bøgerne kan ikke gemmes i denne browser.", cropTitle: "Tilpas siden", cropFound: "Siden er fundet. Træk i hjørnerne, hvis det ikke passer.", cropNone: "Træk hjørnerne hen til sidens kanter.", cropLoading: "Finder siden …", cropStraightening: "Retter siden op …", cropUse: "Brug", cropWhole: "Hele billedet", cropCancel: "Annuller", cropSkip: "Spring billedet over", cropAgain: "Beskær siden igen", ocrAgain: "Genkend teksten igen", cropOf: "Billede {a} af {b}", exportBook: "Gem som e-bog", importBook: "Hent en e-bog (EPUB) fra Læsehjælper", exporting: "Laver e-bogen …", exportFailed: "E-bogen kunne ikke laves. Prøv igen.", exportStopped: "Filen blev ikke lavet, fordi bogen blev lukket eller hentet igen imens.", exported: "E-bogen er gemt: {name}", importFail: "Filen er ikke en e-bog fra Læsehjælper.", importing: "Henter e-bogen …", notReady: "Vent, til alle sider er genkendt.", install: "Installér som app på denne enhed", compare: "Vis den oprindelige tekst", compareOff: "Vis den nye tekst",
@@ -306,7 +307,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
-      pageReady: "Bereit", pageChecked: "Geprüft", notSaved: "Nicht gespeichert", saveAgain: "Erneut speichern", waiting: "Wartet auf Erkennung …", recognizing: "Text wird erkannt …", recognizing2: "Text wird ein zweites Mal geprüft …", loadingCore: "Erkennung wird geladen …",
+      pageReady: "Bereit", pageChecked: "Geprüft", notSaved: "Nicht gespeichert", saveAgain: "Erneut speichern", waiting: "Wartet auf Erkennung …", recognizing: "Text wird erkannt …", recognizing2: "Text wird noch einmal geprüft …", loadingCore: "Erkennung wird geladen …",
       loadingLang: "Sprachdaten werden geladen …", preparing: "Wird vorbereitet …",
       imgError: "Bild konnte nicht geöffnet werden.", noSpeech: "Vorlesen wird von diesem Browser nicht unterstützt.",
       example: "Beispiel", addPages: "Seiten hinzufügen", toStart: "Zur Startseite", shelfTitle: "Deine Bücher", pagesN: "{n} Seiten", page1: "1 Seite", untitled: "Buch ohne Titel", titlePh: "Titel des Buchs", editPages: "Seiten bearbeiten", done: "Fertig", deleteBook: "Buch löschen", confirmDelete: "Zum Löschen noch einmal tippen", deletingBook: "„{title}“ wird gelöscht …", bookNotDeleted: "„{title}“ konnte nicht gelöscht werden. Das Buch ist noch da.", moveLeft: "Nach links", moveRight: "Nach rechts", deletePage: "Seite löschen", pageDeleted: "Seite gelöscht", undo: "Rückgängig", deleteOnlyPage: "Die einzige Seite lässt sich nicht löschen. Lösche stattdessen das Buch.", evTitle: "Was sagt die Forschung?", evText: "Am meisten hilft frühes, systematisches Üben von Buchstaben und Lauten – und ein Erwachsener, der zuhört, während dein Kind liest, bei schweren Wörtern hilft und die Mühe lobt. Die Einstellungen hier helfen weniger.<br><br>Mehr Abstand zwischen den Buchstaben verringert bei manchen Kindern die Fehler, macht das Lesen aber selten schneller. Kurze Zeilen helfen manchen Kindern, aber nicht allen. Vorlesen hilft beim Verstehen, und eine Seite erst zu hören und dann selbst zu lesen macht das Lesen flüssiger.<br><br>Farbige Silben können manchen Leseanfängern ein wenig helfen, vor allem bei langen Wörtern. Schalte sie ab, sobald dein Kind flüssig liest.<br><br>Spezielle Legasthenie-Schriften wie OpenDyslexic und farbige Hintergründe haben in Studien keine Wirkung gezeigt. Nutze sie gern, wenn dein Kind sie angenehm findet, aber nicht als Behandlung. <a href=\"https://github.com/eikrad/laesehjaelper/blob/main/README.de.md#was-sagt-die-forschung\">Quellen</a>", rateLabel: "Vorlesen", rateSlow: "Langsam", rateNormal: "Normal", highlightLabel: "Wörter beim Vorlesen hervorheben", highlightOn: "An", highlightOff: "Aus", highlightHint: "Die Wörter leuchten auf, während sie vorgelesen werden. Ein Nutzen ist nicht belegt, aber manche Kinder mögen es.", turnLabel: "Nach dem Vorlesen", turnOn: "Du bist dran", turnOff: "Nur zuhören", yourTurn: "Jetzt bist du dran. Lies die Seite selbst.", again: "Noch mal hören", linesLabel: "Zeilen", linesNormal: "Normal", linesShort: "Kurz", linesHint: "Kurze Zeilen mit wenigen Wörtern helfen manchen Kindern. Gilt nur, wenn der Text allein angezeigt wird.", reader: "Leser", reader1: "Leser 1", addReader: "Hinzufügen", newReaderPh: "Name des neuen Lesers", removeReader: "Leser löschen", confirmReader: "Zum Löschen noch einmal tippen", readerHint: "Jeder Leser hat eigene Einstellungen für Schrift, Abstände, Silben und Vorlesen.", sylWordsAll: "Alle Wörter", sylWordsLong: "Nur lange Wörter", sylHint: "Farbige Silben sind zu Beginn aus. Schalte sie ein, wenn sie deinem Kind helfen, und wieder aus, sobald es flüssig liest.", togetherLabel: "Gemeinsam lesen", togetherOn: "An", togetherOff: "Aus", togetherHint: "Zeigt ein paar offene Fragen für den Erwachsenen, der mitliest. Kein Quiz – lass das Kind erzählen.", togetherTitle: "Sprecht über die Seite", ownQ: "Eigene Frage", ownQPh: "Frage zu dieser Seite schreiben", save: "Speichern", moveBoxes: "Textfelder verschieben", moveDone: "Verschieben beenden", resetPlace: "Position zurücksetzen", moveHint: "Zieh ein Feld, um es zu verschieben, oder an seiner Ecke, um die Größe zu ändern.", morf: "Wortteile", morfOnlyDa: "Wortteile gibt es bisher nur für Dänisch.", morfFail: "Die Wortliste konnte nicht geladen werden.", aboutTitle: "Über Læsehjælper und Haftungsausschluss", aboutText: "Læsehjælper ist ein kostenloses Hobbyprojekt und kein fertiges Produkt. Texterkennung und Silbentrennung machen Fehler – prüfe den Text deshalb immer, bevor ein Kind ihn liest. Die App ersetzt keinen Unterricht, keine Leseförderung und keine Diagnostik bei Legasthenie.<br><br>Fotos und Bücher werden nur auf deinem eigenen Gerät verarbeitet und gespeichert und an keinen Server geschickt. Bücher sind urheberrechtlich geschützt: Nutze Læsehjælper nur für Bücher, auf die du selbst Zugriff hast, und nur privat. Gib umgewandelte Bücher nicht weiter, außer du hast die Rechte dazu.<br><br>Nutzung auf eigene Verantwortung und ohne Gewähr. Der Quellcode ist offen: <a href=\"https://github.com/eikrad/laesehjaelper\">github.com/eikrad/laesehjaelper</a>", noStorage: "In diesem Browser können keine Bücher gespeichert werden.", cropTitle: "Seite zuschneiden", cropFound: "Seite gefunden. Zieh an den Ecken, falls es nicht passt.", cropNone: "Zieh die Ecken an die Ränder der Seite.", cropLoading: "Seite wird gesucht …", cropStraightening: "Seite wird entzerrt …", cropUse: "Übernehmen", cropWhole: "Ganzes Bild", cropCancel: "Abbrechen", cropSkip: "Bild überspringen", cropAgain: "Seite neu zuschneiden", ocrAgain: "Text neu erkennen", cropOf: "Bild {a} von {b}", exportBook: "Als E-Book speichern", importBook: "E-Book (EPUB) aus Læsehjælper laden", exporting: "E-Book wird erstellt …", exportFailed: "Das E-Book konnte nicht erstellt werden. Versuche es erneut.", exportStopped: "Die Datei wurde nicht erstellt, weil das Buch inzwischen geschlossen oder neu geladen wurde.", exported: "E-Book gespeichert: {name}", importFail: "Die Datei ist kein E-Book aus Læsehjælper.", importing: "E-Book wird geladen …", notReady: "Warte, bis alle Seiten erkannt sind.", install: "Als App auf diesem Gerät installieren", compare: "Originaltext anzeigen", compareOff: "Neuen Text anzeigen",
@@ -2717,8 +2718,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   }
 
   // ---------- Text recognition ----------
-  const sparseTextMode = "11"; // Tesseract PSM.SPARSE_TEXT: look for independent captions among illustrations.
-  const workers: Record<string, Promise<TessWorker>> = {}; let active: Page | null = null;
+  const workers: Record<string, Promise<TessWorker>> = {}; let active: Page | null = null, pass = 0;
   const OCR_LANG: Record<string, string> = { da: "dan", de: "deu", en: "eng" };
   const loadScript = (src: string) => new Promise<void>((res, rej) => {
     const s = document.createElement("script");
@@ -2738,9 +2738,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
         cacheMethod: "none",
         logger: (m: { status: string; progress: number }) => {
           if (!active) return;
-          const second = active.stage === "recognizing2";
-          if (!second) active.stage = STAGES[m.status] || active.stage;
-          if (m.status === "recognizing text") active.progress = second ? 0.5 + m.progress / 2 : m.progress / 2;
+          if (pass === 0) active.stage = STAGES[m.status] || active.stage;
+          // Checking an unlikely angle reads the first pass again: the bar waits instead of going back.
+          if (m.status === "recognizing text") active.progress = Math.max(active.progress, (pass + m.progress) / PASSES);
           if (pages[cur] === active) {
             const bar = document.querySelector<HTMLElement>(".status .bar i");
             const st = document.querySelector(".status");
@@ -2758,7 +2758,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   // Single-page work can finish after leaving its book; book jobs also keep their captured ownership rule.
   // Results are committed in one step after the last await, so a page never mixes two pictures.
   async function recognise(pg: Page, valid = () => true) {
-    active = pg; pg.status = "ocr"; pg.stage = "loadingCore";
+    active = pg; pass = 0; pg.progress = 0; pg.status = "ocr"; pg.stage = "loadingCore";
     const current = recognitionGuard(pg, () => !isRemoved(pg) && valid());
     const stale = () => !current();
     let painting = false;
@@ -2770,21 +2770,20 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       // returned as imageColor.
       const input = pg.canvas || await blobToCanvas(pg.inputBlob!);
       if (stale()) return;
-      // Read the page as a block first. Look for independent captions on the flattened
-      // background. Both passes return boxes on the same straightened colour page.
-      const masked = maskForOcr(input, pg.ocrRegions);
-      const { data } = await w.recognize(masked, { rotateAuto: true }, { text: true, blocks: true });
-      if (stale()) return;
-      const work = rotateLike(input, data.rotateRadians || 0);
-      const maskedWork = masked === input ? work : rotateLike(masked, data.rotateRadians || 0);
-      markBold(data, work);
-      pg.stage = "recognizing2";
-      const { data: flat } = await w.recognize(flattenBackground(maskedWork), { tessedit_pageseg_mode: sparseTextMode }, { blocks: true });
-      if (stale()) return;
-      // Both passes refer to the straightened image: put back the book's syllable marks they dropped.
+      // Read the page several times (src/ocr-readings.ts). All readings return boxes on the same
+      // straightened colour page.
+      const result = await takeReadings(maskForOcr(input, pg.ocrRegions), {
+        read: async (image, options) => (await w.recognize(image, options, { text: true, blocks: true })).data,
+        turn: rotateLike, flatten: flattenBackground, resize: resizeCanvas, release: releaseCanvas,
+        current, pass: n => { pass = n; if (n) pg.stage = "recognizing2"; },
+      });
+      if (!result) return;
+      const { readings, angle } = result, data = readings[0];
+      const work = rotateLike(input, angle);
+      // Put back the book's syllable marks the readings dropped.
       const grey = greyOf(work);
-      restoreMarks(data, grey); restoreMarks(flat, grey);
-      const paras = transferPlaces(pg.resetPlaces ? null : pg.paras, Layout.parasFromOcr(data, flat));
+      for (const r of readings) { markBold(r, work); restoreMarks(r, grey); }
+      const paras = transferPlaces(pg.resetPlaces ? null : pg.paras, Layout.parasFromOcr(...readings));
       // OpenCV is usually loaded already for cropping; without it, text on pictures is painted over.
       const cv = paras.length ? await getCv().catch(() => null) : null;
       painting = true;

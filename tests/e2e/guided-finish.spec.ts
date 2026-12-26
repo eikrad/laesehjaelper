@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { addPhotos, bookAction, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages, storedRows, watchRead } from "./helpers";
+import { PASSES } from "../../src/ocr-readings";
 
 // The guided finish (#209): from the photos through every new page to a book ready to read.
 // The fake text recognition must not come from the service worker's cache.
@@ -926,7 +927,7 @@ test("Recognising a whole book asks before the tab closes, and no longer once fi
     await page.click("#batchStart"); await held();
     expect(await asksBeforeLeaving(page), `held in recognition, before being ${end}`).toBe(true);
     if (end === "cancelled") await page.click("#batchCancel");
-    for (let n = end === "cancelled" ? 2 : 4; n; n--) await pass();   // Each page is read twice.
+    for (let n = end === "cancelled" ? PASSES : 2 * PASSES; n; n--) await pass();
     await expect(page.locator("#batchStart")).toBeVisible();
     await expect.poll(() => asksBeforeLeaving(page), end).toBe(false);
     await page.click("#batchClose");
