@@ -2103,11 +2103,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // and the navigation step: after any navigation, even one still loading another book, the photo is ignored.
   type PhotoAction = Placement | "replace";
   type PhotoRequest = { bookId: string; pageId: string | null; action: PhotoAction; navigation: number };
-  /** What the open chooser is for, and the open dialog that leads to it. */
+  /** What the open chooser is for, and the photo dialog as it was opened last. */
   let photoRequest: PhotoRequest | null = null, askedRequest: PhotoRequest | null = null;
   const photoDialog = $<HTMLDialogElement>("pagePhotoDialog"), photoButtons = [$<HTMLButtonElement>("takePagePhotoBtn"), $<HTMLButtonElement>("choosePagePhotoBtn")];
-  // The browser tells this a little later: the dialog may be open again by then, for another request.
-  photoDialog.addEventListener("close", () => { if (!photoDialog.open) askedRequest = null; });
   const pagePhotoFile = $in("pagePhotoFile"), pageCameraFile = $in("pageCameraFile");
   const photoTitles: Record<PhotoAction, string> = { end: "addPages", before: "insertBefore", after: "insertAfter", replace: "replacePhoto" };
   for (const [id, action] of [["insertBeforeBtn", "before"], ["insertAfterBtn", "after"], ["replacePhotoBtn", "replace"]] as const) {
