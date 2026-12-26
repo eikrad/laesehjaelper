@@ -579,6 +579,13 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const ctx2d = (c: HTMLCanvasElement) => c.getContext("2d")!;
   const canvasBlob = (c: HTMLCanvasElement, q = 0.85) => new Promise<Blob | null>(r => c.toBlob(r, "image/jpeg", q));
+  /** The address of a picture to show, or null if the browser cannot make it: showing one must not stop the work on its page. */
+  function preview(c: HTMLCanvasElement, q = 0.88): string | null {
+    try {
+      const url = c.toDataURL("image/jpeg", q);
+      return url.startsWith("data:image/") ? url : null;   // Without room for the picture some browsers give an empty one.
+    } catch (e) { console.error(e); return null; }
+  }
   const blobToCanvas = (blob: Blob) => new Promise<HTMLCanvasElement>((res, rej) => {
     const url = URL.createObjectURL(blob), img = new Image();
     img.onload = () => {
@@ -697,7 +704,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const c = document.createElement("canvas"), k = 240 / Math.max(picture.width, picture.height);
       c.width = Math.round(picture.width * k); c.height = Math.round(picture.height * k);
       ctx2d(c).drawImage(picture, 0, 0, c.width, c.height);
-      return c.toDataURL("image/jpeg", 0.8);
+      return preview(c, 0.8);
     } catch (e) { console.error(e); return null; }
   }
   /** Save what recognition made of a page, also after its book was left. */
@@ -745,10 +752,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (pages[cur] === pg) render(); else renderThumbs();
   }
 
+  /** Show a page's new picture; if that cannot be made, none until its file is there. */
+  function showPicture(pg: Page) { pg.img = pg.canvas ? preview(pg.canvas) : null; pictureFromFile(pg); }
+  /** A page without a picture to show gets it from the file of its photo, unless it has another photo or is gone by then. */
+  async function pictureFromFile(pg: Page) {
+    const source = pg.canvas;
+    if (pg.img || !source) return;
+    const file = pg.inputBlob ?? await sessions.file(source, "inputBlob");
+    const kept = pages.includes(pg) || pg === undoable?.pg || recognitionPages().includes(pg);
+    if (!file || pg.canvas !== source || pg.img || !kept) return;
+    pg.img = URL.createObjectURL(file);
+    if (pages[cur] === pg) render(); else renderThumbs();
+  }
+
   function shownPage(row: Row, owner: Session | undefined): Page {
     const pg: Page = { ...pageFrom(row), owner, progress: 0, img: null, clean: null }, { canvas, inputBlob, cleanBlob } = pg;
     try {
-      pg.img = inputBlob ? URL.createObjectURL(inputBlob) : canvas?.toDataURL("image/jpeg", 0.88) ?? null;
+      pg.img = inputBlob ? URL.createObjectURL(inputBlob) : canvas ? preview(canvas) : null;
       pg.clean = cleanBlob ? URL.createObjectURL(cleanBlob) : null;
       return pg;
     } catch (e) { releasePageImages(pg); throw e; }
@@ -802,6 +822,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       showOutdated(refusal, route);
       return notLoaded(e);
     }
+    made.forEach(pictureFromFile);
     if (refusal) sessions.dismiss(refusal);
     for (const row of deletions.final) answerOf(owner, owner.end(row.id, row.deleted!));
     pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
@@ -1046,7 +1067,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!checking() || !pg || pg === replacing || !taps.accepts(pg, pg.changeVersion || 0, confirm ? "confirm" : "skip")) return;
     // Not a manual edit: the text is as it was recognised, and recognising the whole book may improve it.
     // A job that is already running must not replace the text the adult has just checked, though.
-    if (confirm) touchPage(pg);
+    if (confirm) {
+      if (!confirmable(pg)) { render(); return; }
+      touchPage(pg);
+    }
     goOn(cur);
     if (confirm) saveCheck(pg);
     savePlace();
@@ -1694,7 +1718,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("bookMenuSeparator").hidden = $("delBookBtn").hidden;
     $<HTMLButtonElement>("prev").disabled = $<HTMLButtonElement>("edgePrev").disabled = !turnTo("prev");
     $<HTMLButtonElement>("next").disabled = $<HTMLButtonElement>("edgeNext").disabled = !turnTo("next");
-    if (pg.img) $<HTMLImageElement>("origImg").src = pg.img;
+    if (pg.img) $<HTMLImageElement>("origImg").src = pg.img; else $("origImg").removeAttribute("src");   // Never another page's or an earlier photo.
     const pageView = pg.status === "done" && isPageMode(pg) && !comparing && !checking();
     if (!pageView) setMoving(false);
     stopSpeech();
@@ -1720,6 +1744,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       $("reader").innerHTML = ""; speech = null;   // Drawn again when the adult leaves the check view.
       const text = textField(pg);
       if (text.value !== pg.text) { text.value = pg.text; text.scrollTop = 0; }
+      textShown = { pg, photo: photoOf(pg), recognition: pg.recognition };
       $<HTMLButtonElement>("readBtn").disabled = true;
     } else if (pg.status === "done") {
       $("reader").classList.remove("comparing");
@@ -1739,6 +1764,17 @@ const Lib = { detectFrame, warpPage, orderCorners };
     renderThumbs();
     guide.configure(view === "read" && pg.status === "done" && !comparing && !atEnd ? S.guide : "aus", `${book?.id}/${pg.id || cur}`);
   }
+
+  /** The page whose text the check view was last drawn with, and the photo and recognition that text is from. */
+  let textShown: { pg: Page; photo: object | null; recognition: string | undefined } | null = null;
+  const photoOf = (pg: Page) => pg.canvas ?? pg.inputBlob ?? null;
+  /**
+   * Text on screen belongs to one photo of one page. With another photo it can be neither edited nor confirmed, at
+   * once and however much of the change could be drawn. While the same photo is read again, a correction still counts.
+   */
+  const editable = (pg: Page) => textShown?.pg === pg && textShown.photo === photoOf(pg);
+  /** Only the text of the latest recognition can be confirmed. */
+  const confirmable = (pg: Page) => editable(pg) && textShown?.recognition === pg.recognition;
 
   /** The page the text field was last used for. */
   let textOwner: Page | null = null;
@@ -1873,6 +1909,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur]; if (!pg) return;
     // Only the check view changes the page: a browser restoring form fields may report input while it is closed.
     if (!checking()) return;
+    if (!editable(pg)) { render(); return; }
     // Capture the page and value immediately: render() replaces the textarea when turning pages.
     pg.manualEdits = true; touchPage(pg); taps.edited(pg, pg.changeVersion || 0);
     // New manual text is usable now; an older queued or running OCR attempt must not replace it.
@@ -2050,12 +2087,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
       const saving = saveChange({ pages: [pg], list: true, lang: first });
       savePlace();
-      pg.img = canvas.toDataURL("image/jpeg", 0.88);
+      const stored = saving.finally(() => { recognition.run(); });
+      showPicture(pg);
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
       lastAccepted = index === total - 1;
       if (lastAccepted && !owner.demo) leadOn(); else render();
-      await saving;
-      recognition.run();
+      await stored;
     }, list.map(source => ({ source, start: null, language })));
     if (result.status === "cancelled") return;
     // A new book whose photos were all cancelled is not kept: back to where the adult started (#205).
@@ -2443,9 +2480,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     touchPage(pg);
     releasePageImages(pg);
     Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: null, ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
-    saveChange({ pages: [pg], picture: true });   // Before showing it, which may fail.
-    pg.img = canvas.toDataURL("image/jpeg", 0.88);
-    recognition.enqueue(pg); render(); recognition.run();
+    // Stored and read before it is shown, which may fail.
+    saveChange({ pages: [pg], picture: true });
+    recognition.enqueue(pg); recognition.run();
+    showPicture(pg); render();
   }
 
   $("recropBtn").onclick = $("checkCrop").onclick = async () => {
@@ -2468,7 +2506,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     releaseImage(pg.clean);
     Object.assign(pg, { ...restarted(uid()), paras: null, clean: null, cleanBlob: null });
     saveChange({ pages: [pg] });
-    recognition.enqueue(pg); render(); recognition.run();
+    recognition.enqueue(pg); recognition.run(); render();
   }
 
   async function reprocessBook(include: boolean, detect: boolean) {
@@ -2513,14 +2551,13 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           if (replaceInput) {
             draft.inputBlob = await canvasBlob(draft.canvas!);
             if (!draft.inputBlob) return "failed";
-            draft.img = draft.canvas!.toDataURL("image/jpeg", 0.88);
           }
           if (!valid()) return "changed";
           await recognise(draft, valid);
           if (!valid()) return "changed";
           if (draft.status !== "done") return "failed";
           const replacement: Page = { ...pg, text: draft.text, rawText: draft.rawText, paras: draft.paras, workW: draft.workW, workH: draft.workH, clean: draft.clean, cleanBlob: draft.cleanBlob, manualEdits: draft.manualEdits, phraseCues: undefined, status: "done", checked: undefined, recognition: uid(), error: undefined };
-          if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, img: draft.img, ocrRegions: draft.ocrRegions });
+          if (replaceInput) Object.assign(replacement, { canvas: draft.canvas, corners: draft.corners, inputBlob: draft.inputBlob, ocrRegions: draft.ocrRegions });
           // It counts only once it is stored. Without its photo or crop as a file, it is not: the device keeps what it has.
           replacing = pg;
           const answer = await answerOf(owner, owner.commit(pg.id!, pageChange(replacement), valid)).finally(() => { replacing = null; });
@@ -2532,6 +2569,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           releaseImage(pg.clean);
           if (replaceInput) releaseImage(pg.img);
           Object.assign(pg, replacement, { deleted: pg.deleted }); touchPage(pg);
+          if (replaceInput) showPicture(pg);
           if (pages[cur] === pg) render(); else renderThumbStatus(pg);
           return "done";
         }).catch((): RecognitionOutcome => "failed");
@@ -2621,7 +2659,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       Object.assign(pg, { workW: work.width, workH: work.height, paras, rawText: trusted ? data.text || "" : "" });
       retext(pg);
       releaseImage(pg.clean);
-      pg.clean = cleanCanvas ? cleanCanvas.toDataURL("image/jpeg", 0.9) : null;
+      pg.clean = cleanCanvas ? preview(cleanCanvas, 0.9) : null;
       pg.cleanBlob = cleanBlob;
       pg.status = "done"; pg.manualEdits = !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length;
       if (!pg.batchDraft) saveResult(pg);
@@ -2724,7 +2762,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
       // and a page that another tab has changed or deleted is not read again at all.
       restarts.set(pg, saveChange({ pages: [pg], lang: true }));
-      recognition.enqueue(pg); render(); recognition.run();
+      recognition.enqueue(pg); recognition.run(); render();
     } else { saveChange({ pages: [pg], lang: true }); render(); }
   }
 
