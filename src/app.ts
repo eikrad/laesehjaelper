@@ -897,21 +897,31 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
 
   /**
-   * Ask whether the open book is still the newest version. If not, and if that is still `wanted`, the notice takes its
-   * place now, before the adult does work that could not be stored. Without an answer they go on: storing compares again.
+   * Ask whether the open book is still the newest version, before the adult does work that could not be stored. Answers
+   * whether to go on: in the same open book, and only while it is still `wanted`. If the book is not the newest version,
+   * the notice takes its place, but not when that is not wanted any more: whoever has gone on is not interrupted.
+   * If the device gives no answer they go on: storing compares again.
    */
-  async function askVersion(asked: Session, wanted = () => true) {
-    const refusal = await asked.overtaken(() => session === asked && !$("app").hidden && wanted()).catch(e => { console.error(e); return undefined; });
+  async function askVersion(asked: Session, wanted: () => boolean): Promise<boolean> {
+    const valid = () => session === asked && !isDeleting(asked.bookId) && wanted();
+    const refusal = await asked.overtaken(valid).catch(e => { console.error(e); return undefined; });
     if (refusal) stopped(asked, refusal);
+    return valid();
   }
-  /** Do this after asking, if the adult is still where they were: in the same book, and on the same page if it is about `target`. */
-  async function whenCurrent(action: () => void, target: Page | null = pages[cur] ?? null) {
-    const asked = session, ticket = nav.current();
-    if (asked) {
-      await askVersion(asked);
-      if (session !== asked || !nav.isCurrent(ticket) || isDeleting(asked.bookId) || (target && pages[cur] !== target)) return;
-    }
-    action();
+  /** Counts what the adult has asked to open. */
+  let requests = 0;
+  /**
+   * What the adult asks for now, a tool or photos, may still open while the returned function says so: until they ask for
+   * something else, open a dialog, go elsewhere or, if it is about the selected page, select another one.
+   */
+  function newRequest(aboutPage = true): () => boolean {
+    const mine = ++requests, ticket = nav.current(), page = pages[cur], openDialog = () => document.querySelector("dialog:modal"), dialog = openDialog();
+    return () => mine === requests && nav.isCurrent(ticket) && (!aboutPage || pages[cur] === page) && openDialog() === dialog;
+  }
+  /** Open something after asking, if the adult still wants it then. */
+  async function whenCurrent(action: () => void, aboutPage = true) {
+    const wanted = newRequest(aboutPage);
+    if (!session || await askVersion(session, wanted)) action();
   }
   // An adult who comes back to the workshop hears of it at once, but never while a photo is on its way or something is open.
   const returnCheck = createReturnCheck({
@@ -1398,7 +1408,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const bookRecognition = new BookRecognitionView(t, include => planRecognition(batchCandidates(), include), reprocessBook, () => { returnCheck.free(); });
   $("reprocessBookBtn").onclick = () => {
     const open = () => { stopSpeech(); bookRecognition.open(); };
-    if (bookRecognition.running) open(); else whenCurrent(open, null);
+    if (bookRecognition.running) open(); else whenCurrent(open, false);
   };
   $("ocrRegionsBtn").onclick = () => whenCurrent(async () => {
     const pg = pages[cur]; if (!pg || (pg.status !== "done" && pg.status !== "error")) return;
@@ -2070,6 +2080,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // and the navigation step: after any navigation, even one still loading another book, the photo is ignored.
   type PhotoAction = Placement | "replace";
   type PhotoRequest = { bookId: string; pageId: string | null; action: PhotoAction; navigation: number };
+  /** What the open chooser is for, and the open dialog that leads to it. */
   let photoRequest: PhotoRequest | null = null, askedRequest: PhotoRequest | null = null;
   const photoDialog = $<HTMLDialogElement>("pagePhotoDialog"), photoButtons = [$<HTMLButtonElement>("takePagePhotoBtn"), $<HTMLButtonElement>("choosePagePhotoBtn")];
   photoDialog.addEventListener("close", () => { askedRequest = null; });
@@ -2085,23 +2096,24 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const addPagesAtEnd = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
   /** Whether this photo can still be stored is asked before it is taken or chosen. */
   async function askPagePhoto(request: PhotoRequest) {
-    askedRequest = request;
+    const wanted = newRequest(request.pageId !== null);
     // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
     if (camera || request.action === "replace") { openPhotoDialog(request); checkPhotoDialog(); return; }
-    if (session) await askVersion(session, () => askedRequest === request);
-    if (askedRequest !== request || !nav.isCurrent(request.navigation)) return;
+    if (session && !await askVersion(session, wanted)) return;
     // After waiting too long, a browser opens the photos only for another tap.
-    if (navigator.userActivation?.isActive === false) openPhotoDialog(request); else choosePagePhoto(pagePhotoFile);
+    if (navigator.userActivation?.isActive === false) openPhotoDialog(request); else choosePagePhoto(pagePhotoFile, request);
   }
+  /** Counts how often it was asked for the open photo dialog: only the latest answer says that its buttons can be used. */
+  let photoChecks = 0, photoFocus: Element | null = null;
   /** The buttons of the open photo dialog wait for the answer: a photo taken in vain would be lost. */
   async function checkPhotoDialog() {
-    const request = askedRequest, focused = document.activeElement as HTMLElement | null;
-    if (!request || !session || !photoDialog.open) return;
+    const request = askedRequest, mine = ++photoChecks;
+    if (!request || !session) return;
+    if (photoDialog.contains(document.activeElement)) photoFocus = document.activeElement;   // A disabled button loses it.
     for (const b of photoButtons) b.disabled = true;
-    await askVersion(session, () => askedRequest === request);
-    if (askedRequest !== request) return;
+    if (!await askVersion(session, () => mine === photoChecks && askedRequest === request && nav.isCurrent(request.navigation))) return;
     for (const b of photoButtons) b.disabled = false;
-    if (!photoDialog.contains(document.activeElement)) focused?.focus();   // A disabled button loses it.
+    if (!photoDialog.contains(document.activeElement)) (photoFocus as HTMLElement | null)?.focus();
   }
   function openPhotoDialog(request: PhotoRequest) {
     const title = $("pagePhotoTitle"), choose = $("choosePagePhotoBtn").querySelector<HTMLElement>("[data-t]")!;
@@ -2110,10 +2122,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     $("replacePhotoHint").hidden = request.action !== "replace";
     $("takePagePhotoBtn").hidden = !camera;
     for (const b of photoButtons) b.disabled = false;
-    photoDialog.showModal();
+    askedRequest = request; photoDialog.showModal();
   }
-  function choosePagePhoto(input: HTMLInputElement) {
-    const request = askedRequest; askedRequest = null; photoDialog.close();
+  function choosePagePhoto(input: HTMLInputElement, request = askedRequest) {
+    askedRequest = null; photoDialog.close();
     if (!request || !nav.isCurrent(request.navigation) || book?.id !== request.bookId) return;
     photoRequest = request;
     // The camera takes one photo; saved photos can be several, except for a replacement.
@@ -2616,7 +2628,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     const finished = owner.begin();   // Nothing of it is stored before a page is done, but it is lost with the tab.
     try {
       await askVersion(owner, () => !bookRecognition.cancelled);   // It would read page after page in vain.
-      if (session === owner && !isDeleting(owner.bookId)) await readPages(owner, selected, detect);
+      if (session === owner && !isDeleting(owner.bookId)) await readPages(owner, selected, detect);   // Cancelled, it reads none and says so.
     } finally { finished(); }
   }
   /** A page of the book to be read again. `same`: nothing of it has changed since. `current`: and it is still in the open book. */
@@ -3047,7 +3059,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
     if (!images.length || outdated.open) return;
     if ($("app").hidden || book?.demo) newBook();
-    whenCurrent(() => { addFiles(images); }, null);
+    whenCurrent(() => { addFiles(images); }, false);
   });
 
   // ---------- Sample page (#265) ----------
