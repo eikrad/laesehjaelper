@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { allSaved, bookAction, checkText, comeBack, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storageWorks, storedPages, storedRows } from "./helpers";
+import { allSaved, bookAction, checkText, comeBack, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storageWorks, storedPages, storedRows } from "./helpers";
 
 // A tab whose book was changed in another one says so when an adult comes back to it, and before they take or choose
 // photos, crop, mark something or have the whole book read (#285). `page` is always the outdated tab.
@@ -28,11 +28,39 @@ async function watchChoosers(page: Page) {
   const choosers: unknown[] = []; page.on("filechooser", c => choosers.push(c));
   return choosers;
 }
+/**
+ * Counts how often the device has told this tab the version of a book: `answers()` waits for one more, and until the
+ * app has done what follows from it.
+ */
+async function watchAnswers(page: Page) {
+  await page.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype, state = { ended: 0 };
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (args[0] === "books" && tx.mode === "readonly") tx.addEventListener("complete", () => { setTimeout(() => { state.ended++; }); });
+      return tx;
+    };
+    Object.assign(window, { answers: state });
+  });
+  let seen = 0;
+  return async () => { seen++; await page.waitForFunction(seen => (window as unknown as { answers: { ended: number } }).answers.ended >= seen, seen); };
+}
+/** The browser has forgotten the tap, as it does after a while. */
+const forgetTap = (page: Page) => page.evaluate(() => { Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false, hasBeenActive: true } }); });
+const dialogs = (page: Page) => page.locator("dialog[open]");
 const pastePhoto = (page: Page) => page.evaluate(async url => {
   const blob = await (await fetch(url)).blob(), data = new DataTransfer();
   data.items.add(new File([blob], "side.jpg", { type: "image/jpeg" }));
   document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
 }, `data:image/jpeg;base64,${fs.readFileSync(fixture("side-overskrift.jpg")).toString("base64")}`);
+
+const tools: [string, (page: Page) => Promise<unknown>][] = [
+  ["Crop again", page => pageAction(page, "recropBtn")],
+  ["Phrase marks", page => pageAction(page, "phraseEdit")],
+  ["Excluded areas", page => pageAction(page, "ocrRegionsBtn")],
+  ["A pasted photo", pastePhoto],
+  ["Whole-book recognition", page => bookAction(page, "reprocessBookBtn")],
+];
 
 test("Coming back to a book changed in another tab says so and loads the newest version", async ({ page }) => {
   const other = await twoTabs(page);
@@ -183,8 +211,7 @@ test.describe("On a laptop", () => {
   test("A check that takes too long leads to a second tap", async ({ page }) => {
     const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
     await page.locator("#thumbs .add").click();
-    // The browser forgets the tap after a while.
-    await page.evaluate(() => { Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: false, hasBeenActive: true } }); });
+    await forgetTap(page);
     await slow();
     await expect(page.locator("#pagePhotoDialog")).toBeVisible(); await expect(page.locator("#pagePhotoTitle")).toHaveText("Tilføj sider");
     await expect(page.locator("#takePagePhotoBtn")).toBeHidden();
@@ -203,6 +230,31 @@ test.describe("On a laptop", () => {
     await slow(); await expect(page.locator(".book")).toBeVisible(); await page.waitForTimeout(300);
     await expect(page.locator("#pagePhotoDialog")).toBeHidden(); expect(choosers).toEqual([]);
   });
+  test("Photos for a page that is not selected any more when the answer comes are not opened", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
+    await pageAction(page, "insertAfterBtn", 0);
+    await page.locator(".thumb > button").nth(1).click();
+    await slow(); await answers(); await page.waitForTimeout(200);
+    expect(choosers).toEqual([]); await expect(dialogs(page)).toHaveCount(0);
+    await Promise.all([page.waitForEvent("filechooser"), pageAction(page, "insertAfterBtn")]);
+  });
+  for (const forgotten of [false, true]) {
+    test(`An outdated tab shows the notice and nothing over it${forgotten ? ", also when the browser has forgotten the tap" : ""}`, async ({ page }) => {
+      const other = await twoTabs(page), choosers = await watchChoosers(page), answers = await watchAnswers(page);
+      await rename(other); if (forgotten) await forgetTap(page);
+      await page.locator("#thumbs .add").click(); await answers();
+      await expect(notice(page)).toBeVisible();
+      await expect(dialogs(page)).toHaveCount(0); expect(choosers).toEqual([]);
+      await expect(page.locator("#outdatedTitle")).toBeFocused();
+    });
+  }
+  test("Of the photos and a tool tapped later, only the tool opens", async ({ page }) => {
+    const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
+    await pageAction(page, "insertAfterBtn"); await pageAction(page, "phraseEdit");
+    await slow();
+    await expect(page.locator("#phraseEditor")).toBeVisible(); await page.waitForTimeout(200);
+    expect(choosers).toEqual([]); await expect(dialogs(page)).toHaveCount(1);
+  });
   test("Of two taps while the answer is waited for, one opens the photos", async ({ page }) => {
     const other = await twoTabs(page), choosers = await watchChoosers(page), slow = await holdStorage(other); await slow.active();
     await page.locator("#thumbs .add").click(); await page.locator("#thumbs .add").click();
@@ -210,6 +262,60 @@ test.describe("On a laptop", () => {
     await expect.poll(() => choosers.length).toBe(1);
     await page.waitForTimeout(300); expect(choosers.length).toBe(1);
   });
+});
+
+test("The photo buttons wait for the answer to the latest question", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page), buttons = page.locator("#takePagePhotoBtn, #choosePagePhotoBtn");
+  const slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "insertAfterBtn"); await expect(buttons.first()).toBeDisabled();
+  const slower = await holdStorage(other);   // Behind the first question, and before the second.
+  await comeBack(page);
+  await slow(); await slower.active(); await answers();
+  await expect(buttons.first(), "the second is not answered yet").toBeDisabled(); await expect(buttons.last()).toBeDisabled();
+  await slower();
+  await expect(buttons.first()).toBeEnabled(); await expect(buttons.last()).toBeEnabled();
+  await expect(buttons.first(), "the keyboard keeps its place").toBeFocused();
+});
+
+test("An adult who closes the photo dialog of an outdated tab before the answer comes is left in peace until they go on", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page);
+  await rename(other);
+  const slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "insertAfterBtn"); await expect(page.locator("#takePagePhotoBtn")).toBeDisabled();
+  await page.keyboard.press("Escape"); await expect(dialogs(page)).toHaveCount(0);
+  await slow(); await answers(); await page.waitForTimeout(200);
+  await expect(notice(page)).toBeHidden(); await expect(page.locator("#app")).toBeVisible();
+  await pageAction(page, "insertAfterBtn");
+  await expect(notice(page)).toBeVisible(); await expect(dialogs(page)).toHaveCount(0);
+});
+
+for (const [tool, start] of tools) {
+  test(`${tool}: an adult who has gone back to reading before the answer comes is not interrupted`, async ({ page }) => {
+    const other = await twoTabs(page), answers = await watchAnswers(page);
+    await rename(other);
+    const slow = await holdStorage(other); await slow.active();
+    await start(page); await readBook(page);
+    await slow(); await answers(); await page.waitForTimeout(200);
+    await expect(notice(page)).toBeHidden(); await expect(page.locator("#crop")).toBeHidden(); await expect(dialogs(page)).toHaveCount(0);
+    await expect(page.locator("#reader")).toBeVisible(); await expect(page.locator("body")).toHaveClass(/reading/);
+    await openWorkshop(page);
+    await expect(notice(page), "on the way back into the workshop").toBeVisible();
+  });
+}
+
+test("Of several tools tapped before the answer comes, only the last one opens", async ({ page }) => {
+  const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "recropBtn"); await pageAction(page, "ocrRegionsBtn"); await pageAction(page, "phraseEdit");
+  await slow();
+  await expect(page.locator("#phraseEditor")).toBeVisible(); await page.waitForTimeout(300);
+  await expect(dialogs(page)).toHaveCount(1); await expect(page.locator("#crop")).toBeHidden();
+});
+
+test("A tool does not open over a dialog opened before the answer comes", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "recropBtn"); await openBookOptions(page);
+  await slow(); await answers(); await page.waitForTimeout(200);
+  await expect(page.locator("#bookSettings")).toBeVisible(); await expect(page.locator("#crop")).toBeHidden();
 });
 
 test("Crop again opens nothing after the page was changed meanwhile", async ({ page }) => {
@@ -222,13 +328,6 @@ test("Crop again opens nothing after the page was changed meanwhile", async ({ p
   await expect(page.locator("#crop")).toBeVisible();
 });
 
-const tools: [string, (page: Page) => Promise<unknown>][] = [
-  ["Crop again", page => pageAction(page, "recropBtn")],
-  ["Phrase marks", page => pageAction(page, "phraseEdit")],
-  ["Excluded areas", page => pageAction(page, "ocrRegionsBtn")],
-  ["A pasted photo", pastePhoto],
-  ["Whole-book recognition", page => bookAction(page, "reprocessBookBtn")],
-];
 for (const [tool, start] of tools) {
   test(`${tool}: an outdated tab says so before the work, not after it`, async ({ page }) => {
     const other = await twoTabs(page);
