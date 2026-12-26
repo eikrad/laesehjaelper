@@ -12,13 +12,14 @@ import { e2eCoverage } from "./coverage-options";
 export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void; outdated: boolean; outdatedCheck: void }>({
   /**
    * Whether the notice that a book was changed in another tab may come up (#285). With one tab it never may: a
-   * test that shows it there has found an adult being told off for their own change. `test.use({ outdated: true })` for a file, the tag
-   * "@outdated" for one test.
+   * test that shows it there has found an adult being told off for their own change. The tag "@outdated" allows it for
+   * one test, `test.use({ outdated: true })` for those tests of a file that open a second tab.
    */
   outdated: [false, { option: true }],
   outdatedCheck: [async ({ page, outdated }, use, info) => {
     const mark = "The notice about another tab came up", seen: string[] = [];
-    if (!outdated && !info.tags.includes("@outdated")) {
+    let tabs = 1; page.context().on("page", () => { tabs++; });
+    if (!info.tags.includes("@outdated")) {
       page.on("console", m => { if (m.text() === mark) seen.push(page.url()); });
       await page.addInitScript(mark => document.addEventListener("DOMContentLoaded", () => {
         const notice = document.getElementById("outdated");
@@ -26,7 +27,7 @@ export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSup
       }), mark);
     }
     await use();
-    expect(seen, mark).toEqual([]);
+    if (!outdated || tabs === 1) expect(seen, mark).toEqual([]);
   }, { auto: true }],
   /**
    * Whether file inputs support `capture`, as on phones and tablets (#270). The tests run in desktop

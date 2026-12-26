@@ -178,19 +178,23 @@ test("Recognising the whole book in an outdated tab replaces nothing, and stops"
   expect(await contentOf(page)).toEqual(newest);
 });
 
-test("Pages recognised again before the other tab changed the book stay", async ({ page }) => {
-  await heldRecognition(page);
-  const other = await twoTabs(page, 2, [{ manualEdits: false }, { manualEdits: false }]);
-  // The second page waits for a text of its own.
-  await page.evaluate(() => { Object.assign(window, { pass: 0 }); });
+test("Pages recognised again before the other tab changed the book stay, and the rest is not replaced", async ({ page }) => {
+  // Every page is read twice; the second page waits.
+  await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: `
+    let passes = 0; const held = new Promise(resolve => { window.releaseRecognition = resolve; });
+    window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, recognize: async () => {
+      if (++passes > 2) { window.recognising = true; await held; }
+      return { data: { text: "Ny original tekst.", blocks: null } };
+    } }) };
+  ` }));
+  const other = await twoTabs(page, 2, [{ manualEdits: false }, { manualEdits: false }]), before = (await storedRows(page)).rows[second].text;
   await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart"); await recognising(page);
-  await finishRecognition(page, "Ny original tekst.");
-  await expect(page.locator("#batchProgress")).toContainText("2 lykkedes");
-  expect(Object.values((await storedRows(page)).rows).map(r => r.text)).toEqual(["Ny original tekst.", "Ny original tekst."]);
-  await page.click("#batchClose");
-  await other.fill("#bookTitle", "For sent");
-  await expect(notice(other), "now the other tab is the outdated one").toBeVisible();
-  expect((await storedRows(page)).book!.title).toBe("Prøvebog");
+  await expect.poll(() => textOf(page, first)).toBe("Ny original tekst.");
+  await other.reload(); await rename(other);   // It has the first page's new text, and changes the book from there.
+  await finishRecognition(page, "");
+  await expect(page.locator("#outdatedTitle")).toBeFocused();
+  const { book, rows } = await storedRows(page);
+  expect([book!.title, rows[first].text, rows[second].text]).toEqual(["Fra den anden fane", "Ny original tekst.", before]);
 });
 
 for (const field of ["bookTitle", "finishTitle"] as const) {
@@ -653,24 +657,41 @@ test("A page still in recognition here shows the other tab's text after loading"
   expect(await textOf(page, second)).toBe("Rettet i den anden fane.");
 });
 
-test("Cleaning up a deleted page fails, and the other tab has brought it back: its text stays, and so does what was typed here", async ({ page }) => {
-  await openRecognisedBook(page, [photo, photo]);
-  await checkText(page);
-  await failWrites(page, "pages", ["delete"]);
-  await page.fill("#text", "Rettet før sletning."); await allSaved(page);
-  await pageAction(page, "deletePageBtn", 0); await allSaved(page);
-  const other = await otherTab(page); await openWorkshop(other);
-  await other.click("#toastAction");
-  await correct(other, "Rettet efter fortryd.");
-  await expect(page.locator("#toastAction")).toBeHidden({ timeout: 15_000 });
-  await storageWorks(page);
-  await page.fill("#bookTitle", "Skrevet her");
-  await expect(notice(page)).toBeVisible();
-  const { book, rows } = await storedRows(page);
-  expect([book!.title, book!.pageIds, rows[first].text, rows[first].deleted]).toEqual(["Prøvebog", [first, second], "Rettet efter fortryd.", undefined]);
-  await loadNewest(page);
-  await expect(page.locator(".thumb")).toHaveCount(2);
-});
+for (const how of ["cannot begin", "is given up"] as const) {
+  test(`A page is brought back in the other tab and cleaning up after its deletion here ${how}: its correction and what was typed here both stay`, async ({ page }) => {
+    await openRecognisedBook(page, [photo, photo]);
+    await openReadingSetup(page); await page.click('#togetherSet [data-v="an"]'); await page.click("#setClose");
+    await openWorkshop(page);
+    await page.click("#togetherBtn"); await page.click("#ownQBtn"); await page.fill("#ownQ", "Hvem sover?");   // Typed, not saved.
+    await pageAction(page, "deletePageBtn", 0);
+    await expect.poll(async () => !!(await storedRows(page)).rows[first].deleted).toBe(true);
+    const other = await otherTab(page); await openWorkshop(other);
+    await other.click("#toastAction");
+    await correct(other, "Rettet efter fortryd.");
+    const newest = await contentOf(page);
+    // Neither can the page be removed, nor can this tab find out what has become of it.
+    await page.evaluate(how => {
+      const transaction = IDBDatabase.prototype.transaction, refused: string[] = [];
+      IDBDatabase.prototype.transaction = function (...args) {
+        const mode = args[1] ?? "readonly"; refused.push(mode);
+        if (refused.length === 2) IDBDatabase.prototype.transaction = transaction;
+        if (mode === "readonly" || how === "cannot begin") throw new DOMException("The device does not answer.", "UnknownError");
+        const tx = transaction.apply(this, args); queueMicrotask(() => tx.abort()); return tx;
+      };
+      Object.assign(window, { refused });
+    }, how);
+    await expect(page.locator("#toastAction"), "the time to undo is over").toBeHidden({ timeout: 15_000 });
+    await expect.poll(() => page.evaluate(() => (window as unknown as { refused: string[] }).refused)).toEqual(["readwrite", "readonly"]);
+    expect(await asksBeforeLeaving(page), "the question would be lost with the tab").toBe(true);
+    await goShelf(page);
+    await expect(page.locator(".book .unsaved")).toHaveText("Ikke gemt");
+    await page.locator(".book").click();
+    await expect(page.getByLabel("Eget spørgsmål"), "without a page number: here it was deleted").toHaveValue("Hvem sover?");
+    expect(await contentOf(page)).toEqual(newest);
+    await loadNewest(page);
+    await openWorkshop(page); await expect(page.locator(".thumb")).toHaveCount(2); await allSaved(page);
+  });
+}
 
 // ---------- Where the book opens ----------
 const place = async (page: Page) => { const { book } = await storedRows(page); return book!.pageIds[book!.lastPage]; };
