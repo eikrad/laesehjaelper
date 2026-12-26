@@ -157,6 +157,23 @@ test("Automatic page detection straightens the stored original without visiting 
   await expect(page.locator("#cropPoly")).toHaveAttribute("d", /Q/);
 });
 
+test("A page the whole-book recognition cut out again is shown from its file when no other picture can be made", async ({ page }) => {
+  await fakeRecognition(page); await seedBatch(page, "foto-curved-auto.jpg"); await checkText(page);
+  const shown = () => page.locator("#origImg").evaluate((img: HTMLImageElement) => [img.src, img.naturalWidth] as const);
+  const [before] = await shown();
+  await page.evaluate(() => {
+    const { toDataURL } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) { if (args[1] === 0.88) throw new Error("No memory"); return toDataURL.apply(this, args); };
+  });
+  await bookAction(page, "reprocessBookBtn"); await page.locator("#batchDetect").check(); await page.click("#batchStart");
+  await expect(page.locator("#batchProgress")).toContainText("1 succeeded · 0 failed", { timeout: 10000 });
+  await page.click("#batchClose");
+  await expect(page.locator("#text")).toHaveValue("Ny original tekst.");
+  const read = await page.evaluate(() => (window as unknown as { batchCalls: { width: number }[] }).batchCalls[0].width);
+  await expect.poll(async () => (await shown())[1], "the page as it was read").toBe(read);
+  expect((await shown())[0]).not.toBe(before);
+});
+
 test("Automatic detection keeps the existing crop when no page is found", async ({ page }) => {
   await fakeRecognition(page); await seedBatch(page, "blank");
   const before = await storedPages(page);
