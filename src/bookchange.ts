@@ -40,7 +40,7 @@ export interface BookRow extends Fields {
 /** The fields of a page that hold pictures. */
 export const PICTURES = ["inputBlob", "photoBlob", "cleanBlob"] as const;
 /** What a recognition makes. These fields belong together: a text fits only the background it was removed from. */
-const RESULT: ReadonlySet<string> = new Set(["status", "text", "rawText", "paras", "workW", "workH", "manualEdits", "cleanBlob"]);
+export const RESULT: ReadonlySet<string> = new Set(["status", "text", "rawText", "paras", "workW", "workH", "manualEdits", "cleanBlob"]);
 
 /** A page as it was when saving was asked for. */
 export interface PageChange {

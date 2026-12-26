@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, fixture, fresh, goShelf, holdEncoding, lineRecognition, openBookOptions, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storedRows } from "./helpers";
+import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, fixture, fresh, goShelf, holdEncoding, holdStorage, lineRecognition, openBookOptions, openReadingSetup, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storedRows } from "./helpers";
 
 // A picture the browser cannot prepare (#285): of the photo, of the page cut out of it, or the page without its text.
 // The page on the device is never replaced by one without a picture it should have, and the adult hears why it waits.
@@ -218,6 +218,55 @@ test("Reading a page again without room for its cleaned background keeps the tex
   await page.reload(); await openWorkshop(page); await expect(pageBoxes(page).first()).toBeVisible();
   expect(await result(page)).toEqual(before);
 });
+
+/** What belongs together of a stored page: the background, by its bytes, and the boxes that lie on it. */
+const together = (page: Page, id = first) => page.evaluate(async id => {
+  const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+  const r = db.transaction("pages").objectStore("pages").get(id);
+  await new Promise<void>(resolve => { r.onsuccess = () => resolve(); }); db.close();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await (r.result.cleanBlob as Blob).arrayBuffer()));
+  return { background: [...digest].join(), boxes: (r.result.paras as { bbox: object }[]).map(p => p.bbox), size: [r.result.workW, r.result.workH] };
+}, id);
+/** The same of the page on screen. */
+const shownTogether = async (page: Page) => ({
+  background: await page.locator("#reader .pageview > img").evaluate(async img => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await (await fetch((img as HTMLImageElement).src)).arrayBuffer()))].join()),
+  boxes: await pageBoxes(page).count(),
+});
+
+for (const step of ["corrects it", "finds it right", "asks a question about it", "has it read once more"] as const) {
+  test(`When another tab was first and this one keeps the earlier text, an adult who ${step} never gets the other tab's background under it`, { tag: "@outdated" }, async ({ page }) => {
+    const readOn = await lineRecognition(page, "En ny prøveside", true);
+    await openRecognisedBook(page, [photo]);
+    if (step === "asks a question about it") { await openReadingSetup(page); await page.click('#togetherSet [data-v="an"]'); await page.click("#setClose"); }
+    await openWorkshop(page);
+    const own = await together(page); expect(own.boxes.length).toBeGreaterThan(1);
+    await pageAction(page, "reocrBtn");
+    await expect.poll(async () => (await row(page, first)).status).toBe("wait"); await allSaved(page);
+    const other = await page.context().newPage(); await lineRecognition(other, "Winner"); await other.goto(page.url());
+    await expect.poll(async () => (await row(page, first)).text).toBe("Winner"); await allSaved(other);
+    const theirs = await together(page);
+    expect(theirs.boxes).toHaveLength(1); expect(theirs.background).not.toBe(own.background);
+    const slow = await holdStorage(other); await slow.active();
+    const encoding = await failPicture(page, "page", "nothing", 1);
+    await readOn(); await encoding.failed();
+    await expect(pageBoxes(page), "this tab shows the earlier text").toHaveCount(own.boxes.length);
+    // Its result is on its way and has not been told yet that it is too late.
+    if (step === "has it read once more") {
+      const again = await failPicture(page, "page", "nothing"); await pageAction(page, "reocrBtn"); await again.failed();
+      await expect(pageBoxes(page)).toHaveCount(own.boxes.length);
+    } else if (step === "asks a question about it") { await page.click("#togetherBtn"); await page.click("#ownQBtn"); await page.fill("#ownQ", "Hvem sover?"); await page.click("#ownQSave"); } else {
+      await checkText(page);
+      if (step === "corrects it") await page.locator("#text").pressSequentially("X"); else { await expect(page.locator("#checkNext")).toBeVisible(); await page.waitForTimeout(600); await page.click("#checkNext"); }
+    }
+    await slow(); await allSaved(page);
+    if (step === "finds it right") await expect.poll(async () => (await row(page, first)).checked).toBe(true);
+    expect(await together(page)).toEqual(own);
+    expect((await row(page, first)).text).not.toContain("Winner");
+    await page.reload(); await openWorkshop(page);
+    await expect(pageBoxes(page)).toHaveCount(own.boxes.length);
+    expect([await together(page), await shownTogether(page)]).toEqual([own, { background: own.background, boxes: own.boxes.length }]);
+  });
+}
 
 test("The page can be read again once there is room", async ({ page }) => {
   await lineRecognition(page, "En ny prøveside");

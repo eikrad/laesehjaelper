@@ -204,16 +204,19 @@ class Run {
       case "recognise": {
         const next = tab.pages.find(p => p.data.status === "wait"), work = `result ${n}`;
         if (!next) return;
-        next.data = { ...next.data, status: "done", text: `recognised ${n}`, workW: work }; next.clean = { drawn: work };
-        save(`result ${next.id} ${n}`, { pages: tab.change(next, { result: true }) }); return;
+        // Without a new background, what the page had before is its result.
+        const kept = next.data.workW !== null && once(2);
+        if (kept) { count("result kept"); next.data = { ...next.data, status: "done" }; } else { next.data = { ...next.data, status: "done", text: `recognised ${n}`, workW: work }; next.clean = { drawn: work }; }
+        save(`result ${next.id} ${kept ? "as it was" : n}`, { pages: tab.change(next, { result: true }) }); return;
       }
       case "photo": case "restart": {
-        touched(); page.checked = false; page.clean = null;
-        page.data = { ...page.data, status: "wait", text: "", workW: null, recognition: `recognition ${n}` };
+        touched(); page.checked = false;
+        page.data = { ...page.data, status: "wait", recognition: `recognition ${n}` };
         const details = new Map<string, { value: string; page: string }>();
         if (once(2)) { tab.lang = `language ${n}`; details.set("lang", { value: tab.lang, page: page.id }); }
         const photo = once(2);
-        if (photo) page.input = { drawn: `photo ${n}` };
+        // Only what was read of the same photo stays until there is something in its place.
+        if (photo) { page.input = { drawn: `photo ${n}` }; page.clean = null; Object.assign(page.data, { text: "", workW: null }); }
         save(`restart ${page.id}${photo ? " with a photo" : ""}`, { pages: tab.change(page), details, ...(photo ? { covers: new Map([[page.id, `cover photo ${n}`]]) } : {}) }); return;
       }
       case "check": {
@@ -365,6 +368,6 @@ it("whatever two tabs do, no newer work is replaced and nothing is lost without 
     }
   } finally { device.fault = () => null; }
   if (process.env.RANDOM_COUNTS) console.log(Object.fromEntries([...seen].sort()));
-  for (const what of ["photo not ready", "ask refused", "ask saved", "content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
+  for (const what of ["result kept", "photo not ready", "ask refused", "ask saved", "content", "filled", "purged", "checked", "replaced", "cover", "opened again", "open refused", "open failed", "result adopted", "result kept on screen", "compared with the screen", "text stored", "text kept", "check unsaved", "replace unsaved", "replace skipped", "Undo after opening", "remove saved", "loaded", "order stored", "retry unsaved"])
     expect(seen.get(what) ?? 0, what).toBeGreaterThan(5);
 });

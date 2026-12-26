@@ -331,6 +331,68 @@ describe("two tabs recognise the same page", () => {
     expect([await crop, await check]).toEqual(["saved", "saved"]);
   });
 
+  // Read again, a page keeps the text and background it has until there are others. Should there be none, they are its result.
+  describe("and one of them could only keep what the page had before", () => {
+    const paras = (name: string) => [{ raw: name }];
+    async function readAgain(finished = true) {
+      const b = await book("P", "Q"), a = tab(), other = tab(), P = b.page("P"), { session: mine, view } = await a.open(b.id), row = view.rows.get(P)!;
+      const pictures = { inputBlob: row.inputBlob as Blob, cleanBlob: row.cleanBlob as Blob };
+      const keeps = (status: string, recognition: string, more: object = {}, change: object = {}) => ({ data: { status, recognition, text: "stored P", paras: paras("P"), ...more }, pictures, ...change });
+      await mine.save(edit(P, keeps("wait", "r2")));
+      const theirs = await other.session(b.id), win = () => theirs.save(edit(P, pageChange("text B", { result: true, pictures: { cleanBlob: canvas("background B") } }, { recognition: "r2", paras: paras("B") })));
+      if (finished) await win();
+      return { b, a, other, P, mine, keeps, win, late: () => mine.save(edit(P, keeps("done", "r2", {}, { result: true }))) };
+    }
+
+    it.each(["a check", "a correction", "a queued correction", "a question", "a correction that failed at first"])("%s of it stays on its own background", async what => {
+      const { b, mine, P, keeps, late } = await readAgain();
+      const change = what === "a question" ? keeps("done", "r2", { question: "Who?" }) : what === "a check" ? keeps("done", "r2") : keeps("done", "r2", { text: "corrected P" });
+      if (what === "a queued correction") await Promise.all([late(), mine.save(edit(P, change))]);
+      else {
+        await late();
+        if (what === "a check") expect(await mine.commit(P, { ...change, check: true })).toBe("saved");
+        else if (what === "a correction that failed at first") { expect(await failing("no new data", () => mine.save(edit(P, change)))).toBe("unsaved"); expect(await mine.retry()).toBe("saved"); }
+        else await mine.save(edit(P, change));
+      }
+      expect(await pictures(b)).toEqual([what === "a check" || what === "a question" ? "stored P" : "corrected P", "background P", paras("P")]);
+      expect((await b.row("P"))?.checked).toBe(what === "a check" ? true : undefined);
+    });
+
+    it.each(["before the late result is reported", "after it"])("reading it once more %s keeps them together", async when => {
+      const { b, a, other, mine, P, keeps, late } = await readAgain();
+      const again = () => mine.save(edit(P, keeps("wait", "r3")));
+      if (when === "after it") { await late(); await again(); } else { await Promise.all([late(), again()]); expect(a.told.newer, "their page is read anew").toEqual([]); }
+      expect((await pictures(b)).slice(1), "while it waits").toEqual(["background P", paras("P")]);
+      // This time nobody else is first, and it can only keep them again.
+      await mine.save(edit(P, keeps("done", "r3", {}, { result: true })));
+      expect(await pictures(b)).toEqual(["stored P", "background P", paras("P")]);
+      expect((await other.sessions.open(b.id)).state).toBe("open");
+    });
+
+    it("a correction asked for before the other tab was first stays on its own background as well", async () => {
+      const { b, a, mine, P, keeps, win, late } = await readAgain(false);
+      a.encoder.close();
+      const slow = mine.save(edit(b.page("Q"), pageChange("stored Q", { pictures: { inputBlob: canvas("slow") } }))), both = [late(), mine.save(edit(P, keeps("done", "r2", { text: "corrected P" })))];
+      await win(); a.encoder.open(); await Promise.all([slow, ...both]);
+      expect(await pictures(b)).toEqual(["corrected P", "background P", paras("P")]);
+    });
+
+    it("once the other tab's result is shown, a change of it needs no new picture", async () => {
+      const { b, a, mine, P, late } = await readAgain();
+      await late();
+      const [row] = a.told.newer, made = a.encoder.reached;
+      await mine.save(edit(P, { data: { status: "done", recognition: "r2", text: "corrected B", paras: row.paras }, pictures: { inputBlob: row.inputBlob as Blob, cleanBlob: row.cleanBlob as Blob } }));
+      expect([await pictures(b), a.encoder.reached]).toEqual([["corrected B", "background B", paras("B")], made]);
+    });
+
+    it("opened while it waits, the page still has its own background to go back to", async () => {
+      const { b, P, win } = await readAgain(false), c = tab(), { session: third, view } = await c.open(b.id), { status: _wait, bookId: _book, id: _id, inputBlob, cleanBlob, ...data } = view.rows.get(P)!;
+      await win();
+      await third.save(edit(P, { data: { ...data, status: "done" }, pictures: { inputBlob: inputBlob as Blob, cleanBlob: cleanBlob as Blob } }));
+      expect(await pictures(b)).toEqual(["stored P", "background P", paras("P")]);
+    });
+  });
+
   it("a page brought back while it still waited here keeps the other tab's result", async () => {
     const b = await book("P?", "Q"), a = tab(), other = tab(), [P, Q] = b.ids, mark = newMark(), mine = await a.session(b.id);
     await mine.save(marks(P, null, mark, [Q]));
