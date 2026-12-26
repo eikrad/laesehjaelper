@@ -2607,14 +2607,21 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   async function reprocessBook(include: boolean, detect: boolean) {
     const owner = session;
     if (!owner) return;
-    await askVersion(owner);   // It would read page after page in vain.
-    if (session !== owner) return;
+    // The pages as they are now, when the adult starts it: what they change from here on is newer than what is read.
     const selected = planRecognition(batchCandidates(), include).pages.map(({ pg }) => {
       const { checked } = pg, same = recognitionGuard(pg, () => !isRemoved(pg));
       // `same`: nothing of the page has changed since. Only a page that is still in the open book is replaced.
       return { pg, same, number: pages.indexOf(pg) + 1, current: () => session === owner && pages.includes(pg) && pg.checked === checked && same() };
     });
     const finished = owner.begin();   // Nothing of it is stored before a page is done, but it is lost with the tab.
+    try {
+      await askVersion(owner, () => !bookRecognition.cancelled);   // It would read page after page in vain.
+      if (session === owner && !isDeleting(owner.bookId)) await readPages(owner, selected, detect);
+    } finally { finished(); }
+  }
+  /** A page of the book to be read again. `same`: nothing of it has changed since. `current`: and it is still in the open book. */
+  interface RecognitionJob { pg: Page; number: number; same: () => boolean; current: () => boolean }
+  async function readPages(owner: Session, selected: RecognitionJob[], detect: boolean) {
     await runRecognitionBatch(selected, {
       cancelled: () => { if (session !== owner) bookRecognition.cancelled = true; return bookRecognition.cancelled; },
       progress: state => bookRecognition.progress(state),
@@ -2673,7 +2680,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
         bookRecognition.result(job.number, outcome, fallback);
         return outcome;
       },
-    }).finally(finished);
+    });
   }
 
   // ---------- Text recognition ----------

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import fs from "node:fs";
-import { pageAction, bookAction, checkText, failEncoding, failWrites, fixture, fresh, openRecognisedBook, openWorkshop, setUiLanguage, storageWorks, storedPages } from "./helpers";
+import { allSaved, asksBeforeLeaving, pageAction, bookAction, checkText, failEncoding, failWrites, fixture, fresh, holdStorage, openRecognisedBook, openWorkshop, otherTab, setUiLanguage, storageWorks, storedPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 
@@ -227,6 +227,57 @@ for (const action of ["edit", "delete"] as const) {
     await other.close();
   });
 }
+
+/** Every text this tab writes for a page from now on, also one that is written over later. */
+async function watchTexts(page: import("@playwright/test").Page, id: string) {
+  await page.evaluate(id => {
+    const { put } = IDBObjectStore.prototype, written: string[] = [];
+    IDBObjectStore.prototype.put = function (value, ...key) { if (value.id === id) written.push(value.text); return put.call(this, value, ...key); };
+    Object.assign(window, { written });
+  }, id);
+  return () => page.evaluate(() => (window as unknown as { written: string[] }).written);
+}
+const pagesRead = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { batchCalls?: unknown[] }).batchCalls?.length ?? 0);
+
+for (const change of ["correction", "moved text box"] as const) {
+  test(`A ${change} made while a starting book job still asks for the version is not overwritten`, async ({ page }) => {
+    await fakeRecognition(page); await seedBatch(page);
+    const other = await otherTab(page); await openWorkshop(page);
+    const before = (await storedPages(page)).map(p => p.text), written = await watchTexts(page, "recognised-0");
+    await bookAction(page, "reprocessBookBtn"); await page.locator("#batchIncludeManual").check();
+    const slow = await holdStorage(other); await slow.active();
+    expect(await asksBeforeLeaving(page)).toBe(false);
+    await page.click("#batchStart");
+    expect.soft(await asksBeforeLeaving(page), "the work would be lost with the tab from here on").toBe(true);
+    await page.click("#batchClose");
+    if (change === "correction") { await checkText(page); await page.fill("#text", "Adult newer correction"); } else {
+      await pageAction(page, "moveBtn"); await expect(page.locator("#reader .grip").first()).toBeVisible();
+      const at = (await page.locator("#reader .tbox").first().boundingBox())!;
+      await page.mouse.move(at.x + 20, at.y + 10); await page.mouse.down(); await page.mouse.move(at.x + 50, at.y + 40, { steps: 4 }); await page.mouse.up();
+    }
+    await slow();
+    await expect(page.locator("#batchNotice")).toContainText("2 succeeded · 0 failed · 1 changed or deleted", { timeout: 10_000 });
+    await allSaved(page);
+    const expected = change === "correction" ? "Adult newer correction" : before[0];
+    expect((await written()).filter(text => text !== expected), "nothing else was ever stored for it").toEqual([]);
+    await page.reload(); await openWorkshop(page);
+    expect((await storedPages(page)).slice(0, 3).map(p => p.text)).toEqual([expected, "Ny original tekst.", "Ny original tekst."]);
+    await expect(page.locator("#reader")).toContainText(change === "correction" ? "Adult newer correction" : "Søren");
+  });
+}
+
+test("A book job cancelled while it still asks for the version reads no page", async ({ page }) => {
+  await fakeRecognition(page); await seedBatch(page);
+  const other = await otherTab(page), before = await storedPages(page);
+  await bookAction(page, "reprocessBookBtn");
+  const slow = await holdStorage(other); await slow.active();
+  await page.click("#batchStart"); await page.click("#batchCancel");
+  await slow();
+  await expect(page.locator("#batchProgress")).toContainText("0 succeeded · 0 failed · 0 changed or deleted", { timeout: 10_000 });
+  await expect(page.locator("#batchStart")).toBeVisible();
+  await allSaved(page);   // Every way out ends the protection.
+  expect([await pagesRead(page), await storedPages(page)]).toEqual([0, before]);
+});
 
 test("A page edited before its turn is skipped while other eligible pages continue", async ({ page }) => {
   await fakeRecognition(page, 0, true); await seedBatch(page);
