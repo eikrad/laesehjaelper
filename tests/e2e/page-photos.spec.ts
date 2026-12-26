@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { checkText, fixture, fresh, goShelf, holdStorage, openRecognisedBook, openWorkshop, pageAction, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
+import { checkText, fixture, fresh, goShelf, holdStorage, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -364,6 +364,88 @@ test("The last accepted photo is stored although showing it fails", async ({ pag
   await page.click("#cropWhole");
   await expect(page.locator("#toast")).toHaveText("Nothing can be drawn");
   await expect.poll(async () => (await storedPages(page)).map(p => p.photo)).toEqual([true, true]);
+});
+
+/** The browser cannot make the small picture for the shelf, while everything larger works. Returns how often it was tried. */
+async function failCovers(page: Page, how: "no canvas" | "nothing drawn" | "no picture") {
+  await page.evaluate(how => {
+    const small = (c: HTMLCanvasElement) => Math.max(c.width, c.height) === 240, state = { failed: 0 };
+    const fail = () => { state.failed++; return new Error("No memory"); };
+    const { getContext, toDataURL } = HTMLCanvasElement.prototype, { drawImage } = CanvasRenderingContext2D.prototype;
+    if (how === "no canvas") Object.assign(HTMLCanvasElement.prototype, { getContext(this: HTMLCanvasElement, ...args: unknown[]) { if (small(this)) { fail(); return null; } return (getContext as (...a: unknown[]) => unknown).apply(this, args); } });
+    if (how === "nothing drawn") Object.assign(CanvasRenderingContext2D.prototype, { drawImage(this: CanvasRenderingContext2D, ...args: unknown[]) { if (small(this.canvas)) throw fail(); (drawImage as (...a: unknown[]) => void).apply(this, args); } });
+    if (how === "no picture") HTMLCanvasElement.prototype.toDataURL = function (...args) { if (small(this)) throw fail(); return toDataURL.apply(this, args); };
+    Object.assign(window, { covers: state });
+  }, how);
+  return () => page.evaluate(() => (window as unknown as { covers: { failed: number } }).covers.failed);
+}
+for (const how of ["no canvas", "nothing drawn", "no picture"] as const) {
+  test(`A replaced first page is stored although its picture for the shelf cannot be made (${how})`, async ({ page }) => {
+    const errors = pageErrors(page);
+    await quickRecognition(page);
+    await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]); await openWorkshop(page);
+    const before = (await storedRows(page)).rows["recognised-0"], failed = await failCovers(page, how);
+    await choosePhoto(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+    await expect.poll(async () => (await storedRows(page)).rows["recognised-0"].text).toBe("Teksten på det nye billede.");
+    const after = (await storedRows(page)).rows["recognised-0"];
+    expect([after.photoBlob, after.inputBlob].every(size => !!size && ![before.photoBlob, before.inputBlob].includes(size)), "the new pictures").toBe(true);
+    expect(await failed()).toBeGreaterThan(0);
+    await page.reload(); await openWorkshop(page); await checkText(page);
+    await expect(page.locator("#text")).toHaveValue("Teksten på det nye billede.");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("New first pages, their order and their deletion are stored although no picture for the shelf can be made", async ({ page }) => {
+  const errors = pageErrors(page), list = async () => (await storedRows(page)).book!.pageIds;
+  await quickRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]); await openWorkshop(page);
+  const failed = await failCovers(page, "no canvas");
+  await choosePhoto(page, "#insertBeforeBtn", ["foto-bord.jpg"]);
+  await expect.poll(list).toEqual([expect.any(String), "recognised-0", "recognised-1"]);
+  const [added] = await list();
+  await expect.poll(async () => (await storedRows(page)).rows[added]?.text).toBe("Teksten på det nye billede.");
+  let tried = await failed();
+  await pageAction(page, "pageLaterBtn", 0); await expect.poll(list).toEqual(["recognised-0", added, "recognised-1"]);
+  await pageAction(page, "pageEarlierBtn", 1); await expect.poll(list).toEqual([added, "recognised-0", "recognised-1"]);
+  expect(await failed()).toBeGreaterThan(tried); tried = await failed();
+  await pageAction(page, "deletePageBtn", 2); await expect.poll(list).toEqual([added, "recognised-0"]);
+  expect(await failed()).toBeGreaterThan(tried);
+  expect(errors).toEqual([]);
+});
+
+test("A photo there is no room to load says so, and another one can be tried", async ({ page }) => {
+  const errors = pageErrors(page);
+  await openRecognisedBook(page, ["side-da.jpg"]); await openWorkshop(page);
+  await page.evaluate(() => { const { getContext } = HTMLCanvasElement.prototype; HTMLCanvasElement.prototype.getContext = (() => { HTMLCanvasElement.prototype.getContext = getContext; return null; }) as never; });
+  await pickPhotos(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+  await expect(page.locator("#toast")).toHaveText("Billedet kunne ikke åbnes.");
+  await expect(page.locator("#crop")).toBeHidden();
+  await pickPhotos(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+  await expect(page.locator("#crop")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("A book whose pictures cannot be shown stays on the shelf, with a message, and opens the next time", async ({ page }) => {
+  const errors = pageErrors(page);
+  await openRecognisedBook(page, ["side-da.jpg"]); await goShelf(page); await page.reload();
+  await page.evaluate(() => { const { createObjectURL } = URL; URL.createObjectURL = () => { URL.createObjectURL = createObjectURL; throw new Error("No memory"); }; });
+  await page.locator(".book").click();
+  await expect(page.locator("#notices")).toHaveText("Bogen kunne ikke hentes. Prøv igen.");
+  await expect(page.locator("#start")).toBeVisible();
+  await page.locator(".book").click();
+  await expect(page.locator("#reader")).toContainText("Pindsvinet");
+  expect(errors).toEqual([]);
+});
+
+test("Deleting a page and bringing it back are stored although the page list cannot be drawn", async ({ page }) => {
+  await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]); await openWorkshop(page);
+  const stored = async () => { const { book, rows } = await storedRows(page); return [book!.pageIds, !!rows["recognised-0"].deleted]; };
+  await page.evaluate(() => { Object.assign(Element.prototype, { scrollTo() { throw new Error("Nothing can be drawn"); } }); });
+  await pageAction(page, "deletePageBtn", 0);
+  await expect.poll(stored).toEqual([["recognised-1"], true]);
+  await page.click("#toastAction");
+  await expect.poll(stored).toEqual([["recognised-0", "recognised-1"], false]);
 });
 
 test("A cleaned background that cannot be prepared costs neither the recognised text nor the photo", async ({ page }) => {
