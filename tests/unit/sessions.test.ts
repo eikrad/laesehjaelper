@@ -416,6 +416,14 @@ describe("two tabs recognise the same page", () => {
     expect(fresh.session.revision).toBe(revision);
   });
 
+  it("the photo and crop of a page that waits are the device's as well", async () => {
+    const b = await book("P?"), a = tab(), P = b.page("P"), mine = await a.session(b.id), crop = canvas("new crop"), photoBlob = canvas("new photo");
+    const waits = () => mine.save(edit(P, pageChange("", { pictures: { inputBlob: crop, photoBlob } }, { status: "wait" })));
+    await waits();
+    const { revision } = mine;
+    expect([await waits(), mine.revision]).toEqual(["saved", revision]);
+  });
+
   it("a picture is made once, however often storing it fails, and an encoder's error only makes it wait", async () => {
     const b = await book("P"), a = tab(), P = b.page("P"), mine = await a.session(b.id);
     a.encoder.fails = true;

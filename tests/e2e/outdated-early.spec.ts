@@ -352,6 +352,27 @@ test("Whole-book recognition asks again when it starts, and reads no page in vai
   await expect(page.locator("#batchNotice")).toBeEmpty();
 });
 
+test("Whole-book recognition cancelled before the answer comes ends without the notice", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page);
+  await bookAction(page, "reprocessBookBtn"); await answers(); await page.locator("#batchIncludeManual").check();
+  await rename(other);
+  const slow = await holdStorage(other); await slow.active();
+  await page.click("#batchStart"); await page.click("#batchCancel");
+  await slow(); await answers();
+  await expect(page.locator("#batchStart")).toBeVisible(); await expect(page.locator("#bookRecognition")).toBeVisible();
+  await expect(notice(page)).toBeHidden();
+});
+
+test("No tool opens over a book that is being deleted when the answer comes", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "recropBtn");
+  await bookAction(page, "delBookBtn"); await page.click("#delBookBtn");
+  const later = await holdStorage(other);   // Between the answer and the deletion, or after both.
+  await slow(); await answers(); await page.waitForTimeout(200);
+  await expect(page.locator("#crop")).toBeHidden();
+  await later(); await expect(page.locator("#start")).toBeVisible();
+});
+
 test("An open dialog is not taken away on return; the notice comes once it is closed", async ({ page }) => {
   const other = await twoTabs(page);
   await pageAction(page, "phraseEdit"); await expect(page.locator("#phraseEditor")).toBeVisible();
