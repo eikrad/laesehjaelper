@@ -929,8 +929,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
    * something else, open a dialog, go elsewhere or, if it is about the selected page, select another one.
    */
   function newRequest(aboutPage = true): () => boolean {
-    const mine = ++requests, ticket = nav.current(), page = pages[cur], openDialog = () => document.querySelector("dialog:modal"), dialog = openDialog();
-    return () => mine === requests && nav.isCurrent(ticket) && (!aboutPage || pages[cur] === page) && openDialog() === dialog;
+    const mine = ++requests, ticket = nav.current(), page = pages[cur], open = document.querySelector("dialog:modal");
+    const opened = () => { const now = document.querySelector("dialog:modal"); return !!now && now !== open; };
+    return () => mine === requests && nav.isCurrent(ticket) && (!aboutPage || pages[cur] === page) && !opened();
   }
   /** Open something after asking, if the adult still wants it then. */
   async function whenCurrent(action: () => void, aboutPage = true) {
