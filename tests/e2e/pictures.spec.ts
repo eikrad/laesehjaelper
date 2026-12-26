@@ -1,6 +1,7 @@
+import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, fixture, fresh, goShelf, holdEncoding, holdStorage, lineRecognition, openBookOptions, openReadingSetup, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storedRows } from "./helpers";
+import { acceptFoundPage, allSaved, bookAction, checkText, encodingGoesOn, failPicture, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, lineRecognition, openBookOptions, openReadingSetup, openRecognisedBook, openWorkshop, otherTab, pageAction, readBook, storageWorks, storedRows } from "./helpers";
 
 // A picture the browser cannot prepare (#285): of the photo, of the page cut out of it, or the page without its text.
 // The page on the device is never replaced by one without a picture it should have, and the adult hears why it waits.
@@ -105,6 +106,40 @@ for (const undone of [false, true]) {
     if (undone) expect((await row(page, first)).inputBlob).not.toBe(before.inputBlob);
   });
 }
+
+const waitsFor = (n: number) => `Billedet til side ${n} kunne ikke gemmes endnu. Tryk på „Gem igen“.`;
+test("What is said about a photo that waits follows its page when pages are moved or added, and goes with it", async ({ page }) => {
+  await quickRecognition(page);
+  await openRecognisedBook(page, [photo, photo, photo]); await openWorkshop(page);
+  await choosePhoto(page, "replacePhotoBtn", "page", 0); await expect(said(page)).toHaveText(waitsFor(1));
+  await allRead(page);
+  await choosePhoto(page, "replacePhotoBtn", "page", 1); await expect(said(page)).toHaveText(waitsFor(2));
+  await pageAction(page, "pageLaterBtn"); await expect(said(page)).toHaveText(waitsFor(3));
+  await pageAction(page, "pageEarlierBtn", 1); await expect(said(page), "the other page that waits was moved").toHaveText(waitsFor(3));
+  await pageAction(page, "deletePageBtn", 0); await expect(said(page)).toHaveText(waitsFor(2));
+  await pageAction(page, "deletePageBtn", 1);
+  await nothingSaid(page, "its page is gone");
+});
+
+test("What is said about a photo that waits goes once that photo is saved, although another one waits", async ({ page }) => {
+  await quickRecognition(page);
+  await openRecognisedBook(page, [photo, photo]); await openWorkshop(page);
+  await page.evaluate(() => { Object.assign(window, { toBlob: HTMLCanvasElement.prototype.toBlob }); });
+  await choosePhoto(page, "replacePhotoBtn", "page", 0); await allRead(page);
+  await chooseFile(page, "replacePhotoBtn", 1, "side-overskrift.jpg");
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 }); await page.click("#cropWhole");
+  await expect(said(page)).toHaveText(waitsFor(2)); await allRead(page);
+  // Pictures as large as that of page 2 can be prepared again.
+  const width = await page.evaluate(async url => { const img = new Image(); img.src = url; await img.decode(); return img.naturalWidth; }, `data:image/jpeg;base64,${fs.readFileSync(fixture("side-overskrift.jpg")).toString("base64")}`);
+  await page.evaluate(width => {
+    const { toBlob } = window as unknown as { toBlob: typeof HTMLCanvasElement.prototype.toBlob };
+    HTMLCanvasElement.prototype.toBlob = function (done, ...how) { if (this.width === width) toBlob.call(this, done, ...how); else done(null); };
+  }, width);
+  await step(page, 1).click();   // Turning the page tries again.
+  await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+  await nothingSaid(page, "page 2 is saved, and page 1 was told before");
+  expect((await row(page, second)).text).toBe("Den nye side.");
+});
 
 for (const when of ["Save again", "leaving"] as const) {
   test(`U2: an added photo that waits is refused after a rename in the other tab, on ${when}`, { tag: "@outdated" }, async ({ page }) => {
@@ -325,6 +360,51 @@ test("The background of another photo is never kept: a new photo without room fo
   expect(await row(page, first)).toMatchObject({ status: "wait", text: "", cleanBlob: null });
   await encoding.works(); await pageAction(page, "reocrBtn");
   await expect.poll(() => result(page)).toMatchObject({ status: "done", text: "En ny prøveside", cleanBlob: expect.any(Number) });
+});
+
+/**
+ * The browser has no room for the address of a cleaned background with the picture in it and, `at all`, none for one of
+ * its file either. Answers how many addresses of files are in use.
+ */
+async function failBackground(page: Page, atAll = false) {
+  await page.evaluate(atAll => {
+    const { toDataURL, toBlob } = HTMLCanvasElement.prototype, { createObjectURL, revokeObjectURL } = URL, open = new Set<string>(), made = new WeakSet<object>();
+    HTMLCanvasElement.prototype.toDataURL = function (type, quality) { return quality === 0.9 ? "data:," : toDataURL.call(this, type, quality); };
+    HTMLCanvasElement.prototype.toBlob = function (done, ...how) { toBlob.call(this, file => { if (file) made.add(file); done(file); }, ...how); };
+    URL.createObjectURL = file => { if (atAll && made.has(file)) throw new Error("No memory"); const url = createObjectURL(file); open.add(url); return url; };
+    URL.revokeObjectURL = url => { open.delete(url); revokeObjectURL(url); };
+    Object.assign(window, { addresses: open });
+  }, atAll);
+  return () => page.evaluate(() => (window as unknown as { addresses: Set<string> }).addresses.size);
+}
+
+for (const atAll of [false, true]) {
+  test(`A page is read and stored although its background cannot be shown ${atAll ? "at all: then its plain text is" : "the usual way"}`, async ({ page }) => {
+    await lineRecognition(page, "En ny prøveside");
+    await openRecognisedBook(page, [photo]); await openWorkshop(page);
+    await failBackground(page, atAll);
+    await pageAction(page, "reocrBtn");
+    await expect(page.locator(".thumb .recognition")).toHaveText("Klar");
+    await expect.poll(() => result(page)).toMatchObject({ status: "done", text: "En ny prøveside", cleanBlob: expect.any(Number) });
+    await expect(page.locator("#reader")).toContainText("En ny prøveside");
+    await expect(pageBoxes(page)).toHaveCount(atAll ? 0 : 1);
+    await allSaved(page); await page.reload(); await openWorkshop(page);
+    await expect(pageBoxes(page), "its background was stored").toHaveCount(1);
+  });
+}
+
+test("Whole-book recognition shows the background of its file if it must, and leaves no address behind for a page it could not store", async ({ page }) => {
+  await lineRecognition(page, "En ny prøveside");
+  await openRecognisedBook(page, [photo, photo], [{ manualEdits: false }, { manualEdits: false }]); await openWorkshop(page);
+  const addresses = await failBackground(page);
+  await failWrites(page, "pages");
+  await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+  await expect(page.locator("#batchProgress")).toContainText("0 lykkedes · 2 mislykkedes", { timeout: 20_000 });
+  expect(await addresses(), "the usable pages have theirs from before").toBe(0);
+  await storageWorks(page); await page.click("#batchStart");
+  await expect(page.locator("#batchProgress")).toContainText("2 lykkedes · 0 mislykkedes", { timeout: 20_000 });
+  expect(await addresses()).toBe(2);
+  await page.click("#batchClose"); await expect(pageBoxes(page)).toHaveCount(1); await expect(page.locator("#reader")).toContainText("En ny prøveside");
 });
 
 test("Whole-book recognition keeps a page whose cleaned background cannot be prepared", async ({ page }) => {

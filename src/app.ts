@@ -589,6 +589,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
       return url.startsWith("data:image/") ? url : null;   // Without room for the picture some browsers give an empty one.
     } catch (e) { console.error(e); return null; }
   }
+  /** Without an address with the picture in it, a page's background is shown from its file. If that fails too, the page shows its plain text. */
+  function addressBackground(pg: Page) {
+    if (pg.clean || !pg.cleanBlob) return;
+    try { pg.clean = URL.createObjectURL(pg.cleanBlob); } catch (e) { console.error(e); }
+  }
   const blobToCanvas = (blob: Blob) => new Promise<HTMLCanvasElement>((res, rej) => {
     const url = URL.createObjectURL(blob), img = new Image();
     img.onload = () => {
@@ -607,7 +612,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     notReady: tellPhoto,
     // Show what is not saved where an adult can act on it: the open book's page list and the shelf.
     changed: bookId => {
-      if (session?.bookId === bookId && !session.isUnsaved()) endNotice("photo");
+      renderPhotoNotice();
       if (session?.bookId === bookId) { if (unsavedPages() === unsavedShown) renderUnchecked(); else renderThumbs(); }
       if (!$("start").hidden) renderShelf();
     },
@@ -734,9 +739,18 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (session?.bookId !== bookId || view !== "workshop" || $("app").hidden) return;
       const i = pages.findIndex(pg => ids.includes(pg.id!) && isUnsaved(pg) && !toldPhotos.has(picture(pg)));
       if (i < 0) return;
-      toldPhotos.add(picture(pages[i]));
+      toldPhotos.add(picture(pages[i])); photoTold = pages[i];
       failureNotice("photo", t("photoNotReady", { n: i + 1 }));
     });
+  }
+  /** The page that message is about. It keeps its page's number, and goes with the page or once that is saved. */
+  let photoTold: Page | null = null;
+  function renderPhotoNotice() {
+    if (!photoTold) return;
+    const i = pages.indexOf(photoTold), shown = $("notices").querySelector('p[data-about="photo"]');
+    if (i < 0 || !isUnsaved(photoTold)) { photoTold = null; endNotice("photo"); return; }
+    const text = t("photoNotReady", { n: i + 1 });
+    if (shown && shown.textContent !== text) shown.textContent = text;
   }
   function saveAgainByHand() { toldPhotos = new WeakSet(); saveAgain(); }
   /** Try again to save what waits. */
@@ -1900,7 +1914,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const unsavedPages = () => pages.filter(isUnsaved).map(pg => pg.id).join();
   function renderThumbs() {
     unsavedShown = unsavedPages();
-    renderUnchecked();
+    renderUnchecked(); renderPhotoNotice();
     const box = $("thumbs"), { scrollLeft, scrollTop } = box;
     // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
     const focused = steps().indexOf(document.activeElement as HTMLElement);
@@ -2684,7 +2698,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           if (shown !== pg || !job.same()) { if (shown) { shown.checked = undefined; renderThumbStatus(shown); } return "done"; }
           releaseImage(pg.clean);
           if (replaceInput) releaseImage(pg.img);
-          Object.assign(pg, replacement); touchPage(pg);
+          Object.assign(pg, replacement); touchPage(pg); addressBackground(pg);
           if (replaceInput) showPicture(pg);
           if (pages[cur] === pg) render(); else renderThumbStatus(pg);
           return "done";
@@ -2779,8 +2793,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       Object.assign(pg, { workW: work.width, workH: work.height, paras, rawText: trusted ? data.text || "" : "" });
       retext(pg);
       releaseImage(pg.clean);
-      pg.clean = cleanCanvas && (preview(cleanCanvas, 0.9) ?? URL.createObjectURL(cleanBlob!));
+      pg.clean = cleanCanvas && preview(cleanCanvas, 0.9);
       pg.cleanBlob = cleanBlob; pg.resetPlaces = undefined;
+      if (!pg.batchDraft) addressBackground(pg);
       pg.status = "done"; pg.manualEdits = !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length;
       if (!pg.batchDraft) saveResult(pg);
     } catch (e) {
