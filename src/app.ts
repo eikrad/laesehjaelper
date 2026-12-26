@@ -508,9 +508,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
   };
 
   let toastTimer = 0;
-  /** A short message at the top. With `action`, it has a button for the action while it shows (Undo). */
+  /**
+   * A short message at the top. With `action`, it has a button for the action while it shows (Undo). That is the only
+   * way to bring a page back, so any other message stands beside it instead of taking its place.
+   */
   function toast(msg: string, ms = 2600, action?: { label: string; run: () => void }) {
     const button = $<HTMLButtonElement>("toastAction");
+    if (!action && !button.hidden) { notice("toast", msg, { ms }); return; }
+    endNotice("toast");
     $("toastMsg").textContent = msg; $("toast").classList.add("show");
     button.hidden = !action; button.textContent = action?.label ?? "";
     button.onclick = action ? () => { hideToast(); action.run(); tellWaiting(); } : null;
@@ -526,12 +531,14 @@ const Lib = { detectFrame, warpPage, orderCorners };
    * A message of its own, beside the toast: it takes neither Undo nor another message away, and stays when the adult
    * goes elsewhere. It replaces an earlier one `about` the same thing, as a new element, so that it is read out again.
    */
-  function notice(about: string, text: string, className = "") {
+  function notice(about: string, text: string, { className = "", ms }: { className?: string; ms?: number } = {}) {
     const p = document.createElement("p"); p.textContent = text; p.className = className; p.dataset.about = about;
-    for (const old of $("notices").querySelectorAll("p")) if (old.dataset.about === about) old.remove();
-    $("notices").append(p); return p;
+    endNotice(about); $("notices").append(p);
+    if (ms) setTimeout(() => p.remove(), ms);
+    return p;
   }
-  function failureNotice(about: string, text: string) { const p = notice(about, text, "failed"); setTimeout(() => p.remove(), 10_000); }
+  function endNotice(about: string) { for (const old of $("notices").querySelectorAll("p")) if (old.dataset.about === about) old.remove(); }
+  function failureNotice(about: string, text: string) { notice(about, text, { className: "failed", ms: 10_000 }); }
   /** Run `tell` once no dialog is open: screen readers do not read what is outside it. */
   function afterDialogs(tell: () => void) {
     const dialog = document.querySelector("dialog:modal");
