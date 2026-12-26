@@ -10,7 +10,7 @@
 // the newest version. Loading starts a new session; nothing of the old one gets into it.
 
 import {
-  action, type Action, type BookRow, compose, inputsOf, isContent, isEmpty, nothing, type PageChange, PICTURES, type Place, project, type Row, same, type Stored, type Unchecked,
+  action, type Action, type BookRow, compose, inputsOf, isContent, isEmpty, nothing, type PageChange, PICTURES, type Place, project, RESULT, type Row, same, type Stored, type Unchecked,
 } from "./bookchange";
 import type * as storage from "./bookstorage";
 import { revisionOf } from "./db";
@@ -171,20 +171,30 @@ const withoutPage = (a: Action, id: string): Action => {
 const overlap = (asked: Action, left: Action) => (!!asked.list && !!left.list)
   || (["details", "covers", "pages", "marks"] as const).some(part => [...asked[part].keys()].some(k => left[part].has(k)));
 
-/** Which picture objects of this tab are the pictures the device has. */
+/**
+ * Which picture objects of this tab are the pictures the device has. Of a page that waits for its text, that is never
+ * known of what the text brings with it: another tab can finish the page unnoticed, since a result is no change of the book.
+ */
 function devicePictures() {
   const known = new Map<string, WeakSet<object>>(), key = (id: string, field: string) => `${id} ${field}`;
+  const certain = (row: Row, field: string) => row.status === "done" || !RESULT.has(field);
   return {
     has: (id: string, field: string, picture: object | null) => !!picture && !!known.get(key(id, field))?.has(picture),
     /** Reading gives new objects for the same pictures. */
     read(row: Row) {
       for (const field of PICTURES) {
         const picture = row[field], k = key(row.id, field);
-        if (picture) known.set(k, (known.get(k) ?? new WeakSet()).add(picture as object));
+        if (picture && certain(row, field)) known.set(k, (known.get(k) ?? new WeakSet()).add(picture as object));
       }
     },
-    /** Now it is this one and no earlier one. */
-    wrote(id: string, field: string, picture: object | null) { known.set(key(id, field), new WeakSet(picture ? [picture] : [])); },
+    /** `row` has been stored, with these files made of the pictures that were `given`. What it has now is one of them and no earlier one. */
+    wrote(row: Row, files: PageChange["pictures"] = {}, given: PageChange["pictures"] = {}) {
+      for (const field of PICTURES) {
+        const mine = field in files && (row[field] ?? null) === files[field] ? given[field] : undefined;
+        if (!certain(row, field)) known.delete(key(row.id, field));
+        else if (mine !== undefined) known.set(key(row.id, field), new WeakSet(mine ? [mine] : []));
+      }
+    },
   };
 }
 
@@ -337,8 +347,7 @@ export function createSessions(deps: SessionDeps): Sessions {
       for (const row of r.put) {
         confirmed.add(row.id);
         if (ready.pages.has(row.id)) late.delete(row.id);
-        for (const [field, file] of Object.entries(ready.pages.get(row.id)?.pictures ?? {}))
-          if ((row[field] ?? null) === file) pictures.wrote(row.id, field, all.pages.get(row.id)!.pictures![field]);
+        pictures.wrote(row, ready.pages.get(row.id)?.pictures, all.pages.get(row.id)?.pictures);
       }
       const { left } = r, waits = new Set(inputsOf(left));
       drafts.settle(inputsOf(all).filter(i => !waits.has(i)));
