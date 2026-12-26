@@ -33,6 +33,7 @@ export class ReadingGuide {
     this.prev.onclick = () => this.move(-1); this.next.onclick = () => this.move(1);
     this.tools.append(this.prev, this.count, this.next);
     this.strip.id = "guideLine"; this.strip.hidden = true; this.lineText.id = "guideLineText"; this.strip.append(this.lineText);
+    this.strip.tabIndex = -1;   // Holds the focus when the focused word is no longer in the line (showLine).
     this.measure.className = "reader guide-measure"; this.measure.setAttribute("aria-hidden", "true");
     reader.after(this.strip, this.tools, this.measure);
     this.strip.onclick = e => {
@@ -79,21 +80,25 @@ export class ReadingGuide {
   }
 
   configure(mode: string, key: string) {
-    if (key !== this.key) { this.key = key; this.anchor = 0; }
+    if (key !== this.key) {
+      this.key = key; this.anchor = 0;
+      if (this.focusedWord()) this.strip.focus({ preventScroll: true });   // Its number is another word on this page.
+    }
     this.mode = mode === "ruler" || mode === "line" ? mode : "aus";
     this.reader.classList.toggle("guide-ruler", mode === "ruler");
     this.refresh();
   }
 
   refresh() {
-    this.tools.hidden = true; this.window.remove(); this.strip.hidden = true;
+    this.tools.hidden = true; this.window.remove();
     const single = this.mode === "line" && !!this.reader.querySelector(".w");
+    this.strip.hidden = !single;   // Never hidden in between: that would take the focus from the line.
     this.reader.classList.toggle("guide-single", single); this.reader.parentElement!.classList.toggle("guide-single", single);
     if (this.mode === "aus") { this.measure.replaceChildren(); this.lineText.replaceChildren(); return; }
     this.source = this.reader;
     if (single) {
       const classes = this.reader.className.replace(/\b(pagemode|comparing|moving|guide-ruler|guide-single)\b/g, "");
-      this.strip.className = classes + " guide-line"; this.strip.hidden = false;
+      this.strip.className = classes + " guide-line";
       this.measure.className = classes + " guide-measure";
       const style = getComputedStyle(this.strip);
       Object.assign(this.measure.style, { width: Math.max(1, this.strip.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) + "px", fontSize: style.fontSize });
@@ -118,6 +123,9 @@ export class ReadingGuide {
     }).filter(w => w.right > w.left && w.bottom > w.top);
     this.lines = readingLines(words);
     if (!this.lines.length) return;
+    // When the lines break elsewhere, a keyboard reader stays at the focused word.
+    const focused = this.focusedWord();
+    if (focused) this.anchor = Number(focused.dataset.i);
     this.active = Math.max(0, this.lines.findIndex(line => line.words.includes(this.anchor)));
     if (!single) this.reader.append(this.window);
     this.tools.hidden = false; this.draw();
@@ -140,13 +148,34 @@ export class ReadingGuide {
     this.reader.querySelector<HTMLElement>(`.w[data-i="${word}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
+  private focusedWord() {
+    const focused = document.activeElement;
+    return focused && this.lineText.contains(focused) ? focused.closest<HTMLElement>(".w") : null;
+  }
+
+  /**
+   * Put a line on screen. Words that were there already stay the same elements, so that a dialog
+   * opened from one can give the focus back to it. The keyboard focus stays on its word; when that word is
+   * not in the line any more, the line itself takes it, never another word that Enter would then choose.
+   */
+  private showLine(line: DocumentFragment) {
+    const focused = this.focusedWord();
+    const shown = new Map([...this.lineText.querySelectorAll<HTMLElement>(".w")].map(w => [w.dataset.i, w]));
+    for (const word of line.querySelectorAll<HTMLElement>(".w")) {
+      const old = shown.get(word.dataset.i);
+      if (old?.isEqualNode(word)) word.replaceWith(old);
+    }
+    this.lineText.replaceChildren(line);
+    if (focused) (this.lineText.querySelector<HTMLElement>(`.w[data-i="${focused.dataset.i}"]`) ?? this.strip).focus({ preventScroll: true });
+  }
+
   private draw() {
     const line = this.lines[this.active];
     if (this.mode === "line") {
       const first = this.source.querySelector(`.w[data-i="${line.words[0]}"]`)!, last = this.source.querySelector(`.w[data-i="${line.words.at(-1)}"]`)!;
       const range = document.createRange(); range.setStartBefore(first);
       range.setEndAfter(last.nextSibling?.nodeType === Node.TEXT_NODE ? last.nextSibling : last);
-      this.lineText.replaceChildren(range.cloneContents());
+      this.showLine(range.cloneContents());
     } else Object.assign(this.window.style, { left: Math.max(0, line.left - 4) + "px", top: Math.max(0, line.top - 4) + "px",
       width: line.right - line.left + 8 + "px", height: line.bottom - line.top + 8 + "px" });
     this.count.textContent = this.text("guideCount", { a: this.active + 1, b: this.lines.length });

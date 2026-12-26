@@ -209,3 +209,109 @@ test("Line guides use the UI language and keep every line when exporting a book"
   expect(text).toContain('data-word="Solen"'); expect(text).toContain('data-word="synger"');
   expect(text).not.toContain("guideWindow"); expect(text).not.toContain("guideLine");
 });
+
+/** A book in the one-line guide with word practice on, so that its words can be used from the keyboard. */
+async function openPracticeLine(page: Page, texts: string[]) {
+  await fresh(page);
+  await seedBooks(page, [{ id: "line-focus", title: "Linjer", texts }]);
+  await page.locator(".book").click();
+  await toggleReadingSetup(page);
+  await page.click('#practiceSet button[data-v="an"]'); await page.click('#guideSet button[data-v="line"]');
+  await toggleReadingSetup(page);
+  await expect(page.locator("#guideLine")).toBeVisible();
+}
+
+/** Change the window size and wait until everything that answers to it has drawn, the delayed fitting of the page too. */
+async function resizeAndDraw(page: Page, size: { width: number; height: number }) {
+  await page.evaluate(() => {
+    (window as unknown as { resized: Promise<void> }).resized = new Promise(done => addEventListener("resize", () =>
+      setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 150), { once: true }));
+  });
+  await page.setViewportSize(size);
+  await page.evaluate(() => (window as unknown as { resized: Promise<void> }).resized);
+}
+
+const lineWord = (page: Page, word: string) => page.locator(`#guideLine .w[data-word="${word}"]`);
+
+test("A word in the one-line guide keeps the keyboard focus when the window changes size", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her."]);
+  await lineWord(page, "mus").focus();
+  await resizeAndDraw(page, { width: 1180, height: 820 });
+  await expect(lineWord(page, "mus")).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#wordHelp")).toBeVisible({ timeout: 1500 });
+  await expect(page.locator("#chosenWord")).toHaveText("mus");
+  // The word help gives the focus back to the word it came from, also when the tablet was turned meanwhile.
+  await resizeAndDraw(page, { width: 820, height: 1180 });
+  await page.keyboard.press("Escape");
+  await expect(lineWord(page, "mus")).toBeFocused({ timeout: 1500 });
+});
+
+test("A word in the one-line guide keeps the keyboard focus when a font has loaded", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her."]);
+  await lineWord(page, "mus").focus();
+  await page.evaluate(async () => {
+    const font = [...document.fonts].find(f => f.status === "unloaded")!;
+    const drawn = new Promise(done => document.fonts.addEventListener("loadingdone", done, { once: true }));
+    await font.load(); await drawn;
+  });
+  await expect(lineWord(page, "mus")).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#chosenWord")).toHaveText("mus", { timeout: 1500 });
+});
+
+test("When the lines break elsewhere, the one-line guide shows the line of the focused word", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her i det store hus ved den blå sø."]);
+  await expect(page.locator("#guideCount")).toHaveText("Linje 1 af 2");
+  // The last word of the first line comes to a later line on a narrow screen.
+  const last = (await page.locator("#guideLine .w").last().getAttribute("data-word"))!;
+  await lineWord(page, last).focus();
+  await resizeAndDraw(page, { width: 360, height: 780 });
+  await expect(page.locator("#guideCount")).not.toHaveText(/^Linje 1 /, { timeout: 1500 });
+  await expect(lineWord(page, last)).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#chosenWord")).toHaveText(last, { timeout: 1500 });
+});
+
+test("Drawing the line again neither takes the focus from elsewhere nor scrolls", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her.\n\nEn fugl synger.\n\nSolen skinner."]);
+  await page.click("#guideNext");
+  for (const id of ["guideNext", "guideBtn"]) {
+    await page.locator("#" + id).focus();
+    await resizeAndDraw(page, { width: 1180, height: 820 });
+    await expect(page.locator("#" + id)).toBeFocused({ timeout: 1500 });
+    await resizeAndDraw(page, { width: 820, height: 1180 });
+    await expect(page.locator("#" + id)).toBeFocused({ timeout: 1500 });
+  }
+  // A focused word that was scrolled out of view stays where it is.
+  await resizeAndDraw(page, { width: 820, height: 300 });
+  await lineWord(page, "fugl").focus();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const top = await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); return window.scrollY; });
+  expect(top).toBeGreaterThan(0);
+  await resizeAndDraw(page, { width: 821, height: 300 });
+  await expect(lineWord(page, "fugl")).toBeFocused({ timeout: 1500 });
+  expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(top, 0);
+});
+
+test("After moving to another line or page the focus is on the line, not on another word", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her.\n\nEn fugl synger.", "En lille kat sover her."]);
+  const line = page.locator("#guideLine");
+  // The same word stands first in every line: it is still another word.
+  await lineWord(page, "En").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(line).toHaveText("En fugl synger.");
+  await expect(line).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#wordHelp")).toBeHidden();
+  await page.keyboard.press("Tab");
+  await expect(lineWord(page, "En")).toBeFocused({ timeout: 1500 });
+  await page.keyboard.press("ArrowUp");
+  await lineWord(page, "lille").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(line).toHaveText("En lille kat sover her.");
+  await expect(line).toBeFocused({ timeout: 1500 });
+  // The line keeps the focus as well when it is drawn again.
+  await resizeAndDraw(page, { width: 1180, height: 820 });
+  await expect(line).toBeFocused({ timeout: 1500 });
+});
