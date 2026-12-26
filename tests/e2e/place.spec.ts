@@ -31,8 +31,15 @@ async function leave(page: Page) {
 test("P1: a new title, a new order and leaving keep the page chosen in the other tab", async ({ page }) => {
   await twoTabs(page);
   await rename(page, "Ny titel"); expect(await place(page)).toBe(third);
+  await pageAction(page, "pageLaterBtn"); await allSaved(page);   // Page 2 is the one open here: nobody turns to it.
+  expect((await storedRows(page)).book!.pageIds).toEqual([first, third, second]);
+  expect(await place(page)).toBe(third);
+  await leave(page); expect(await place(page)).toBe(third);
+});
+
+test("P1b: selecting a page to move it is a choice of its own", async ({ page }) => {
+  await twoTabs(page);
   await pageAction(page, "pageLaterBtn", 1); await allSaved(page);
-  // Moving page 2 selected it first, which is a choice of its own.
   expect((await storedRows(page)).book!.pageIds).toEqual([first, third, second]);
   expect(await place(page)).toBe(second);
   await leave(page); expect(await place(page)).toBe(second);
