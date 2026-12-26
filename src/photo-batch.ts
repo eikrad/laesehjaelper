@@ -12,6 +12,9 @@ export class PhotoBatches<Input, Photo, Crop, Owner> {
 
   constructor(private readonly io: PhotoBatchIO<Input, Photo, Crop, Owner>) {}
 
+  /** Whether photos are being loaded, cropped or taken into the book. */
+  get running() { return !!this.active; }
+
   cancel() { this.active?.abort(); this.active = null; }
 
   async start(owner: Owner, inputs: readonly Input[]) {

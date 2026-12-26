@@ -445,3 +445,5 @@ export async function failDrawing(page: Page, where: "at the start" | "at the ph
 export const asksBeforeLeaving = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
 /** Nothing an adult made is still on its way to the device, or could not be stored. */
 export const allSaved = (page: Page) => expect.poll(() => asksBeforeLeaving(page)).toBe(false);
+/** The adult comes back to this tab. Playwright does not send these events when tabs change. */
+export const comeBack = (page: Page) => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });

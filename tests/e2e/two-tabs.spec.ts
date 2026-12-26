@@ -112,6 +112,19 @@ test("A page brought back and corrected in the other tab survives the end of the
   expect(rows[first].deleted).toBeUndefined();
 });
 
+/**
+ * Tools that ask when they are opened whether the tab is outdated (outdated-early.spec.ts): they are open already when
+ * the other tab changes the book.
+ */
+const TOOLS: Record<string, (page: Page) => Promise<unknown>> = {
+  "Phrase marks": page => pageAction(page, "phraseEdit"),
+  "A new crop": page => pageAction(page, "recropBtn"),
+  "A new photo": async page => {
+    await page.click("#thumbs .add");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
+    await chooser.setFiles(fixture(photo)); await expect(page.locator("#crop")).toBeVisible();
+  },
+};
 /** Each kind of change an adult can make, up to the moment the app tries to store it. */
 const WRITERS: Record<string, (page: Page) => Promise<unknown>> = {
   "A title": page => page.fill("#bookTitle", "Skrevet her"),
@@ -123,21 +136,18 @@ const WRITERS: Record<string, (page: Page) => Promise<unknown>> = {
     const box = (await page.locator("#reader .tbox").first().boundingBox())!;
     await page.mouse.move(box.x + 20, box.y + 10); await page.mouse.down(); await page.mouse.move(box.x + 60, box.y + 40, { steps: 3 }); await page.mouse.up();
   },
-  "Phrase marks": async page => { await pageAction(page, "phraseEdit"); await page.locator("#phraseEditor button[data-after]").first().click(); await page.click("#phraseSave"); },
+  "Phrase marks": async page => { await page.locator("#phraseEditor button[data-after]").first().click(); await page.click("#phraseSave"); },
   "Recognising a page again": page => pageAction(page, "reocrBtn"),
   "A check": async page => { await checkText(page); await page.waitForTimeout(600); await page.click("#checkNext"); },   // Earlier taps do not count (#208).
   "Deleting a page": page => pageAction(page, "deletePageBtn", 0),
-  "A new crop": async page => { await pageAction(page, "recropBtn"); await acceptCrop(page); },
-  "A new photo": async page => {
-    await page.click("#thumbs .add");
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#choosePagePhotoBtn")]);
-    await chooser.setFiles(fixture(photo)); await acceptCrop(page);
-  },
+  "A new crop": acceptCrop,
+  "A new photo": acceptCrop,
 };
 for (const [what, change] of Object.entries(WRITERS)) {
   test(`${what} in an outdated tab changes nothing on the device`, async ({ page }) => {
     await withoutRecognition(page);
     const other = await twoTabs(page);
+    await TOOLS[what]?.(page);
     await correct(other, "Rettet i den anden fane.", 3);
     const newest = await contentOf(page);
     await change(page);
@@ -306,6 +316,7 @@ test("A book deleted in the other tab is not created again by any kind of change
   await withoutRecognition(page);
   for (const what of ["A title", "A new page order", "Deleting a page", "A new book language", "A new crop"]) {
     const other = await twoTabs(page, 2);
+    await TOOLS[what]?.(page);
     await deleteBook(other); await other.close();
     await WRITERS[what](page);
     await expect(page.locator("#outdatedTitle"), what).toHaveText("Bogen er blevet slettet i en anden fane");
@@ -734,7 +745,7 @@ test("P9 and P10: a page added here stays although the other tab has an older li
   // Here the instrumented tab is the first one, and the other one comes too late.
   await withoutRecognition(page);
   const other = await twoTabs(page, 3);
-  await WRITERS["A new photo"](page);
+  await TOOLS["A new photo"](page); await WRITERS["A new photo"](page);
   await expect(page.locator(".thumb")).toHaveCount(4); await allSaved(page);
   await other.fill("#bookTitle", "For sent");
   await expect(notice(other)).toBeVisible();

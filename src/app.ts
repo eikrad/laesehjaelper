@@ -26,6 +26,7 @@ import { pageActions } from "./page-actions";
 import { allChecked, createTapGuard, nextToCheck, nextUnchecked, pageState, restarted, uncheckedCount, type PageState } from "./page-check";
 import { createRecognitionScheduler } from "./recognition-scheduler";
 import { recognitionGuard } from "./recognition-guard";
+import { createReturnCheck } from "./return-check";
 import { insertIndex, selectedIndex, type Placement } from "./pagelist";
 import { createParentGate } from "./hold";
 import { screenWakeLock } from "./wakelock";
@@ -801,7 +802,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     try { opened = await sessions.open(route.bookId, { load: newest, current: () => nav.isCurrent(route.ticket) }); } catch (e) { return notLoaded(e); }
     if (!nav.isCurrent(route.ticket) || opened.state === "overtaken") return true;
     sendTitle();   // The book on screen could be given a title until now.
-    if (opened.state === "missing") { showShelf(); return true; }
+    if (opened.state === "missing") {
+      if (newest) showOutdated({ bookId: route.bookId, reason: "deleted", texts: [], work: false }, route); else showShelf();
+      return true;
+    }
     if (opened.state === "refused") { showOutdated(opened.refusal, route); return true; }
     const { session: owner, view: { book: stored, rows, list } } = opened, refusal = sessions.refusal(owner.bookId);
     // Deleted pages wait out their undo time (src/page-undo.ts): only the latest open deletion can be
@@ -856,11 +860,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** The page that was open when the notice took the book's place. */
   let outdatedPage: string | undefined;
   /** A session has ended because another tab was first. If its book is on screen, the notice takes its place. */
-  function stopped(ended: Session) {
-    if (over.has(ended)) return;
-    over.add(ended);
-    if (undoable?.pg.owner === ended) finishDeletion();
-    const refusal = sessions.refusal(ended.bookId);
+  function stopped(ended: Session, refusal = sessions.refusal(ended.bookId)) {
+    if (!over.has(ended)) {
+      over.add(ended);
+      if (undoable?.pg.owner === ended) finishDeletion();
+    }
     if (session !== ended || !refusal) return;   // Without a refusal, the book was deleted here.
     if ($("app").hidden) closeBook(); else showOutdated(refusal, { view, pageId: pages[cur]?.id });
   }
@@ -872,6 +876,34 @@ const Lib = { detectFrame, warpPage, orderCorners };
     outdated.show(refusal);
     window.scrollTo(0, 0);
   }
+
+  /**
+   * Ask whether the open book is still the newest version. If not, and if that is still `wanted`, the notice takes its
+   * place now, before the adult does work that could not be stored. Without an answer they go on: storing compares again.
+   */
+  async function askVersion(asked: Session, wanted = () => true) {
+    const refusal = await asked.overtaken(() => session === asked && !$("app").hidden && wanted()).catch(e => { console.error(e); return undefined; });
+    if (refusal) stopped(asked, refusal);
+  }
+  /** Do this after asking, if the adult is still where they were: in the same book, and on the same page if it is about `target`. */
+  async function whenCurrent(action: () => void, target: Page | null = pages[cur] ?? null) {
+    const asked = session, ticket = nav.current();
+    if (asked) {
+      await askVersion(asked);
+      if (session !== asked || !nav.isCurrent(ticket) || isDeleting(asked.bookId) || (target && pages[cur] !== target)) return;
+    }
+    action();
+  }
+  // An adult who comes back to the workshop hears of it at once, but never while a photo is on its way or something is open.
+  const returnCheck = createReturnCheck({
+    watching: () => !!session && view === "workshop" && !$("app").hidden,
+    occupied: () => !!photoRequest || photoBatches.running || bookRecognition.running || !!document.querySelector("dialog[open]"),
+    ask: async wanted => { if (session) await askVersion(session, wanted); },
+  });
+  const comeBack = () => { if (!document.hidden) { returnCheck.back(); checkPhotoDialog(); } };
+  document.addEventListener("visibilitychange", comeBack);
+  for (const event of ["focus", "pageshow"]) window.addEventListener(event, comeBack);
+  document.addEventListener("close", () => { returnCheck.free(); }, true);
 
   let shelfDrawn = 0;
   async function renderShelf() {
@@ -1344,16 +1376,19 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const phraseEditor = new PhraseEditor(t, stopSpeech);
   const ocrRegionEditor = new OcrRegionsEditor(t, stopSpeech);
   const batchCandidates = () => pages.map(pg => ({ pg, source: !!(pg.photo || pg.photoBlob), manualEdits: pg.manualEdits !== false || !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length || !!pg.phraseCues, busy: pg.status === "wait" || pg.status === "ocr" }));
-  const bookRecognition = new BookRecognitionView(t, include => planRecognition(batchCandidates(), include), reprocessBook);
-  $("reprocessBookBtn").onclick = () => { stopSpeech(); bookRecognition.open(); };
-  $("ocrRegionsBtn").onclick = async () => {
+  const bookRecognition = new BookRecognitionView(t, include => planRecognition(batchCandidates(), include), reprocessBook, () => { returnCheck.free(); });
+  $("reprocessBookBtn").onclick = () => {
+    const open = () => { stopSpeech(); bookRecognition.open(); };
+    if (bookRecognition.running) open(); else whenCurrent(open, null);
+  };
+  $("ocrRegionsBtn").onclick = () => whenCurrent(async () => {
     const pg = pages[cur]; if (!pg || (pg.status !== "done" && pg.status !== "error")) return;
     const source = pg.canvas || pg.inputBlob; if (!source) return;
     const image = source instanceof HTMLCanvasElement ? source : await blobToCanvas(source);
     if (pg !== pages[cur] || (pg.canvas || pg.inputBlob) !== source || isRemoved(pg) || isDeleting(pg.owner?.bookId)) return;
     ocrRegionEditor.open(image, pg.ocrRegions, regions => { touchPage(pg); pg.ocrRegions = regions; restartOcr(pg); });
-  };
-  $("phraseEdit").onclick = () => { const pg = pages[cur]; if (pg?.status === "done") phraseEditor.open(pg.text, pg.lang, pg.phraseCues, cues => { pg.manualEdits = true; touchPage(pg); pg.phraseCues = cues; S.view = "tekst"; saveChange({ pages: [pg] }); applySettings(); render(); }); };
+  });
+  $("phraseEdit").onclick = () => whenCurrent(() => { const pg = pages[cur]; if (pg?.status === "done") phraseEditor.open(pg.text, pg.lang, pg.phraseCues, cues => { pg.manualEdits = true; touchPage(pg); pg.phraseCues = cues; S.view = "tekst"; saveChange({ pages: [pg] }); applySettings(); render(); }); });
   $("phraseToggle").onclick = () => { S.phrases = S.phrases === "an" ? "aus" : "an"; if (S.phrases === "an") S.lines = "normal"; applySettings(); render(); };
   function renderContent(pg: Page) {
     const rd = $("reader");
@@ -2008,7 +2043,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   });
   function preparePhotos(accept: PhotoAcceptance, inputs: PhotoInput[]) {
     photoNavigation = nav.current();
-    return photoBatches.start(accept, inputs);
+    return photoBatches.start(accept, inputs).finally(() => { returnCheck.free(); });
   }
   // Page photo actions in the workshop: add photos at the end, insert them before or after the selected page,
   // or replace its photo. Each first asks where the photo comes from: the camera or saved photos (#270).
@@ -2017,7 +2052,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   type PhotoAction = Placement | "replace";
   type PhotoRequest = { bookId: string; pageId: string | null; action: PhotoAction; navigation: number };
   let photoRequest: PhotoRequest | null = null, askedRequest: PhotoRequest | null = null;
-  const photoDialog = $<HTMLDialogElement>("pagePhotoDialog");
+  const photoDialog = $<HTMLDialogElement>("pagePhotoDialog"), photoButtons = [$<HTMLButtonElement>("takePagePhotoBtn"), $<HTMLButtonElement>("choosePagePhotoBtn")];
   photoDialog.addEventListener("close", () => { askedRequest = null; });
   const pagePhotoFile = $in("pagePhotoFile"), pageCameraFile = $in("pageCameraFile");
   const photoTitles: Record<PhotoAction, string> = { end: "addPages", before: "insertBefore", after: "insertAfter", replace: "replacePhoto" };
@@ -2029,15 +2064,33 @@ const Lib = { detectFrame, warpPage, orderCorners };
     };
   }
   const addPagesAtEnd = () => { if (book) askPagePhoto({ bookId: book.id, pageId: null, action: "end", navigation: nav.current() }); };
-  function askPagePhoto(request: PhotoRequest) {
+  /** Whether this photo can still be stored is asked before it is taken or chosen. */
+  async function askPagePhoto(request: PhotoRequest) {
     askedRequest = request;
     // Without a camera choice, adding or inserting pages opens the saved photos directly (#270).
-    if (!camera && request.action !== "replace") { choosePagePhoto(pagePhotoFile); return; }
+    if (camera || request.action === "replace") { openPhotoDialog(request); checkPhotoDialog(); return; }
+    if (session) await askVersion(session, () => askedRequest === request);
+    if (askedRequest !== request || !nav.isCurrent(request.navigation)) return;
+    // After waiting too long, a browser opens the photos only for another tap.
+    if (navigator.userActivation?.isActive === false) openPhotoDialog(request); else choosePagePhoto(pagePhotoFile);
+  }
+  /** The buttons of the open photo dialog wait for the answer: a photo taken in vain would be lost. */
+  async function checkPhotoDialog() {
+    const request = askedRequest, focused = document.activeElement as HTMLElement | null;
+    if (!request || !session || !photoDialog.open) return;
+    for (const b of photoButtons) b.disabled = true;
+    await askVersion(session, () => askedRequest === request);
+    if (askedRequest !== request) return;
+    for (const b of photoButtons) b.disabled = false;
+    if (!photoDialog.contains(document.activeElement)) focused?.focus();   // A disabled button loses it.
+  }
+  function openPhotoDialog(request: PhotoRequest) {
     const title = $("pagePhotoTitle"), choose = $("choosePagePhotoBtn").querySelector<HTMLElement>("[data-t]")!;
     title.dataset.t = photoTitles[request.action]; title.textContent = t(title.dataset.t);
     choose.dataset.t = request.action === "replace" ? "chooseSavedOne" : "chooseSaved"; choose.textContent = t(choose.dataset.t);
     $("replacePhotoHint").hidden = request.action !== "replace";
     $("takePagePhotoBtn").hidden = !camera;
+    for (const b of photoButtons) b.disabled = false;
     photoDialog.showModal();
   }
   function choosePagePhoto(input: HTMLInputElement) {
@@ -2051,7 +2104,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $("takePagePhotoBtn").onclick = () => choosePagePhoto(pageCameraFile);
   $("choosePagePhotoBtn").onclick = () => choosePagePhoto(pagePhotoFile);
   for (const input of [pagePhotoFile, pageCameraFile]) {
-    input.oncancel = () => { photoRequest = null; };
+    input.oncancel = () => { photoRequest = null; returnCheck.free(); };
     input.onchange = () => {
       const request = photoRequest; photoRequest = null;
       const files = [...(input.files || [])]; input.value = "";
@@ -2062,6 +2115,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (request.action !== "replace") addFiles(files, target, request.action);
       else if (files[0]) replacePhoto(target, files[0]);
     };
+    input.addEventListener("change", () => { returnCheck.free(); });   // Without a photo to take in, nothing else tells.
   }
 
   /** Counts what the adult does in the app, by tap, swipe, key or typing. Answering the crop screen is part of adding photos. */
@@ -2508,13 +2562,13 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     showPicture(pg); render();
   }
 
-  $("recropBtn").onclick = $("checkCrop").onclick = async () => {
+  $("recropBtn").onclick = $("checkCrop").onclick = () => whenCurrent(() => {
     const pg = pages[cur];
     if (!pg || !(pg.photo || pg.photoBlob)) return;
-    await preparePhotos(async (photo, crop) => {
+    preparePhotos(async (photo, crop) => {
       if (pages.includes(pg)) restartPage(pg, crop, { photo });
     }, [{ source: pg.photo || pg.photoBlob!, start: toFrame(pg.corners) }]);
-  };
+  });
 
   // Recognize the current page again, for example after an app update improves OCR.
   // This discards manual text corrections on this page.
@@ -2534,6 +2588,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   async function reprocessBook(include: boolean, detect: boolean) {
     const owner = session;
     if (!owner) return;
+    await askVersion(owner);   // It would read page after page in vain.
+    if (session !== owner) return;
     const selected = planRecognition(batchCandidates(), include).pages.map(({ pg }) => {
       const { checked } = pg, same = recognitionGuard(pg, () => !isRemoved(pg));
       // `same`: nothing of the page has changed since. Only a page that is still in the open book is replaced.
@@ -2822,7 +2878,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     if (isDeleting(opened)) { showShelf(); return; }
     if (route.to === "open") {
       if (route.pageId) cur = pages.findIndex(pg => pg.id === route.pageId);
-      showView(route.view); render(); return;
+      showView(route.view); render(); returnCheck.back(); return;
     }
     if (route.to === "sample") { openDemo(route.view); return; }
     await openBook(route);
@@ -2956,7 +3012,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
     if (!images.length || outdated.open) return;
     if ($("app").hidden || book?.demo) newBook();
-    addFiles(images);
+    whenCurrent(() => { addFiles(images); }, null);
   });
 
   // ---------- Sample page (#265) ----------

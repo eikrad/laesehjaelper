@@ -458,6 +458,57 @@ describe("work that cannot be stored any more can always be reached", () => {
     expect(a.sessions.refusal(b.id)?.texts).toEqual([input]);
   });
 
+  describe("asked before new work whether another tab was first", () => {
+    it("a session with nothing to lose ends without anything to keep", async () => {
+      const b = await book("P"), a = tab(), mine = await a.session(b.id);
+      expect(await mine.overtaken()).toBeUndefined();
+      await (await tab().session(b.id)).save(title("Theirs"));
+      expect(await mine.overtaken()).toEqual({ bookId: b.id, reason: "changed", book: expect.objectContaining({ title: "Title" }), texts: [], work: false });
+      expect([a.sessions.refusal(b.id), a.sessions.atRisk(), await mine.save(title("Mine"))]).toEqual([undefined, false, "refused"]);
+      expect((await a.sessions.shelf([(await storage.read(b.id)).book!])).map(s => [s.book.title, s.state])).toEqual([["Theirs", undefined]]);
+      expect((await a.open(b.id)).view.book.title).toBe("Theirs");
+    });
+    it("typed text and work are kept as after a change that was refused", async () => {
+      const b = await book("P"), a = tab(), mine = await a.session(b.id), input = mine.drafts.type("title", "Mine");
+      await (await tab().session(b.id)).save(title("Theirs"));
+      const refusal = await mine.overtaken();
+      expect([refusal?.texts, refusal?.work]).toEqual([[input], false]);
+      expect([a.sessions.refusal(b.id), await mine.overtaken()]).toEqual([refusal, refusal]);
+    });
+    it("a book deleted elsewhere is reported, one deleted here is not", async () => {
+      const b = await book("P"), a = tab(), mine = await a.session(b.id);
+      await (await tab().session(b.id)).remove();
+      expect((await mine.overtaken())?.reason).toBe("deleted");
+      const c = await book("P"), here = await a.session(c.id), removing = here.remove();
+      expect([await here.overtaken(), await removing, await here.overtaken()]).toEqual([undefined, "stored", undefined]);
+    });
+    it("its own changes are none of another tab, however fast they come", async () => {
+      const b = await book("P", "Q"), a = tab(), mine = await a.session(b.id), asked: Promise<unknown>[] = [];
+      for (let i = 0; i < 40; i++) {
+        mine.save(i % 3 ? title(`T${i}`) : edit(b.ids[i % 2], `text ${i}`));
+        for (let wait = i % 5; wait; wait--) await Promise.resolve();
+        asked.push(mine.overtaken());
+        if (i % 7 === 0) await new Promise(r => { setTimeout(r); });
+      }
+      expect(new Set(await Promise.all(asked))).toEqual(new Set([undefined]));
+      expect(await mine.save(title("Last"))).toBe("saved");
+    });
+    it("a book that is not on the device yet is not looked for", async () => {
+      const id = `${(await book("P")).id} new`, mine = tab().sessions.create(id);
+      expect(await failing("unreachable", () => mine.overtaken())).toBeUndefined();
+      expect(await mine.save(photo("N", ["N"]))).toBe("saved");
+    });
+    it("without an answer of the device, or if it is not wanted any more, the session goes on", async () => {
+      const b = await book("P"), mine = await tab().session(b.id);
+      await expect(failing("unreachable", () => mine.overtaken())).rejects.toThrow();
+      expect(await mine.save(title("Mine"))).toBe("saved");
+      await (await tab().session(b.id)).save(title("Theirs"));
+      const wanted: string[] = [];
+      expect(await mine.overtaken(() => { wanted.push("asked"); return false; })).toBeUndefined();
+      expect([wanted, (await mine.overtaken())?.reason]).toEqual([["asked"], "changed"]);
+    });
+  });
+
   it("a picture is made into a file once, for the device and for an export", async () => {
     const b = await book("P"), a = tab(), mine = await a.session(b.id), picture = canvas("new"), stored = new Blob(["stored"]);
     a.encoder.broken = true;
