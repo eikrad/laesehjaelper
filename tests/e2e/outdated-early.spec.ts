@@ -238,6 +238,11 @@ test.describe("On a laptop", () => {
     expect(choosers).toEqual([]); await expect(dialogs(page)).toHaveCount(0);
     await Promise.all([page.waitForEvent("filechooser"), pageAction(page, "insertAfterBtn")]);
   });
+  test("Photos for the end of the book are opened whichever page is selected when the answer comes", async ({ page }) => {
+    const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
+    await page.locator("#thumbs .add").click(); await page.locator(".thumb > button").nth(1).click();
+    await Promise.all([page.waitForEvent("filechooser"), slow()]);
+  });
   for (const forgotten of [false, true]) {
     test(`An outdated tab shows the notice and nothing over it${forgotten ? ", also when the browser has forgotten the tap" : ""}`, async ({ page }) => {
       const other = await twoTabs(page), choosers = await watchChoosers(page), answers = await watchAnswers(page);
@@ -266,15 +271,16 @@ test.describe("On a laptop", () => {
 
 test("The photo buttons wait for the answer to the latest question", async ({ page }) => {
   const other = await twoTabs(page), answers = await watchAnswers(page), buttons = page.locator("#takePagePhotoBtn, #choosePagePhotoBtn");
+  await pageAction(page, "insertAfterBtn"); await answers(); await expect(buttons.last()).toBeEnabled(); await buttons.last().focus();
   const slow = await holdStorage(other); await slow.active();
-  await pageAction(page, "insertAfterBtn"); await expect(buttons.first()).toBeDisabled();
+  await comeBack(page); await expect(buttons.last()).toBeDisabled(); await expect(buttons.last()).not.toBeFocused();
   const slower = await holdStorage(other);   // Behind the first question, and before the second.
   await comeBack(page);
   await slow(); await slower.active(); await answers();
   await expect(buttons.first(), "the second is not answered yet").toBeDisabled(); await expect(buttons.last()).toBeDisabled();
   await slower();
   await expect(buttons.first()).toBeEnabled(); await expect(buttons.last()).toBeEnabled();
-  await expect(buttons.first(), "the keyboard keeps its place").toBeFocused();
+  await expect(buttons.last(), "the keyboard keeps its place").toBeFocused();
 });
 
 test("An adult who closes the photo dialog of an outdated tab before the answer comes is left in peace until they go on", async ({ page }) => {
@@ -366,11 +372,11 @@ test("Whole-book recognition cancelled before the answer comes ends without the 
 test("No tool opens over a book that is being deleted when the answer comes", async ({ page }) => {
   const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
   await pageAction(page, "recropBtn");
+  const slower = await holdStorage(other);   // Behind the question, and before the deletion.
   await bookAction(page, "delBookBtn"); await page.click("#delBookBtn");
-  const later = await holdStorage(other);   // Between the answer and the deletion, or after both.
-  await slow(); await answers(); await page.waitForTimeout(200);
-  await expect(page.locator("#crop")).toBeHidden();
-  await later(); await expect(page.locator("#start")).toBeVisible();
+  await slow(); await answers(); await slower.active(); await page.waitForTimeout(500);
+  await expect(page.locator("#crop")).toBeHidden(); await expect(page.locator("#app")).toBeVisible();
+  await slower(); await expect(page.locator("#start")).toBeVisible();
 });
 
 test("An open dialog is not taken away on return; the notice comes once it is closed", async ({ page }) => {

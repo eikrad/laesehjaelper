@@ -1915,7 +1915,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const unsavedPages = () => pages.filter(isUnsaved).map(pg => pg.id).join();
   function renderThumbs() {
     unsavedShown = unsavedPages();
-    renderUnchecked(); renderPhotoNotice();
+    renderUnchecked();
     const box = $("thumbs"), { scrollLeft, scrollTop } = box;
     // The list is built again: it stays where the adult scrolled it, and a step opened with the keyboard keeps its focus.
     const focused = steps().indexOf(document.activeElement as HTMLElement);
