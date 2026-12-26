@@ -2,8 +2,8 @@ import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
 import { action, type Applied, type MarkChange, type Options } from "../../src/bookchange";
 import { NotStored, purge, read, removeBook, revision, write } from "../../src/bookstorage";
-import { DB } from "../../src/db";
 import { failing } from "./storage-faults";
+import { putRecord } from "./stored-record";
 
 const MARK = { until: 10, index: 0 };
 let books = 0;
@@ -75,7 +75,7 @@ it("removing a deleted page takes exactly the mark it was deleted with, and give
 it("deleting a book takes all its pages along, also deleted ones and those its list has lost", async () => {
   const { id, ids: [P] } = await book("P", "Q"), kept = await book("P");
   await write(mark(P, { from: null, to: MARK }), options(id, "r1", "r2"));
-  await DB.put("pages", { id: `${id} lost`, bookId: id });
+  await putRecord("pages", { id: `${id} lost`, bookId: id });
   expect(await removeBook(id, "r1")).toBe("changed");
   expect((await read(id)).rows.size).toBe(3);
   await expect(failing("late abort", () => removeBook(id, "r2"))).rejects.toBeInstanceOf(NotStored);
@@ -88,7 +88,7 @@ it("deleting a book takes all its pages along, also deleted ones and those its l
 
 it("tells a book's revision: empty for an older book, none for a missing one", async () => {
   const { id } = await book("P"), old = newId();
-  await DB.put("books", { id: old, title: "Old" });
+  await putRecord("books", { id: old, title: "Old" });
   expect([await revision(id), await revision(old), await revision(newId())]).toEqual(["r1", "", undefined]);
   await expect(failing("unreachable", () => revision(id))).rejects.toThrow();
 });
