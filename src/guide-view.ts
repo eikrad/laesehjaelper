@@ -155,8 +155,9 @@ export class ReadingGuide {
 
   /**
    * Put a line on screen. Words that were there already stay the same elements, so that a dialog
-   * opened from one can give the focus back to it. The keyboard focus stays on its word; when that word is
-   * not in the line any more, the line itself takes it, never another word that Enter would then choose.
+   * opened from one can give the focus back to it. The keyboard focus stays on its word. When that word is
+   * not in the line any more, or another text has another word in its place, the line itself takes the focus:
+   * never another word, which Enter would then choose.
    */
   private showLine(line: DocumentFragment) {
     const focused = this.focusedWord();
@@ -166,7 +167,9 @@ export class ReadingGuide {
       if (old?.isEqualNode(word)) word.replaceWith(old);
     }
     this.lineText.replaceChildren(line);
-    if (focused) (this.lineText.querySelector<HTMLElement>(`.w[data-i="${focused.dataset.i}"]`) ?? this.strip).focus({ preventScroll: true });
+    if (!focused) return;
+    const word = this.lineText.querySelector<HTMLElement>(`.w[role="button"][data-i="${focused.dataset.i}"]`);
+    (word && word.dataset.word === focused.dataset.word ? word : this.strip).focus({ preventScroll: true });
   }
 
   private draw() {
