@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { checkText, failWrites, fixture, fresh, goShelf, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
+import { allSaved, bookAction, checkText, encodingGoesOn, failWrites, fixture, fresh, goShelf, holdEncoding, holdStorage, openBookOptions, openRecognisedBook, openWorkshop, pageAction, pageErrors, seedBooks, storedPages, storedRows, waitForText, leaveNewPages } from "./helpers";
 
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => { await fresh(page); });
@@ -384,12 +384,17 @@ for (const how of ["no canvas", "nothing drawn", "no picture"] as const) {
     const errors = pageErrors(page);
     await quickRecognition(page);
     await openRecognisedBook(page, ["side-da.jpg", "side-da.jpg"]); await openWorkshop(page);
-    const before = (await storedRows(page)).rows["recognised-0"], failed = await failCovers(page, how);
-    await choosePhoto(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+    await choosePhoto(page, "#replacePhotoBtn", ["side-overskrift.jpg"]);
     await expect.poll(async () => (await storedRows(page)).rows["recognised-0"].text).toBe("Teksten på det nye billede.");
+    const { book, rows } = await storedRows(page), before = rows["recognised-0"];
+    expect(book!.cover, "the picture of the photo before").toContain("data:image/");
+    const failed = await failCovers(page, how);
+    await choosePhoto(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+    await expect.poll(async () => { const { inputBlob, status } = (await storedRows(page)).rows["recognised-0"]; return inputBlob !== before.inputBlob && status; }).toBe("done");
     const after = (await storedRows(page)).rows["recognised-0"];
     expect([after.photoBlob, after.inputBlob].every(size => !!size && ![before.photoBlob, before.inputBlob].includes(size)), "the new pictures").toBe(true);
     expect(await failed()).toBeGreaterThan(0);
+    expect((await storedRows(page)).book!.cover, "not the photo it no longer has").toBeNull();
     await page.reload(); await openWorkshop(page); await checkText(page);
     await expect(page.locator("#text")).toHaveValue("Teksten på det nye billede.");
     expect(errors).toEqual([]);
@@ -483,6 +488,73 @@ test("Without any picture of the new photo none is shown, and never the old one"
   expect(await shownWidth(page)).toBe(0);
   await expect(page.locator("#orig")).toBeHidden();
   await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+});
+
+/** Replace the photo by one that can only be shown from its file, which is not made until `encodingGoesOn`. */
+async function photoWithoutPicture(page: Page) {
+  await quickRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg"]); await checkText(page);
+  await pickPhotos(page, "#replacePhotoBtn", ["side-overskrift.jpg"]);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await failPreview(page, "throws"); await holdEncoding(page);
+  await page.click("#cropWhole");
+  await expect(page.locator("#text")).toHaveValue("Teksten på det nye billede.");
+  expect(await shownWidth(page)).toBe(0);
+}
+for (const [tool, dialog] of [["phraseEdit", "#phraseEditor"], ["ocrRegionsBtn", "#ocrRegionsEditor"]] as const) {
+  test(`A photo shown late, from its file, does not close an open tool (${tool})`, async ({ page }) => {
+    await photoWithoutPicture(page);
+    await pageAction(page, tool); await expect(page.locator(dialog)).toBeVisible();
+    await encodingGoesOn(page);
+    await expect.poll(() => shownWidth(page)).toBe(1000);
+    await expect(page.locator(dialog)).toBeVisible();
+    await expect(page.locator(".thumb img")).toHaveCount(1);
+  });
+}
+
+test("A photo shown late, while the whole book is recognised again, stays on screen and leaves the memory with its book", async ({ page }) => {
+  await page.addInitScript(() => {
+    const images = new Set<string>(), create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = source => { const url = create(source); images.add(url); return url; };
+    URL.revokeObjectURL = url => { images.delete(url); revoke(url); };
+    Object.assign(window, { images });
+  });
+  await photoWithoutPicture(page);
+  await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart");
+  await page.waitForTimeout(500);   // It is read, and waits for its file.
+  await encodingGoesOn(page);
+  await expect(page.locator("#batchProgress")).toContainText("1 lykkedes", { timeout: 10_000 });
+  await page.click("#batchClose");
+  expect(await shownWidth(page)).toBe(1000);
+  await expect(page.locator(".thumb img")).toHaveCount(1);
+  await goShelf(page); await page.click("#demoBtn"); await expect(page.locator("#reader")).toBeVisible();   // Another book takes its place.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { images: Set<string> }).images.size)).toBe(0);
+});
+
+test("A photo whose file cannot be made at first is shown once it is saved", async ({ page }) => {
+  await quickRecognition(page);
+  await openRecognisedBook(page, ["side-da.jpg"]); await checkText(page);
+  await pickPhotos(page, "#replacePhotoBtn", ["foto-bord.jpg"]);
+  await expect(page.locator("#cropMsg")).not.toContainText("…", { timeout: 120_000 });
+  await failPreview(page, "throws");
+  const encoding = await failPicture(page, "page", "nothing");
+  await acceptFoundPage(page); await encoding.failed();
+  await expect(page.locator(".thumb .unsaved")).toHaveCount(1);
+  expect(await shownWidth(page)).toBe(0);
+  await expect(page.locator("#text")).toBeVisible(); await page.waitForTimeout(300);   // The result of recognition tries again by itself.
+  await encoding.works();
+  await page.click(".save-again");
+  await expect.poll(() => shownWidth(page)).toBeGreaterThan(0);
+  await expect(page.locator(".thumb .unsaved")).toHaveCount(0);
+});
+
+test("A photo that cannot be shown from its file either costs nothing else", async ({ page }) => {
+  const errors = pageErrors(page);
+  await photoWithoutPicture(page);
+  await page.evaluate(() => { URL.createObjectURL = () => { throw new Error("No memory"); }; });
+  await encodingGoesOn(page); await allSaved(page);
+  expect((await storedRows(page)).rows["recognised-0"]).toMatchObject({ status: "done", text: "Teksten på det nye billede.", inputBlob: expect.any(Number) });
+  expect(errors).toEqual([]);
 });
 
 for (const photo of ["another", "the same"] as const) {

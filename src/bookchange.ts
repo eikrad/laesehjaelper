@@ -69,8 +69,8 @@ export interface Action<P = PageChange> {
   details: ReadonlyMap<string, Detail>;
   /** The wanted order; only for changes to the list. */
   list?: readonly string[];
-  /** For pages that may become the first one: the cover made from the page's picture in this change. */
-  covers: ReadonlyMap<string, string>;
+  /** For pages that may become the first one: the cover made from the page's picture in this change; null: it has a new picture, but no cover could be made. */
+  covers: ReadonlyMap<string, string | null>;
   pages: ReadonlyMap<string, P>;
   marks: ReadonlyMap<string, MarkChange>;
 }
@@ -233,7 +233,8 @@ export function project({ book, rows }: Stored, a: Action, o: Options): Outcome 
   const before = book?.pageIds?.length ? book.pageIds : [...o.openedIds ?? []];
   let list = whole ? [...new Set([...a.list ?? before, ...before, ...final.keys()])].filter(id => isLive(final.get(id))) : before;
   const firstBefore = whole ? before.find(id => isLive(rows.get(id))) : before[0], first = list[0];
-  const cover = (leftPages.has(first) ? undefined : a.covers.get(first)) ?? (first === firstBefore ? book?.cover : null) ?? null;
+  const made = leftPages.has(first) ? undefined : a.covers.get(first);
+  const cover = (made === undefined && first === firstBefore ? book?.cover : made) ?? null;
   const waits = (d: Detail) => d.page !== undefined && leftPages.has(d.page);
   let result: BookRow = { ...book, id: o.bookId };
   const at = list.indexOf(before[book?.lastPage ?? 0]);
