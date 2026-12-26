@@ -32,9 +32,8 @@ Last reviewed: 15 November 2026.
 
 | Issue | What | Epic | Note |
 |---|---|---|---|
-| [#285](https://github.com/eikrad/laesehjaelper/issues/285) | Protect edits and book details when the same book is open in two tabs | Reading and making books | |
 | [#290](https://github.com/eikrad/laesehjaelper/issues/290) | Practice words can be lost when the app is open in two tabs | Practice and reading together | |
-| [#291](https://github.com/eikrad/laesehjaelper/issues/291) | A slow save holds up text recognition of other pages | Photo to book page | Best after #285 |
+| [#291](https://github.com/eikrad/laesehjaelper/issues/291) | A slow save holds up text recognition of other pages | Photo to book page | |
 | [#288](https://github.com/eikrad/laesehjaelper/issues/288) | The sample is sometimes not ready for the first offline visit (unreliable test) | First family reading session | |
 | [#289](https://github.com/eikrad/laesehjaelper/issues/289) | The "Short lines" test counts words before the sample is open (unreliable test) | Maintenance and security | |
 | [#210](https://github.com/eikrad/laesehjaelper/issues/210) | Mark words the recognition was unsure about while checking a page | Photo to book page | |

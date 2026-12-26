@@ -51,16 +51,20 @@ The books and pages kept on this device, together with what has not reached devi
 _Avoid_: Repository, database (for the concept)
 
 **Outstanding work**:
-Changes to a book that were asked for and are still on their way to device storage. The app says “Saving …” where it matters and asks before the tab is closed. Work that fails leaves unsaved pages or an unsaved book. Where a book was left is not work.
+Changes to a book that were asked for and are still on their way to device storage. The app says “Saving …” where it matters and asks before the tab is closed. Work that fails leaves unsaved pages or an unsaved book. It can also be refused, if another tab has changed the book first. The page a book opens on is not work.
 _Avoid_: Pending save, dirty state
 
 **Book revision**:
-The version of a book's content on this device. It is new after every change an adult makes to the book or a page that makes a difference. A first recognition and where the book was left are no such change. A tab may only store a change made from the stored revision.
+The version of a book's content on this device. It is new after every change an adult makes to the book or a page that makes a difference. A first recognition and the page the book opens on are no such change. A tab may only store a change made from the stored revision.
 _Avoid_: Timestamp, page revision (older versions of the app kept one per page)
 
 **Book session**:
 One opened copy of a book in one tab, from one book revision, with the changes that tab still has to store. It ends for good when it finds that another tab has changed or deleted the book first.
 _Avoid_: Lock, connection
+
+**Outdated tab**:
+A tab whose book has been changed or deleted in another tab since it was loaded. It can still show the book, but cannot save changes until it loads the newest version. It says so when an adult comes back to the workshop or starts new work there; a child who reads is not interrupted.
+_Avoid_: Conflict, locked book
 
 **Refusal**:
 What a book session leaves behind when it ends because of another tab and an adult's work or text would be lost: the reason, and the typed text that was not stored. With text, it stays until the newest version is loaded.
