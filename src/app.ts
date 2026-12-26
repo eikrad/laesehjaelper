@@ -437,12 +437,12 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const ownLanguage = id === "langSet" && !!book && !book.demo && pages.length > 0;
       if (ownLanguage) book!.lang = S.lang;
       applySettings();
-      if (ownLanguage) saveBook();
+      if (ownLanguage) saveChange({ lang: true });
       if (key === "ui") applyTexts();
       if ((key === "practice" || key === "view" || key === "lines" || key === "mode" || key === "sylWords" || key === "guide") && pages[cur]) render();
       if (key === "wordPlayback") stopSpeech();
       if (key === "together") renderTogether();
-      if (key === "hyph") { pages.forEach(pg => { if (pg.status === "done") { retext(pg); savePage(pg); } }); if (pages[cur]) render(); }
+      if (key === "hyph") { const read = pages.filter(pg => pg.status === "done"); read.forEach(retext); saveChange({ pages: read }); if (pages[cur]) render(); }
       // Only the workshop's choice changes the selected page. On the start screen the choice is for new
       // books: the pages of the book read last are still in memory there, but no book is shown (#241).
       if (key === "lang" && id === "langSet" && pages[cur] && pages[cur].lang !== S.lang) relang(pages[cur]);
@@ -642,7 +642,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   /** Pages waiting for or in recognition. They outlive leaving their book, and reopening it reuses them. */
   function recognitionPages(): Page[] { return recognition.pages(); }
   function newBook(demo = false) {
-    if (titleTimer) saveBook();   // A title just entered belongs to the book being left.
+    if (titleTimer) saveChange({ title: true });   // A title just entered belongs to the book being left.
     closeEditEntry(); showScreen({ kind: "overview" }); hideUndo(); waitingMessage = null;
     // Pages still to be recognised keep their images; the scheduler lets them go when they are done.
     // Any other page gets new addresses for them if it is shown again, also when it is still being saved.
@@ -694,7 +694,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   }
   const savePlace = () => { keepPlace().catch(storageFail); };
   /** Save on the way out. Without anything new, only the place: another tab may have changed the rest. */
-  const saveLeaving = () => { if (book && (titleTimer || library.unsaved(book.id))) saveBook(); else savePlace(); };
+  const saveLeaving = () => { if (titleTimer || (book && library.unsaved(book.id))) saveChange({ title: true }); else savePlace(); };
 
   /** Save that an adult has checked a page (#208). The page list shows it once it is stored. */
   async function saveCheck(pg: Page) {
@@ -755,6 +755,28 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pg.id = pg.id || uid();
     await save(pg);
   }
+
+  /** What an adult has changed in the open book. */
+  interface Change {
+    /** Pages with new content, among them new pages. */
+    pages?: readonly Page[];
+    /** Pages were added, moved, deleted or brought back. */
+    list?: boolean;
+    title?: boolean;
+    /** The book's language. */
+    lang?: boolean;
+    /** The first page may have a new picture. */
+    picture?: boolean;
+  }
+  /** Save a change to the open book as one: every change an adult makes goes through here. */
+  async function saveChange({ pages: changed = [], list, title, lang, picture }: Change) {
+    if (list || title || lang || picture) await saveBook([...changed]);
+    else await Promise.all(changed.map(pg => savePage(pg)));
+  }
+  /** Save what recognition did to a page, also after its book was left. */
+  const saveResult = (pg: Page) => savePage(pg, library.saveResult);
+  /** Try again to save what waits: the open book's current record goes with its unsaved pages (src/library.ts). */
+  function saveAgain() { saveChange({ title: true }); }
 
   /** A page of a book that was left, to be shown again: its stored pictures need new addresses (see `newBook`). */
   function shownAgain(pg: Page): Page {
@@ -860,7 +882,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     render();
     if (finishing()) focusScreen();
     // The book without the page and the page with its undo mark are saved together, so a reload can still undo.
-    await saveBook([pg]);
+    await saveChange({ pages: [pg], list: true });
   }
   /** Offer Undo for a deleted page for the rest of its undo time; then the deletion is final. */
   function offerUndo(pg: Page, bookId: string) {
@@ -882,7 +904,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (at === 0) book.cover = null;
     cur = at;
     if (pg.status === "wait") recognition.enqueue(pg);
-    render(); saveBook([pg]); recognition.run();
+    render(); saveChange({ pages: [pg], list: true }); recognition.run();
   }
   /** The undo time is over, or another page was deleted: the page goes for good. */
   function finishDeletion() {
@@ -901,7 +923,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     [pages[i], pages[j]] = [pages[j], pages[i]];
     cur = selectedIndex(pages, selected, cur);
     if ((i === 0 || j === 0) && book) book.cover = null;
-    saveBook(); render();
+    saveChange({ list: true }); render();
   }
   /** Books being deleted, by ID. Until the device has answered, such a book can still come back whole. */
   const deleting = new Set<string>();
@@ -949,7 +971,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (!book) return;
     book.title = field.value.trim();
     if (book.demo || !pages.length) return;   // The sample is never stored; a new book is, with its first page.
-    clearTimeout(titleTimer); titleTimer = window.setTimeout(saveBook, 400);
+    clearTimeout(titleTimer); titleTimer = window.setTimeout(() => { saveChange({ title: true }); }, 400);
   };
   // Reading has one quiet entry into the adult workshop.
   // Design inference from distracting storybook extras, not a tested benefit of this navigation:
@@ -1053,7 +1075,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   $("finishTitle").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("finishRead").focus(); } };
   $("finishAdd").onclick = () => addPagesAtEnd();
   $("finishBack").onclick = () => { showScreen({ kind: "overview" }); render(); window.scrollTo(0, 0); focusScreen(); };
-  $("finishSaveAgain").onclick = () => { saveBook(); };
+  $("finishSaveAgain").onclick = saveAgain;
   $("checkNext").onclick = () => passPage(true);
   $("checkSkip").onclick = () => passPage(false);
   /** Where the check view's buttons were last tapped, in screen pixels. */
@@ -1215,7 +1237,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function saveOwnQ() {
     const pg = pages[cur]; if (!pg) return;
     pg.question = $<HTMLInputElement>("ownQ").value.trim();
-    savePage(pg); renderTogether();
+    saveChange({ pages: [pg] }); renderTogether();
   }
   $<HTMLInputElement>("ownQ").onkeydown = e => { if (e.key === "Enter") saveOwnQ(); };
   $<HTMLButtonElement>("ownQSave").onclick = saveOwnQ;
@@ -1263,7 +1285,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (pg !== pages[cur] || (pg.canvas || pg.inputBlob) !== source || isRemoved(pg) || isDeleting(pg.bookId)) return;
     ocrRegionEditor.open(image, pg.ocrRegions, regions => { touchPage(pg); pg.ocrRegions = regions; restartOcr(pg); });
   };
-  $("phraseEdit").onclick = () => { const pg = pages[cur]; if (pg?.status === "done") phraseEditor.open(pg.text, pg.lang, pg.phraseCues, cues => { pg.manualEdits = true; touchPage(pg); pg.phraseCues = cues; S.view = "tekst"; savePage(pg); applySettings(); render(); }); };
+  $("phraseEdit").onclick = () => { const pg = pages[cur]; if (pg?.status === "done") phraseEditor.open(pg.text, pg.lang, pg.phraseCues, cues => { pg.manualEdits = true; touchPage(pg); pg.phraseCues = cues; S.view = "tekst"; saveChange({ pages: [pg] }); applySettings(); render(); }); };
   $("phraseToggle").onclick = () => { S.phrases = S.phrases === "an" ? "aus" : "an"; if (S.phrases === "an") S.lines = "normal"; applySettings(); render(); };
   function renderContent(pg: Page) {
     const rd = $("reader");
@@ -1340,7 +1362,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const pg = pages[cur]; if (!pg?.paras) return;
     pg.manualEdits = true; touchPage(pg);
     pg.paras.forEach(pa => { delete pa.place; });
-    savePage(pg); if (checking()) showScreen({ kind: "overview" }); render();
+    saveChange({ pages: [pg] }); if (checking()) showScreen({ kind: "overview" }); render();
   };
   /** Current box bounds in image coordinates, converted from its percentage position. */
   function boxRect(el: HTMLElement, W: number, H: number) {
@@ -1370,7 +1392,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       el.classList.remove("dragging");
       if (isDeleting(pg.bookId)) { render(); return; }   // The box goes back to its place.
       if (pa && (cur0.x0 !== start.x0 || cur0.y0 !== start.y0 || cur0.x1 !== start.x1 || cur0.y1 !== start.y1)) {
-        pg.manualEdits = true; touchPage(pg); pa.place = cur0; el.dataset.manual = String(hasCustomSize(pa, W, H)); savePage(pg);
+        pg.manualEdits = true; touchPage(pg); pa.place = cur0; el.dataset.manual = String(hasCustomSize(pa, W, H)); saveChange({ pages: [pg] });
         renderPageTools();
         fitPage();
       }
@@ -1748,8 +1770,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       wrap.append(b);
       if (library.isUnsaved(pg)) {
         const again = document.createElement("button"); again.className = "save-again"; again.textContent = t("saveAgain");
-        // The open book's current record goes with its unsaved pages (src/library.ts).
-        again.onclick = () => { saveBook(); };
+        again.onclick = saveAgain;
         wrap.append(again);
       }
       box.append(wrap);
@@ -1829,7 +1850,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     pg.text = val(e); syncParas(pg);
     pg.rawText = pg.text;
     pg.paras?.forEach(pa => { pa.raw = pa.text || ""; });
-    savePage(pg);
+    saveChange({ pages: [pg] });
     // The field already shows the text; only a page that was still being recognised looks different now.
     if (!pending) return;
     clearTimeout(editT);
@@ -1998,7 +2019,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (at === 0) owner.cover = null;
       cur = selectedIndex(pages, added[0], cur); since = adultSteps;
       // Capture the accepted page and book record before drawing, which may fail, and before yielding to navigation.
-      const saving = saveBook([pg]);
+      const saving = saveChange({ pages: [pg], list: true });
       // Checking opens with the last crop, not after its save: until then the adult could have gone elsewhere.
       lastAccepted = index === total - 1;
       if (lastAccepted && !owner.demo) leadOn(); else render();
@@ -2394,7 +2415,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     releasePageImages(pg);
     Object.assign(pg, { canvas, corners, ocrRegions: undefined, img: canvas.toDataURL("image/jpeg", 0.88), ...restarted(uid()), paras: null, clean: null, inputBlob: null, cleanBlob: null }, change);
     if (pg === pages[0] && book) book.cover = null;
-    savePage(pg); saveBook();
+    saveChange({ pages: [pg], picture: true });
     recognition.enqueue(pg); render(); recognition.run();
   }
 
@@ -2417,7 +2438,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     touchPage(pg);
     releaseImage(pg.clean);
     Object.assign(pg, { ...restarted(uid()), paras: null, clean: null, cleanBlob: null });
-    savePage(pg);
+    saveChange({ pages: [pg] });
     recognition.enqueue(pg); render(); recognition.run();
   }
 
@@ -2575,7 +2596,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       pg.clean = cleanCanvas ? cleanCanvas.toDataURL("image/jpeg", 0.9) : null;
       pg.cleanBlob = cleanBlob;
       pg.status = "done"; pg.manualEdits = !!pg.paras?.some(pa => pa.place) || !!pg.ocrRegions?.length;
-      if (!pg.batchDraft) savePage(pg, library.saveResult);
+      if (!pg.batchDraft) saveResult(pg);
     } catch (e) {
       console.error(e);
       if (stale()) return;
@@ -2674,9 +2695,9 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       Object.assign(pg, { ...restarted(uid()), cleanBlob: null });
       // Stored before recognition starts: a reload meanwhile must not bring back the old language and its check,
       // and a page that another tab has changed or deleted is not read again at all.
-      restarts.set(pg, savePage(pg, library.saveResult));
+      restarts.set(pg, saveResult(pg));
       recognition.enqueue(pg); render(); recognition.run();
-    } else { savePage(pg); render(); }
+    } else { saveChange({ pages: [pg] }); render(); }
   }
 
   // ---------- Start ----------
