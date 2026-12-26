@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { addPhotos, bookAction, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages, storedRows } from "./helpers";
+import { addPhotos, bookAction, checkText, failWrites, fixture, fresh, goShelf, holdStorage, leaveCheck, openRecognisedBook, openWorkshop, pageAction, readBook, seedBooks, setUiLanguage, storageWorks, storedPages, storedRows, watchRead } from "./helpers";
 
 // The guided finish (#209): from the photos through every new page to a book ready to read.
 // The fake text recognition must not come from the service worker's cache.
@@ -415,6 +415,31 @@ test("A title typed just before following a link to another book is saved for it
   await expect(page.locator("#reader")).toContainText("Side B.");
   await expect.poll(() => storedTitles(page)).toEqual({ a: "Ny titel A", b: "Bog B" });
 });
+
+/** Whether the browser asks before the tab is closed: something in it is not stored. */
+const atRisk = (page: Page) => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+for (const field of ["#bookTitle", "#finishTitle"]) {
+  test(`A title typed while another book is already being opened is saved for its own book, and is not shown in the other one (${field})`, async ({ page }) => {
+    await seedBooks(page, [{ id: "a", title: "Bog A", texts: ["Side A."] }, { id: "b", title: "Bog B", texts: ["Side B."] }]);
+    await page.goto("/#edit/a/a-0");
+    await expect(page.locator("#reader")).toContainText("Side A.");
+    if (field === "#finishTitle") { await goOnChecking(page).click(); await confirm(page); await expect(finish(page)).toBeVisible(); await expect.poll(() => atRisk(page)).toBe(false); }
+    const release = await holdStorage(page), asked = await watchRead(page);
+    await page.evaluate(() => { location.hash = "#edit/b/b-0"; });
+    await asked();
+    await page.fill(field, "Ny titel A ");
+    await release();
+    await expect(page.locator("#reader")).toContainText("Side B.");
+    await expect(page.locator("#bookTitle"), "the other book has its own title").toHaveValue("Bog B");
+    await expect.poll(() => storedTitles(page)).toEqual({ a: "Ny titel A", b: "Bog B" });
+    await page.locator("#bookTitle").press("End"); await page.keyboard.type("X");
+    await expect.poll(() => storedTitles(page)).toEqual({ a: "Ny titel A", b: "Bog BX" });
+    await expect.poll(() => atRisk(page), "nothing is left to be stored").toBe(false);
+    await page.goto("/#edit/a/a-0");
+    await expect(page.locator("#reader")).toContainText("Side A.");
+    await expect(page.locator("#bookTitle")).toHaveValue("Ny titel A");
+  });
+}
 
 test("A title typed just before going to the shelf is saved at once, not after the pause in typing", async ({ page }) => {
   await page.clock.install();

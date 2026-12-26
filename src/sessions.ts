@@ -98,16 +98,19 @@ export interface Sessions {
   create(bookId: string): Session;
   /**
    * Read a book and open it, with what this tab still has to do. `load`: the newest version, in place of a refused
-   * one. Rejects if the device cannot be read, except for a new book, which is whole in memory.
+   * one, whose refusal stays until it is dismissed: showing what was read can still fail. Rejects if the device
+   * cannot be read, except for a new book, which is whole in memory.
    */
   open(bookId: string, how?: { load?: boolean; current?: () => boolean }): Promise<Opened>;
   /** The stored books as this tab will leave them, and those only this tab still has something of. */
   shelf(stored: readonly BookRow[]): Promise<ShelfBook[]>;
   refusal(bookId: string): Refusal | undefined;
-  /** End a refusal without text. One with text ends when the newest version is loaded, so that the text can be copied until then. */
-  dismiss(bookId: string): void;
+  /** End this refusal, and no later one of its book. One with text ends only once the newest version is on screen, so that the text can be copied until then. */
+  dismiss(refusal: Refusal): void;
   /** Whether something would be lost with this tab. */
   atRisk(): boolean;
+  /** The file the device gets, or has, of a picture: made once, also for others than the device. Null if it cannot be made now. */
+  file(picture: object, field: string): Promise<Blob | null>;
 }
 
 /** Work asked for and not settled: a change, the page a check or a replacement is for, or deleting the book. */
@@ -469,7 +472,6 @@ export function createSessions(deps: SessionDeps): Sessions {
       const view = owner.view(got, true);
       if (!view) return refused(owner.outrun("changed")!);   // Only an adult's change can be impossible.
       if (!got.book && !view.list.length) return { state: "missing" };
-      refusals.delete(bookId);
       return { state: "open", session: owner, view };
     },
     async shelf(stored) {
@@ -485,7 +487,8 @@ export function createSessions(deps: SessionDeps): Sessions {
       return [...shown.values()];
     },
     refusal: bookId => refusals.get(bookId),
-    dismiss: bookId => { refusals.delete(bookId); },
+    dismiss: refusal => { if (refusals.get(refusal.bookId) === refusal) refusals.delete(refusal.bookId); },
+    file: fileOf,
     atRisk: () => [...sessions.values()].some(s => s.atWork()) || [...refusals.values()].some(r => r.texts.length > 0),
   };
 }
