@@ -313,6 +313,16 @@ test("The photo buttons wait for the answer to the latest question", async ({ pa
   await expect(buttons.last(), "the keyboard keeps its place").toBeFocused();
 });
 
+test("The answer for a photo dialog that was closed says nothing about the one opened after it", async ({ page }) => {
+  const other = await twoTabs(page), answers = await watchAnswers(page), choose = page.locator("#choosePagePhotoBtn"), slow = await holdStorage(other); await slow.active();
+  await pageAction(page, "insertAfterBtn"); await answers.asked();
+  const slower = await holdStorage(other);
+  await page.keyboard.press("Escape"); await pageAction(page, "replacePhotoBtn"); await answers.asked();
+  await slow(); await slower.active(); await answers(); await page.waitForTimeout(200);
+  await expect(choose).toBeDisabled();
+  await slower(); await expect(choose).toBeEnabled();
+});
+
 test("A photo dialog closed and opened again at once can be used", async ({ page }) => {
   const other = await twoTabs(page), slow = await holdStorage(other); await slow.active();
   await pageAction(page, "replacePhotoBtn"); await expect(page.locator("#choosePagePhotoBtn")).toBeDisabled();
@@ -324,13 +334,33 @@ test("A photo dialog closed and opened again at once can be used", async ({ page
   await expect(page.locator("#crop")).toBeVisible();
 });
 
-test("However often an adult comes back while an answer is waited for, it is asked for only once more", async ({ page }) => {
+// A tool: twice, and as often for having come back. The open dialog: twice.
+for (const [what, action, most] of [["a tool", "recropBtn", 4], ["the photo dialog", "replacePhotoBtn", 2]] as const) {
+  test(`However often an adult comes back while ${what} waits for an answer, it is asked for only once more`, async ({ page }) => {
+    const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
+    await pageAction(page, action); await answers.asked();
+    for (let i = 0; i < 5; i++) await comeBack(page);
+    await slow();
+    if (action === "recropBtn") await expect(page.locator("#crop")).toBeVisible(); else await expect(page.locator("#choosePagePhotoBtn")).toBeEnabled();
+    await page.waitForTimeout(300);
+    const asked = await answers.count();
+    expect(asked, "not only the answer from before").toBeGreaterThan(1); expect(asked).toBeLessThanOrEqual(most);
+  });
+}
+
+test("What is not wanted any more is not asked for again after coming back", async ({ page }) => {
   const other = await twoTabs(page), answers = await watchAnswers(page), slow = await holdStorage(other); await slow.active();
   await pageAction(page, "recropBtn"); await answers.asked();
-  for (let i = 0; i < 5; i++) await comeBack(page);
-  await slow(); await expect(page.locator("#crop")).toBeVisible(); await page.waitForTimeout(300);
-  // Twice for the tool, and as often for having come back.
-  expect(await answers.count()).toBeLessThanOrEqual(4);
+  await comeBack(page); await readBook(page);
+  const asked = await answers.count();
+  await slow(); await answers(); await page.waitForTimeout(300);
+  expect(await answers.count()).toBe(asked);
+});
+
+test("A photo pasted while a dialog is open is taken in", async ({ page }) => {
+  await twoTabs(page); await openBookOptions(page);
+  await pastePhoto(page);
+  await expect(page.locator("#crop")).toBeVisible();
 });
 
 test("An adult who closes the photo dialog of an outdated tab before the answer comes is left in peace until they go on", async ({ page }) => {
