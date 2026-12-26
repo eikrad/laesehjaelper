@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
-import { bookAction, fresh, openRecognisedBook, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
+import { bookAction, fresh, openBookOptions, openRecognisedBook, readBook, seedBooks, setUiLanguage, toggleReadingSetup } from "./helpers";
 
 test("The reading ruler starts off and follows visual lines when enabled", async ({ page }) => {
   await fresh(page);
@@ -284,12 +284,12 @@ test("Drawing the line again neither takes the focus from elsewhere nor scrolls"
     await expect(page.locator("#" + id)).toBeFocused({ timeout: 1500 });
   }
   // A focused word that was scrolled out of view stays where it is.
-  await resizeAndDraw(page, { width: 820, height: 300 });
+  await page.addStyleTag({ content: "body { padding-bottom: 2000px !important; }" });   // Room to scroll.
   await lineWord(page, "fugl").focus();
-  await page.evaluate(() => window.scrollTo(0, 0));
   const top = await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); return window.scrollY; });
   expect(top).toBeGreaterThan(0);
-  await resizeAndDraw(page, { width: 821, height: 300 });
+  expect(await lineWord(page, "fugl").evaluate(w => { const r = w.getBoundingClientRect(); return r.bottom <= 0 || r.top >= innerHeight; })).toBe(true);
+  await resizeAndDraw(page, { width: 821, height: 1180 });
   await expect(lineWord(page, "fugl")).toBeFocused({ timeout: 1500 });
   expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(top, 0);
 });
@@ -314,4 +314,43 @@ test("After moving to another line or page the focus is on the line, not on anot
   // The line keeps the focus as well when it is drawn again.
   await resizeAndDraw(page, { width: 1180, height: 820 });
   await expect(line).toBeFocused({ timeout: 1500 });
+});
+
+test("When word practice is switched off, the focus goes from the word to the line", async ({ page }) => {
+  await openPracticeLine(page, ["En lille mus bor her."]);
+  await lineWord(page, "mus").focus();
+  // Without a click, which would move the focus itself: the words are no buttons any more.
+  await page.evaluate(() => document.querySelector<HTMLElement>('#practiceSet button[data-v="aus"]')!.click());
+  await expect(page.locator('#guideLine .w[role="button"]')).toHaveCount(0);
+  await expect(page.locator("#guideLine")).toBeFocused({ timeout: 1500 });
+});
+
+test.describe("A text that arrives late", () => {
+  test.use({ serviceWorkers: "block" });   // The download is held back below.
+
+  test("The focus does not go to the word that takes the place of the focused one", async ({ page }) => {
+    await fresh(page);
+    await page.click("#demoBtn");
+    await expect(page.locator("#reader .tbox").first()).toContainText("pindsvin");
+    await toggleReadingSetup(page);
+    await page.click('#practiceSet button[data-v="an"]'); await page.click('#guideSet button[data-v="line"]');
+    await toggleReadingSetup(page);
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/sample/de.json", async route => { await pending; await route.continue(); });
+    await openBookOptions(page);
+    await Promise.all([page.waitForRequest("**/sample/de.json"), page.click('#langSet button[data-v="de"]')]);
+    await readBook(page);
+    await lineWord(page, "Det").focus();
+    await page.keyboard.press("Tab");
+    await expect(lineWord(page, "lille")).toBeFocused();
+    // The German sample is the same page of the same book: only its text is another one.
+    release();
+    await expect(lineWord(page, "kleine")).toBeVisible();
+    await expect(page.locator("#guideLine")).toBeFocused({ timeout: 1500 });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#wordHelp")).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(lineWord(page, "Der")).toBeFocused({ timeout: 1500 });
+  });
 });
