@@ -7,6 +7,7 @@
 import type { Box, OcrData, OcrLine, OcrWord, Para } from "./types";
 
 const LETTER = /\p{L}/u;
+const NUMBER = /^\d+$/;
 const ONLY_SIGNS = /^[\d.…,:;!?»«"'„“”()\-–—]+$/u;
 
 const letters = (t: string): number => (t.match(/\p{L}/gu) || []).length;
@@ -73,24 +74,28 @@ function compareReadings(runs: OcrLine[][]): Agreement {
   const pairs = new Map<string, { run: number; left: Box; right: Box }[]>();
   const numbers = new Map<string, { run: number; box: Box }[]>();
   runs.forEach((lines, run) => {
+    for (const { words: ws = [] } of lines) if (ws.length === 1 && NUMBER.test((ws[0].text || "").trim())) {
+      const key = ws[0].text.trim();
+      numbers.set(key, [...numbers.get(key) ?? [], { run, box: ws[0].bbox }]);
+    }
+  });
+  // Another reading has the number in a line of its own: a page number, for example.
+  const alone = (w: OcrWord, run: number): boolean => !!numbers.get(w.text.trim())?.some(n => n.run !== run && samePlace(w.bbox, n.box));
+  runs.forEach((lines, run) => {
     for (const line of lines) {
       const ws = line.words || [];
-      if (ws.length === 1 && /^\d+$/.test((ws[0].text || "").trim())) {
-        const key = ws[0].text.trim();
-        const matches = numbers.get(key) ?? [];
-        matches.push({ run, box: ws[0].bbox });
-        numbers.set(key, matches);
-      }
       const spoken = ws.filter(w => !/^\s*[-–—]+$/.test(w.text || ""));   // A dash between two words does not part them.
       for (let i = 1; i < spoken.length; i++) {
         const a = spoken[i - 1], b = spoken[i];
         const words = [(a.text || "").trim(), (b.text || "").trim()];
-        if (!words.every(t => WORDLIKE.test(t))) continue;
+        // A label such as “Step 2” counts like two words, but both readings have to be fairly sure of all of it.
+        const label = ws.length === 2 && WORDLIKE.test(words[0]) && NUMBER.test(words[1]) && Math.min(a.confidence, b.confidence) >= 85 && !alone(b, run);
+        if (!label && !words.every(t => WORDLIKE.test(t))) continue;
         const anchored = Math.max(a.confidence, b.confidence) >= 85;
         if (!anchored && Math.min(a.confidence, b.confidence) < 20) continue;
         if (letters(words.join("")) < (anchored ? 3 : 4)) continue;
         if (b.bbox.x0 - a.bbox.x1 > 1.5 * Math.max(a.bbox.y1 - a.bbox.y0, b.bbox.y1 - b.bbox.y0)) continue;
-        const key = words.map(t => t.toLowerCase().replace(/^\P{L}+|\P{L}+$/gu, "")).join(" ");
+        const key = words.map(t => t.toLowerCase().replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "")).join(" ");
         const matches = pairs.get(key) ?? [];
         for (const m of matches) if (m.run !== run && samePlace(a.bbox, m.left) && samePlace(b.bbox, m.right)) {
           for (const box of [a.bbox, b.bbox, m.left, m.right]) agreement.words.add(box);
@@ -109,10 +114,10 @@ function compareReadings(runs: OcrLine[][]): Agreement {
       if (ws.length < 2) continue;
       for (const i of [0, ws.length - 1]) {
         const w = ws[i];
-        if (!/^\d+$/.test(w.text.trim())) continue;
+        if (!NUMBER.test(w.text.trim())) continue;
         const gap = i === 0 ? ws[1].bbox.x0 - w.bbox.x1 : w.bbox.x0 - ws[i - 1].bbox.x1;
         // Even several readings can attach a folio to the outer end of a caption.
-        if (gap > 3 * spacing || numbers.get(w.text.trim())?.some(n => n.run !== run && samePlace(w.bbox, n.box))) {
+        if (gap > 3 * spacing || alone(w, run)) {
           agreement.separateNumbers.add(w.bbox);
         }
       }
@@ -279,7 +284,7 @@ export function parasFromOcr(...runs: OcrData[]): Para[] {
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
   return groupUnits(dedupe(units)).map(rescueLeft).filter(ls =>
-    letters(ls.map(l => l.text).join("")) >= 4 || ls.some(l => l.ws.some(w => strong(w) && w.confidence >= 95)),
+    letters(ls.map(l => l.text).join("")) >= 4 || ls.some(l => l.ws.some(w => (strong(w) && w.confidence >= 95) || (NUMBER.test(w.text) && agreement.words.has(w.bbox)))),
   ).map((ls) => {
     const hs = ls.map((l) => l.h).sort((a, b) => a - b);
     return {

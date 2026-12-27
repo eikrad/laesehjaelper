@@ -280,3 +280,32 @@ describe("Words joined by printed dashes", () => {
       .toEqual(["— Vent! Hvem er det —"]);
   });
 });
+
+describe("Short labels with a number", () => {
+  const label = (word: string, number: string, w = 88, n = 93, y = 100) => page(line(y, [[word, w], [number, n]]));
+  const raws = (...runs: OcrData[]) => parasFromOcr(...runs).map(p => p.raw);
+
+  it("keeps a word of three letters and a number that two readings agree on", () => {
+    const paras = parasFromOcr(label("TOG", "2"), label("TOG", "2", 93, 89));
+    expect(paras.map(p => p.raw)).toEqual(["TOG 2"]);
+    expect(paras[0].words).toHaveLength(2);
+  });
+
+  it("drops a label that only one reading has, or that the readings give differently", () => {
+    expect(raws(label("TOG", "2"))).toEqual([]);
+    expect(raws(label("TOG", "2"), label("TOG", "3"))).toEqual([]);
+    expect(raws(label("TOG", "2"), label("TOG", "2", 88, 93, 400))).toEqual([]);
+  });
+
+  it("drops marks of a picture that look like a label: uncertain or only one letter", () => {
+    expect(raws(label("TOG", "2"), label("TOG", "2", 84))).toEqual([]);
+    expect(raws(label("TOG", "2"), label("TOG", "2", 88, 84))).toEqual([]);
+    expect(raws(label("X", "7"), label("X", "7"))).toEqual([]);
+  });
+
+  it("does not take a page number beside a short word for its label", () => {
+    const alone = page(lineOf(label("TOG", "8").blocks![0].paragraphs![0].lines![0].words[1]));
+    expect(raws(label("TOG", "8"), label("TOG", "8"), alone)).toEqual([]);
+    expect(raws(alone, label("TOG", "8"), label("TOG", "8"))).toEqual([]);
+  });
+});
