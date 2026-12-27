@@ -1,5 +1,6 @@
 import { readingLines, type GuideLine } from "./guide";
 import { swipeDirection } from "./swipe";
+import { focusedWord, refocusWord } from "./word-focus";
 
 type Texts = (key: string, values?: Record<string, string | number>) => string;
 
@@ -82,7 +83,7 @@ export class ReadingGuide {
   configure(mode: string, key: string) {
     if (key !== this.key) {
       this.key = key; this.anchor = 0;
-      if (this.focusedWord()) this.strip.focus({ preventScroll: true });   // Its number is another word on this page.
+      if (focusedWord(this.lineText)) this.focusLine();   // Its number is another word on this page.
     }
     this.mode = mode === "ruler" || mode === "line" ? mode : "aus";
     this.reader.classList.toggle("guide-ruler", mode === "ruler");
@@ -124,7 +125,7 @@ export class ReadingGuide {
     this.lines = readingLines(words);
     if (!this.lines.length) return;
     // When the lines break elsewhere, a keyboard reader stays at the focused word.
-    const focused = this.focusedWord();
+    const focused = focusedWord(this.lineText);
     if (focused) this.anchor = Number(focused.dataset.i);
     this.active = Math.max(0, this.lines.findIndex(line => line.words.includes(this.anchor)));
     if (!single) this.reader.append(this.window);
@@ -148,28 +149,21 @@ export class ReadingGuide {
     this.reader.querySelector<HTMLElement>(`.w[data-i="${word}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
-  private focusedWord() {
-    const focused = document.activeElement;
-    return focused && this.lineText.contains(focused) ? focused.closest<HTMLElement>(".w") : null;
-  }
+  private focusLine() { this.strip.focus({ preventScroll: true }); }
 
   /**
    * Put a line on screen. Words that were there already stay the same elements, so that a dialog
-   * opened from one can give the focus back to it. The keyboard focus stays on its word. When that word is
-   * not in the line any more, or another text has another word in its place, the line itself takes the focus:
-   * never another word, which Enter would then choose.
+   * opened from one can give the focus back to it. The keyboard focus stays on its word, or else on the line.
    */
   private showLine(line: DocumentFragment) {
-    const focused = this.focusedWord();
+    const focused = focusedWord(this.lineText);
     const shown = new Map([...this.lineText.querySelectorAll<HTMLElement>(".w")].map(w => [w.dataset.i, w]));
     for (const word of line.querySelectorAll<HTMLElement>(".w")) {
       const old = shown.get(word.dataset.i);
       if (old?.isEqualNode(word)) word.replaceWith(old);
     }
     this.lineText.replaceChildren(line);
-    if (!focused) return;
-    const word = this.lineText.querySelector<HTMLElement>(`.w[role="button"][data-i="${focused.dataset.i}"]`);
-    (word && word.dataset.word === focused.dataset.word ? word : this.strip).focus({ preventScroll: true });
+    if (focused) refocusWord(focused, this.lineText, () => this.focusLine());
   }
 
   private draw() {
