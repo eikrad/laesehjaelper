@@ -5,8 +5,8 @@
 // and smooth quadratic edges to its contour, checking multiple channels (grayscale, saturation,
 // brightness) and sensitivities. Reject outlines that cannot describe a page with near-right-angle
 // corners and smooth edges, so the user can adjust the frame manually.
-// Look for a page with its own outline first. Only if there is none, let the photo border close
-// the outline of a page that leaves the photo: otherwise a missed fold would let the facing page in.
+// Look for a page with its own outline first. Only if there is none, look for its four edges one by
+// one (page-edges.ts): the page may leave the photo, or its fold may be too faint for a closed outline.
 // Prefer no suggestion to an incorrect one.
 
 import type { Corners, Frame, Point } from "./types";
@@ -85,15 +85,13 @@ export function detectFrame(cv: CV, canvas: HTMLCanvasElement): Frame | null {
       return b;
     });
     // Keep the contour as well as its corners: its curved edges supply the crop midpoints.
-    const search = (closeBorder: boolean): Frame | null => {
+    const closedOutline = (): Frame | null => {
       let best: { area: number; frame: Frame } | null = null;
       for (const b of blurred) {
         for (const [lo, hi] of [[20, 60], [40, 120], [75, 200]]) {
           const e = new cv.Mat(), cs = new cv.MatVector(), hier = new cv.Mat();
           cv.Canny(b, e, lo, hi);
           cv.dilate(e, e, small);
-          // A page may leave the photo (especially at the book fold): the photo border then closes its outline.
-          if (closeBorder) cv.rectangle(e, new cv.Point(0, 0), new cv.Point(w - 1, h - 1), new cv.Scalar(255), 1);
           cv.findContours(e, cs, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
           for (let i = 0; i < cs.size(); i++) {
             const cnt = cs.get(i);
@@ -123,7 +121,7 @@ export function detectFrame(cv: CV, canvas: HTMLCanvasElement): Frame | null {
       }
       return best && best.frame;
     };
-    const found = search(false) ?? openPageFrame(sm) ?? search(true);
+    const found = closedOutline() ?? openPageFrame(cv, sm);
     const scale = (ps: Corners) => ps.map(([x, y]): Point => [x / k, y / k]) as Corners;
     return found && { corners: scale(found.corners), mids: scale(found.mids) };
   } finally {

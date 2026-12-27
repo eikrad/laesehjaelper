@@ -209,3 +209,76 @@ it("Does not turn a round illustration or irregular outline into a curved page",
     } finally { photo.delete(); }
   }
 });
+
+type Colour = number[];
+const W = 360, H = 640, TABLE = [165, 117, 72], PAPER = [225, 200, 155], INK = [60, 50, 45];
+const dark = (colour: Colour, k: number) => colour.map(c => c * k);
+
+/** Invented print: words of random strokes on lines, away from the page edges. */
+function print(x: number, y: number, x0: number, x1: number, y0 = 90, y1 = 560): boolean {
+  if (x < x0 || x > x1 || y < y0 || y > y1 || (y - y0) % 19 > 8) return false;
+  const line = Math.floor((y - y0) / 19), along = x - x0 + line * 13;
+  if (along % 34 > 27) return false;
+  const random = Math.sin(Math.floor(x / 2) * 127.1 + (line * 7 + Math.floor(along / 34)) * 311.7) * 43758.5;
+  return random - Math.floor(random) > 0.45;
+}
+
+/** Corners [x, y] suggested for a self-made photo, given as a colour for each of its pixels. */
+function suggested(colour: (x: number, y: number) => Colour) {
+  const photo = new cv.Mat(H, W, cv.CV_8UC4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) photo.data.set([...colour(x, y), 255], (y * W + x) * 4);
+  try {
+    return detect(photo);
+  } finally { photo.delete(); }
+}
+
+/** The suggested corners lie within `slack` pixels of the page. */
+function expectPage(corners: ReturnType<typeof detect>, [left, top, right, bottom]: number[], slack = 8) {
+  expect(corners).not.toBeNull();
+  [[left, top], [right, top], [right, bottom], [left, bottom]].forEach(([x, y], i) => {
+    expect(Math.abs(corners![i][0] - x), `x of corner ${i}`).toBeLessThanOrEqual(slack);
+    expect(Math.abs(corners![i][1] - y), `y of corner ${i}`).toBeLessThanOrEqual(slack);
+  });
+}
+
+describe("Print, pictures and shadows are not page edges", () => {
+  /** A page whose fold lies faintly near the left border of the photo. */
+  const faintFold = (x: number, y: number): Colour =>
+    y < 50 || y > 590 || x > 335 ? TABLE : print(x, y, 40, 300) ? INK : x < 16 ? dark(PAPER, 0.955) : PAPER;
+
+  it("Does not take the beginning of the lines for a fold that is hardly visible", () => {
+    expectPage(suggested(faintFold), [8, 50, 335, 590], 9);
+  });
+  it("Does not take the soft border of a shadow for a page edge either", () => {
+    const shade = (x: number) => 1 - 0.42 * Math.max(0, Math.min(1, (x - 190) / 50));
+    expectPage(suggested((x, y) => dark(faintFold(x, y), shade(x))), [8, 50, 335, 590], 9);
+  });
+  it("Finds a fold beside which a soft shadow begins", () => {
+    const shade = (x: number) => 1 - 0.42 * Math.max(0, Math.min(1, (x - 60) / 44));
+    expectPage(suggested((x, y) => dark(y < 50 || y > 590 || x > 335 ? TABLE : x < 16 ? dark(PAPER, 0.9) : PAPER, shade(x))), [16, 50, 335, 590]);
+  });
+  it("Goes to the photo border when the page does, not to the beginning of the lines", () => {
+    expectPage(suggested((x, y) => y < 50 || y > 590 || x > 335 ? TABLE : print(x, y, 40, 300) ? INK : PAPER), [0, 50, 335, 590]);
+  });
+  it("Makes no suggestion for the inside of a page with a picture and print", () => {
+    expect(suggested((x, y) => x > 40 && x < 330 && y > 60 && y < 250 ? [120, 160, 110] : print(x, y, 20, 340, 270, 620) ? INK : PAPER)).toBeNull();
+  });
+});
+
+it("Sees an edge between two colours of equal brightness", () => {
+  // Red paper on green cloth: the grey value is the same on both sides.
+  expectPage(suggested((x, y) => x > 25 && y > 50 && y < 590 ? [190, 110, 110] : [100, 151, 129]), [25, 50, 359, 590]);
+});
+
+describe("Rather no suggestion than one that cuts the page or takes in the next one", () => {
+  it("Makes none when a wide picture ends as clearly as the page, above and below", () => {
+    const colour = (x: number, y: number): Colour => x > 340 || y < 50 || y > 589 ? [120, 120, 120]
+      : y > 130 && y < 495 ? [140, 140, 140] : print(x, y, 30, 310, 510, 575) ? INK : [245, 245, 245];
+    expect(suggested(colour)).toBeNull();
+  });
+  it("Makes none when only the facing page reaches the photo border", () => {
+    const colour = (x: number, y: number): Colour => x > 340 || y < 50 || y > 589 ? [230, 230, 230]
+      : print(x, y, 6, 48) || print(x, y, 100, 310) ? INK : x < 77 ? [242, 242, 242] : [245, 245, 245];
+    expect(suggested(colour)).toBeNull();
+  });
+});
