@@ -85,7 +85,7 @@ test("A word that stands on the page more than once keeps the focus at its own p
 
 async function expectNoFrameAfterClick(page: Page) {
   const box = (await page.locator("#reader p").boundingBox())!;
-  await page.mouse.click(box.x + box.width - 5, box.y + box.height - 5);   // Beside the words.
+  await page.locator("#reader p").click({ position: { x: box.width - 5, y: box.height - 5 } });   // Beside the words.
   await page.keyboard.press("Shift");
   await expect(page.locator("#reader:focus-visible")).toHaveCount(0, { timeout: 1500 });
 }
@@ -100,8 +100,6 @@ test("After turning the page the focus is on the page, not on another word", asy
   await expect(reader).toBeFocused({ timeout: 1500 });
   await page.keyboard.press("Enter");
   await expect(page.locator("#wordHelp")).toBeHidden();
-  await reader.dispatchEvent("blur");   // As when the window is left: the page is still the active element.
-  await expect(reader).toBeFocused({ timeout: 1500 });
   // The page keeps the focus as well when it is drawn again, and Tab goes to its first word.
   await drawAgain(page);
   await expect(reader).toBeFocused({ timeout: 1500 });
@@ -145,4 +143,47 @@ test.describe("A text that arrives late", () => {
 test("Clicking the page shows no focus frame around it, also when a key is pressed afterwards", async ({ page }) => {
   await openText(page, ["En lille mus bor her."]);
   await expectNoFrameAfterClick(page);
+});
+
+test.describe("The window loses the focus", () => {
+  const focus = (page: Page) => page.evaluate(() => ({ window: document.hasFocus(), on: document.activeElement!.id || document.activeElement!.localName }));
+
+  /** The first of two books, with its second page in focus, in a window that is then minimised. Returns the way back to the window. */
+  async function leaveWindow(page: Page) {
+    await fresh(page);
+    await seedBooks(page, [{ id: "first", title: "Første", texts: ["En lille mus bor her.", "En lille kat sover her."] }, { id: "next", title: "Anden", texts: ["En fugl synger."] }]);
+    await page.locator(".book", { hasText: "Første" }).click();
+    await practise(page);
+    await word(page, "mus").press("ArrowRight");
+    await expect(page.locator("#reader")).toHaveText("En lille kat sover her.");
+    // Playwright pretends that every window has the focus. Only a connection that has switched this on can switch it off.
+    const cdp = await page.context().newCDPSession(page);
+    for (const enabled of [true, false]) await cdp.send("Emulation.setFocusEmulationEnabled", { enabled });
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    const show = (windowState: "minimized" | "normal") => cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState } });
+    await expect.poll(() => focus(page)).toEqual({ window: true, on: "reader" });
+    await show("minimized");
+    await expect.poll(() => focus(page)).toEqual({ window: false, on: "reader" });
+    return () => show("normal");
+  }
+
+  test("The page still has the focus when the window gets it back", async ({ page }) => {
+    const comeBack = await leaveWindow(page);
+    await comeBack();
+    await expect.poll(() => focus(page)).toEqual({ window: true, on: "reader" });
+    await page.keyboard.press("Tab");
+    await expect(word(page, "En")).toBeFocused({ timeout: 1500 });
+  });
+
+  test("A book left meanwhile leaves no focus frame behind for the next one", async ({ page }) => {
+    const comeBack = await leaveWindow(page);
+    await page.goBack();
+    await expect(page.locator("#start")).toBeVisible();
+    await expect.poll(() => focus(page)).toEqual({ window: false, on: "body" });
+    await comeBack();
+    await expect.poll(() => focus(page)).toEqual({ window: true, on: "body" });
+    await page.locator(".book", { hasText: "Anden" }).click();
+    await expect(page.locator("#reader")).toHaveText("En fugl synger.");
+    await expectNoFrameAfterClick(page);
+  });
 });
