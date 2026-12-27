@@ -35,6 +35,8 @@ interface Unit extends RawUnit { bbox: Box; words: Box[]; text: string }
 
 interface Agreement {
   words: Set<Box>;
+  /** The word that follows, where another reading has the same two words side by side. */
+  next: Map<Box, Box>;
   separateNumbers: Set<Box>;
 }
 
@@ -69,7 +71,7 @@ function splitAtDashes(w: OcrWord): OcrWord[] {
 // The readings of a page sometimes give the same short caption middling confidence. Independent
 // readings of the same adjacent words in the same positions are evidence for the line.
 function compareReadings(runs: OcrLine[][]): Agreement {
-  const agreement: Agreement = { words: new Set(), separateNumbers: new Set() };
+  const agreement: Agreement = { words: new Set(), next: new Map(), separateNumbers: new Set() };
   if (runs.length < 2) return agreement;
   const pairs = new Map<string, { run: number; left: Box; right: Box }[]>();
   const numbers = new Map<string, { run: number; box: Box }[]>();
@@ -99,6 +101,7 @@ function compareReadings(runs: OcrLine[][]): Agreement {
         const matches = pairs.get(key) ?? [];
         for (const m of matches) if (m.run !== run && samePlace(a.bbox, m.left) && samePlace(b.bbox, m.right)) {
           for (const box of [a.bbox, b.bbox, m.left, m.right]) agreement.words.add(box);
+          agreement.next.set(a.bbox, b.bbox).set(m.left, m.right);
         }
         matches.push({ run, left: a.bbox, right: b.bbox });
         pairs.set(key, matches);
@@ -241,18 +244,21 @@ export function cleanOcr(raw: string, { bookSyllables = false }: { bookSyllables
     .join("\n\n");
 }
 
-// Of two versions of a line, `line` is kept. A word in it that no other reading confirms gives way to
-// the one `other` has in its place, if that one is fairly sure (as at the start of a line) and either
-// confirmed itself or up against an uncertain word. Only single words change, so that a page keeps
-// its order, and marks alone (“sko-le”, “skole.”) are no different word.
-function betterWords(line: Unit, other: Unit, agreement: Agreement): Unit {
-  if (line.ws.length !== other.ws.length) return line;
+// The kept version of a line, with single words from the others. A word that is neither sure nor
+// confirmed by another reading gives way to the best one in its place, if that is fairly sure (as at
+// the start of a line) and either confirmed or up against an uncertain word. Only words that both
+// versions part from their neighbours alike are exchanged: none is repeated or lost, and the page
+// keeps its order. Marks alone (“sko-le”, “skole.”) are no different word.
+function betterWords(line: Unit, others: Unit[], agreement: Agreement): Unit {
   const plain = (w: OcrWord): string => w.text.toLowerCase().replace(/[^\p{L}\d]/gu, "");
   const confirmed = (w: OcrWord): boolean => agreement.words.has(w.bbox), fairlySure = (w: OcrWord): boolean => edgeOk(w, 75);
+  const free = (b: Box, ws: OcrWord[], i: number): boolean => ws.every((v, j) => j === i || v.bbox.x1 <= b.x0 || v.bbox.x0 >= b.x1);
+  const versions = others.filter((o) => o.ws.length === line.ws.length);
   const ws = line.ws.map((w, i) => {
-    const o = other.ws[i];
-    const better = !confirmed(w) && fairlySure(o) && (confirmed(o) || !fairlySure(w));
-    return better && plain(o) !== plain(w) && samePlace(w.bbox, o.bbox) ? o : w;
+    if (strong(w) || confirmed(w)) return w;
+    const [best] = versions.filter((o) => WORDLIKE.test(o.ws[i].text) && samePlace(w.bbox, o.ws[i].bbox) && free(o.ws[i].bbox, line.ws, i) && free(w.bbox, o.ws, i))
+      .map((o) => o.ws[i]).sort((a, b) => Number(confirmed(b)) - Number(confirmed(a)) || b.confidence - a.confidence);
+    return best && plain(best) !== plain(w) && fairlySure(best) && (confirmed(best) || !fairlySure(w)) ? best : w;
   });
   return finishUnit({ ...line, ws });
 }
@@ -272,12 +278,12 @@ function dedupe(units: Unit[], agreement: Agreement): Unit[] {
   };
   const shared = (u: Unit, k: Unit): boolean => 2 * u.ws.filter((w) => k.ws.some((v) => overlap(w.bbox, v.bbox))).length >= u.ws.length;
   const score = (u: Unit): number => u.ws.filter(strong).length;
-  const kept: Unit[] = [];
+  const kept: Unit[][] = [];   // Each line with its other versions.
   for (const u of [...units].sort((a, b) => score(b) - score(a) || b.ws.length - a.ws.length)) {
-    const same = kept.findIndex((k) => overlap(u.bbox, k.bbox) && shared(u, k));
-    if (same < 0) kept.push(u); else kept[same] = betterWords(kept[same], u, agreement);
+    const same = kept.find(([k]) => overlap(u.bbox, k.bbox) && shared(u, k));
+    if (same) same.push(u); else kept.push([u]);
   }
-  return kept;
+  return kept.map(([line, ...others]) => betterWords(line, others, agreement));
 }
 
 // Result: text groups with positions, line and word areas (for painting over), and text.
@@ -289,16 +295,18 @@ export function parasFromOcr(...runs: OcrData[]): Para[] {
   const parts = new Map(lines.flat().flatMap(l => (l.words || []).map(w => [w, splitAtDashes(w)])));
   const cut = (line: OcrLine, how: (w: OcrWord) => OcrWord[]): OcrLine => ({ ...line, words: (line.words || []).flatMap(how) });
   const agreement = compareReadings(lines.map(run => run.map(l => cut(l, w => parts.get(w)!))));
-  // Strokes in a picture are also read as letters with dashes between them: words cut apart count only
-  // if another reading has two of them side by side as well. Otherwise the word stays as it was read.
-  const confirmed = (w: OcrWord): OcrWord[] => {
-    const cutUp = parts.get(w)!;
-    if (cutUp.filter(p => LETTER.test(p.text)).length < 2) return cutUp;
-    if (cutUp.filter(p => agreement.words.has(p.bbox)).length < 2) return [w];
-    for (const p of cutUp) agreement.words.add(p.bbox);
-    return cutUp;
+  // Strokes in a picture are also read as letters with dashes. Of several words cut apart, only those
+  // count that another reading has side by side as well, with the dash between them. A single word at
+  // a dash has to be confirmed beside its neighbour. Otherwise the word stays as it was read.
+  const admitted = (w: OcrWord): OcrWord[] => {
+    const cutUp = parts.get(w)!, said = cutUp.filter(p => LETTER.test(p.text));
+    if (cutUp.length < 2) return cutUp;
+    if (said.length < 2) return agreement.words.has(said[0].bbox) ? cutUp : [w];
+    const kept = new Set(said.flatMap((p, i) => agreement.next.has(p.bbox) && agreement.next.get(p.bbox) === said[i + 1]?.bbox ? [p, said[i + 1]] : []));
+    cutUp.forEach((p, i) => { if (kept.has(cutUp[i - 1]) && kept.has(cutUp[i + 1])) { kept.add(p); agreement.words.add(p.bbox); } });
+    return kept.size ? cutUp.filter(p => kept.has(p)) : [w];
   };
-  const units = lines.flat().flatMap(line => lineUnits(cut(line, confirmed), agreement).map(finishUnit));
+  const units = lines.flat().flatMap(line => lineUnits(cut(line, admitted), agreement).map(finishUnit));
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
   return groupUnits(dedupe(units, agreement)).map(rescueLeft).filter(ls =>
