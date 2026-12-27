@@ -30,7 +30,7 @@ const union = (bs: Box[]): Box => ({
 });
 
 /** A line fragment (part of an OCR line), before and after finalization. */
-interface RawUnit { ws: OcrWord[]; pre: OcrWord[]; h: number; extra: OcrWord[] }
+interface RawUnit { ws: OcrWord[]; pre: OcrWord[]; h: number; extra: OcrWord[]; /** every word read in the line, shown or not */ read: Box[] }
 interface Unit extends RawUnit { bbox: Box; words: Box[]; text: string }
 
 interface Agreement {
@@ -52,7 +52,7 @@ function samePlace(a: Box, b: Box): boolean {
 // except where one was read as part of a dash (“—-”).
 function splitAtDashes(w: OcrWord): OcrWord[] {
   const text = (w.text || "").trim();
-  if (!LETTER.test(text) || !/[–—]/.test(text)) return [w];
+  if (!/\p{L}[-–—]*[–—].*\p{L}/u.test(text)) return [w];
   const symbols = (w.symbols || []).filter((s) => s.text.trim()), bare = (t: string) => t.replace(/-/g, "");
   const split: OcrWord[] = [];
   for (const part of text.split(/([-–—]*[–—][-–—]*)/).filter(Boolean)) {
@@ -89,7 +89,7 @@ function compareReadings(runs: OcrLine[][]): Agreement {
       const spoken = ws.filter(w => !/^\s*[-–—]+$/.test(w.text || ""));   // A dash between two words does not part them.
       for (let i = 1; i < spoken.length; i++) {
         const a = spoken[i - 1], b = spoken[i];
-        const words = [(a.text || "").trim(), (b.text || "").trim()];
+        const words = [a, b].map(w => (w.text || "").trim().replace(/^[–—]+|[–—]+$/g, ""));   // “then—” is a word, too.
         // A label such as “Step 2” counts like two words, but both readings have to be fairly sure of all of it.
         const label = ws.length === 2 && WORDLIKE.test(words[0]) && NUMBER.test(words[1]) && Math.min(a.confidence, b.confidence) >= 85 && !alone(b, run);
         if (!label && !words.every(t => WORDLIKE.test(t))) continue;
@@ -130,8 +130,8 @@ function compareReadings(runs: OcrLine[][]): Agreement {
 }
 
 // Split an OCR line at large gaps between words (e.g. text on the left, an image on the right),
-// keeping only fragments that look like real text.
-function lineUnits(line: OcrLine, agreement: Agreement): RawUnit[] {
+// keeping only fragments that look like real text. `read`: all words of the line, also those left out.
+function lineUnits(line: OcrLine, read: Box[], agreement: Agreement): RawUnit[] {
   // With preserve_interword_spaces, Tesseract puts the spaces of a wide gap (e.g. after an image)
   // into the next word (“ Bjørne-far”), which would then no longer look like a word.
   const words = (line.words || []).map((w) => ({ ...w, text: (w.text || "").trim() })).filter((w) => w.text);
@@ -172,7 +172,7 @@ function lineUnits(line: OcrLine, agreement: Agreement): RawUnit[] {
     const extra: OcrWord[] = [];
     for (let i = i1 + 1; i < part.length && part[i].bbox.x0 - part[i - 1].bbox.x1 < 1.0 * h; i++) extra.push(part[i]);
     for (let i = i0 - 1; i >= 0 && part[i + 1].bbox.x0 - part[i].bbox.x1 < 1.0 * h && !pre.includes(part[i]); i--) extra.push(part[i]);
-    units.push({ ws, pre: pre.filter((w) => WORDLIKE.test(w.text)), h, extra });
+    units.push({ ws, pre: pre.filter((w) => WORDLIKE.test(w.text)), h, extra, read });
   }
   return units;
 }
@@ -247,17 +247,18 @@ export function cleanOcr(raw: string, { bookSyllables = false }: { bookSyllables
 // The kept version of a line, with single words from the others. A word that is neither sure nor
 // confirmed by another reading gives way to the best one in its place, if that is fairly sure (as at
 // the start of a line) and either confirmed or up against an uncertain word. Only words that both
-// versions part from their neighbours alike are exchanged: none is repeated or lost, and the page
-// keeps its order. Marks alone (“sko-le”, “skole.”) are no different word.
+// readings part alike from all neighbours, shown or not, are exchanged: none is repeated or lost, and
+// the page keeps its order. Marks alone (“sko-le”, “skole.”) are no different word.
 function betterWords(line: Unit, others: Unit[], agreement: Agreement): Unit {
   const plain = (w: OcrWord): string => w.text.toLowerCase().replace(/[^\p{L}\d]/gu, "");
   const confirmed = (w: OcrWord): boolean => agreement.words.has(w.bbox), fairlySure = (w: OcrWord): boolean => edgeOk(w, 75);
-  const free = (b: Box, ws: OcrWord[], i: number): boolean => ws.every((v, j) => j === i || v.bbox.x1 <= b.x0 || v.bbox.x0 >= b.x1);
+  // Does b reach into no word that was read in the other line, except its counterpart?
+  const apart = (b: Box, counterpart: Box, read: Box[]): boolean => read.every((v) => v === counterpart || v.x1 <= b.x0 || v.x0 >= b.x1);
   const versions = others.filter((o) => o.ws.length === line.ws.length);
   const ws = line.ws.map((w, i) => {
     if (strong(w) || confirmed(w)) return w;
-    const [best] = versions.filter((o) => WORDLIKE.test(o.ws[i].text) && samePlace(w.bbox, o.ws[i].bbox) && free(o.ws[i].bbox, line.ws, i) && free(w.bbox, o.ws, i))
-      .map((o) => o.ws[i]).sort((a, b) => Number(confirmed(b)) - Number(confirmed(a)) || b.confidence - a.confidence);
+    const [best] = versions.filter((o) => WORDLIKE.test(o.ws[i].text) && samePlace(w.bbox, o.ws[i].bbox) && apart(o.ws[i].bbox, w.bbox, line.read) && apart(w.bbox, o.ws[i].bbox, o.read))
+      .map((o) => o.ws[i]).sort((a, b) => Number(confirmed(b)) - Number(confirmed(a)) || b.confidence - a.confidence || a.text.localeCompare(b.text));
     return best && plain(best) !== plain(w) && fairlySure(best) && (confirmed(best) || !fairlySure(w)) ? best : w;
   });
   return finishUnit({ ...line, ws });
@@ -294,19 +295,20 @@ export function parasFromOcr(...runs: OcrData[]): Para[] {
   const lines = runs.map(data => (data.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => p.lines || [])));
   const parts = new Map(lines.flat().flatMap(l => (l.words || []).map(w => [w, splitAtDashes(w)])));
   const cut = (line: OcrLine, how: (w: OcrWord) => OcrWord[]): OcrLine => ({ ...line, words: (line.words || []).flatMap(how) });
-  const agreement = compareReadings(lines.map(run => run.map(l => cut(l, w => parts.get(w)!))));
-  // Strokes in a picture are also read as letters with dashes. Of several words cut apart, only those
-  // count that another reading has side by side as well, with the dash between them. A single word at
-  // a dash has to be confirmed beside its neighbour. Otherwise the word stays as it was read.
+  const cutAll = (line: OcrLine): OcrLine => cut(line, w => parts.get(w)!);
+  // Strokes in a picture are also read as letters with dashes. Of the words cut apart, only those count
+  // that another reading has side by side as well, with the dash between them. If there are none, the
+  // word stays as it was read, and its parts confirm nothing else.
+  const { next } = compareReadings(lines.map(run => run.map(cutAll)));
   const admitted = (w: OcrWord): OcrWord[] => {
     const cutUp = parts.get(w)!, said = cutUp.filter(p => LETTER.test(p.text));
-    if (cutUp.length < 2) return cutUp;
-    if (said.length < 2) return agreement.words.has(said[0].bbox) ? cutUp : [w];
-    const kept = new Set(said.flatMap((p, i) => agreement.next.has(p.bbox) && agreement.next.get(p.bbox) === said[i + 1]?.bbox ? [p, said[i + 1]] : []));
-    cutUp.forEach((p, i) => { if (kept.has(cutUp[i - 1]) && kept.has(cutUp[i + 1])) { kept.add(p); agreement.words.add(p.bbox); } });
-    return kept.size ? cutUp.filter(p => kept.has(p)) : [w];
+    const kept = new Set(said.flatMap((p, i) => i > 0 && next.get(said[i - 1].bbox) === p.bbox ? [said[i - 1], p] : []));
+    if (!kept.size) return [w];
+    return cutUp.flatMap((p, i) => kept.has(p) ? [p] : kept.has(cutUp[i - 1]) && kept.has(cutUp[i + 1]) ? [{ ...p, confidence: 100 }] : []);
   };
-  const units = lines.flat().flatMap(line => lineUnits(cut(line, admitted), agreement).map(finishUnit));
+  const readings = lines.map(run => run.map(line => cut(line, admitted)));
+  const agreement = compareReadings(readings);
+  const units = lines.flat().flatMap((line, i) => lineUnits(readings.flat()[i], cutAll(line).words.map(w => w.bbox), agreement).map(finishUnit));
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
   return groupUnits(dedupe(units, agreement)).map(rescueLeft).filter(ls =>
