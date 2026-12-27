@@ -309,3 +309,43 @@ describe("Short labels with a number", () => {
     expect(raws(alone, label("TOG", "8"), label("TOG", "8"))).toEqual([]);
   });
 });
+
+describe("The same line with a word read differently", () => {
+  const cat = (word: string, confidence: number) => page(line(100, [["Den", 96], [word, confidence], ["sover.", 96]]));
+  const raws = (...runs: OcrData[]) => parasFromOcr(...runs).map(p => p.raw);
+
+  it("takes the surer version of an uncertain word, whichever reading comes first", () => {
+    expect(raws(cat("kal", 45), cat("kat", 80))).toEqual(["Den kat sover."]);
+    expect(raws(cat("kat", 80), cat("kal", 45))).toEqual(["Den kat sover."]);
+  });
+
+  it("takes the version another reading confirms before a surer one that stands alone", () => {
+    expect(raws(cat("kal", 88), cat("kat", 80), cat("kat", 78))).toEqual(["Den kat sover."]);
+    expect(raws(cat("kat", 60), cat("kat", 58), cat("kal", 88))).toEqual(["Den kat sover."]);
+  });
+
+  it("keeps the first version while no other one is fairly sure", () => {
+    expect(raws(cat("kat", 50), cat("kal", 60))).toEqual(["Den kat sover."]);
+    expect(raws(cat("kat", 80), cat("kal", 88))).toEqual(["Den kat sover."]);
+  });
+
+  it("does not touch a word that differs only in its syllable marks, nor its place", () => {
+    const first = page(line(100, [["Min", 96], ["sko-le", 60], ["er", 96], ["her.", 96]]));
+    const second = page(line(102, [["Min", 96], ["skole.", 85], ["er", 96], ["her.", 96]]));
+    const [para] = parasFromOcr(first, second);
+    expect(para.raw).toBe("Min sko-le er her.");
+    expect(para.words).toEqual(parasFromOcr(first)[0].words);
+  });
+
+  it("paints over the version of the word that it shows", () => {
+    const second = cat("kat", 80), word = second.blocks![0].paragraphs![0].lines![0].words[1];
+    word.bbox = { ...word.bbox, x1: word.bbox.x1 + 4 };
+    expect(parasFromOcr(cat("kal", 45), second)[0].words[1]).toEqual(word.bbox);
+  });
+
+  it("still prefers the reading of the line with more sure words", () => {
+    const poor = page(line(100, [["Den", 60], ["kal", 45], ["sover.", 96]]));
+    expect(raws(poor, cat("kat", 80))).toEqual(["Den kat sover."]);
+    expect(raws(poor, cat("kaf", 50))).toEqual(["Den kaf sover."]);
+  });
+});
