@@ -267,6 +267,12 @@ describe("Words joined by printed dashes", () => {
     expect(raws(page(lineOf(charWord("sol—hus—%%", 40, 100))), page(lineOf(charWord("sol—hus—$$", 40, 100))))).toEqual(["sol — hus"]);
   });
 
+  it("does not let marks that were not admitted confirm others", () => {
+    const between = (text: string) => page(lineOf(charWord("Solen", 96, 100), charWord(text, 0, 190), charWord("skinner", 96, 300)));
+    const runs = [between("xx—yy"), between("xx—zz"), between("zz—yy"), between("xx—")];
+    for (const i of runs.keys()) expect(parasFromOcr(...runs.slice(i), ...runs.slice(0, i)).map(p => p.raw)).toEqual(["Solen skinner"]);
+  });
+
   it("drops a mark with a dash at its edge between sure words", () => {
     expect(texts(page(lineOf(charWord("Solen", 96, 100), charWord("xx—", 0, 190), charWord("skinner", 96, 260))))).toEqual(["Solen skinner"]);
   });
@@ -290,7 +296,7 @@ describe("Words joined by printed dashes", () => {
 
   it("keeps a word with a dash printed at its edge that two readings agree on", () => {
     const words = (confidence: number) => page(lineOf(charWord("—Vent!", confidence, 100), charWord("Hvem", 96, 210), charWord("er", 96, 300), charWord("det—", confidence, 345)));
-    expect(parasFromOcr(words(90), words(70)).map(p => p.raw)).toEqual(["— Vent! Hvem er det —"]);
+    expect(parasFromOcr(words(90), words(70)).map(p => p.raw)).toEqual(["—Vent! Hvem er det—"]);
     expect(texts(words(90))).toEqual(["Hvem er"]);
   });
 });
@@ -367,6 +373,18 @@ describe("The same line with a word read differently", () => {
     expect(raws(joined(45), apart(80, 80))).toEqual(["One blackbird sings ."]);
   });
 
+  it("minds words at the edge of a line that are not shown, in both readings", () => {
+    const above = lineOf({ text: "We", confidence: 96, bbox: { x0: 10, y0: 60, x1: 45, y1: 90 } }, { text: "found", confidence: 96, bbox: { x0: 55, y0: 60, x1: 120, y1: 90 } });
+    const first = (d: OcrData) => d.blocks![0].paragraphs![0].lines![0];
+    const apart = page(above, first(placed(["a", 45, 10, 24], ["round", 80, 32, 104], ["red", 96, 115, 157], ["ball.", 96, 170, 230])));
+    const around = (sure: number) => page(above, first(placed(["around", sure, 10, 104], ["red", 80, 115, 157], ["ball.", 96, 170, 230])));
+    expect(raws(apart, around(82), around(80), around(79))).toEqual(["We found\na round red ball."]);
+
+    const whole = placed(["See", 96, 10, 46], ["the", 96, 55, 90], ["butterfly", 45, 100, 220]);
+    const cutOff = (sure: number, end: string) => placed(["See", 96, 10, 46], ["the", 80, 55, 90], ["butter", sure, 100, 181], [end, 30, 185, 220]);
+    expect(raws(whole, cutOff(80, "fly"), cutOff(81, "fiy"), cutOff(82, "fty"))).toEqual(["See the butterfly"]);
+  });
+
   it("does not take a mark for a word", () => {
     expect(raws(placed(["We", 96, 10, 40], ["walk", 45, 50, 90], ["home", 96, 100, 150]), placed(["We", 96, 10, 40], ["—", 90, 50, 90], ["home", 80, 100, 150]))).toEqual(["We walk home"]);
   });
@@ -381,6 +399,7 @@ describe("The same line with a word read differently", () => {
     expect(raws(cat("kal", 45), weak("kat", 85), weak("kap", 80))).toEqual(["Den kat sover."]);
     // A surer reading of the same word speaks for the word that is there.
     expect(raws(cat("kat", 45), weak("kap", 80), weak("kat", 85))).toEqual(["Den kat sover."]);
+    expect(raws(cat("kal", 45), weak("kap", 80), weak("kat", 80))).toEqual(raws(cat("kal", 45), weak("kat", 80), weak("kap", 80)));
   });
 
   it("still prefers the reading of the line with more sure words", () => {
