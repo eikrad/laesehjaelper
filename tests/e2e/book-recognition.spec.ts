@@ -36,6 +36,8 @@ async function seedBatch(page: import("@playwright/test").Page, photoName?: stri
           const canvas = document.createElement("canvas"); canvas.width = 1200; canvas.height = 1600;
           const ctx = canvas.getContext("2d")!; ctx.fillStyle = "white"; ctx.fillRect(0, 0, 1200, 1600);
           b64 = canvas.toDataURL("image/jpeg").split(",")[1];
+          p.corners = { corners: [[60, 70], [1130, 80], [1120, 1500], [50, 1490]], mids: [[595, 60], [1125, 790], [585, 1510], [55, 780]] };
+          p.ocrRegions = [{ x0: 0, y0: 0.85, x1: 1, y1: 1 }];
         }
         p.photoBlob = new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: "image/jpeg" });
       }
@@ -175,13 +177,27 @@ test("A page the whole-book recognition cut out again is shown from its file whe
   expect((await shown())[0]).not.toBe(before);
 });
 
-test("Automatic detection keeps the existing crop when no page is found", async ({ page }) => {
+test("Automatic detection keeps the existing crop and the excluded areas when no page is found", async ({ page }) => {
+  // Nobody looks at the frame while a whole book is read again.
+  const kept = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>(resolve => { const r = indexedDB.open("laesehjaelper", 1); r.onsuccess = () => resolve(r.result); });
+    const tx = db.transaction(["books", "pages"]), books = tx.objectStore("books").getAll(), pages = tx.objectStore("pages").getAll();
+    await new Promise<void>(resolve => { tx.oncomplete = () => resolve(); }); db.close();
+    const p = pages.result.find(p => p.id === books.result[0].pageIds[0]);
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await (p.inputBlob as Blob).arrayBuffer()));
+    return { corners: p.corners, ocrRegions: p.ocrRegions, input: [...bytes].join() };
+  });
   await fakeRecognition(page); await seedBatch(page, "blank");
-  const before = await storedPages(page);
-  await bookAction(page, "reprocessBookBtn"); await page.locator("#batchDetect").check(); await page.click("#batchStart");
-  await expect(page.locator("#batchProgress")).toContainText("1 succeeded · 0 failed", { timeout: 10000 });
+  const before = await kept();
+  expect(before.corners.corners).toHaveLength(4);
+  expect(before.ocrRegions).toHaveLength(1);
+  await bookAction(page, "reprocessBookBtn"); await page.locator("#batchDetect").check();
+  await page.locator("#batchIncludeManual").check();   // Pages with excluded areas are protected otherwise.
+  await page.click("#batchStart");
+  await expect(page.locator("#batchProgress")).toContainText("3 succeeded · 0 failed", { timeout: 20000 });
   await expect(page.locator("#batchResults")).toContainText("No page found; existing crop kept", { timeout: 1500 });
-  expect((await storedPages(page))[0].corners).toBe(before[0].corners);
+  expect((await storedPages(page))[0].text).toBe("Ny original tekst.");
+  expect(await kept()).toEqual(before);
 });
 
 for (const action of ["edit", "delete"] as const) {

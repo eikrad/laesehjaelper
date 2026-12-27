@@ -58,7 +58,6 @@ Last reviewed: 15 November 2026.
 | [#258](https://github.com/eikrad/laesehjaelper/issues/258) | English syllable splitting misses many common words | Reading aids | |
 | [#168](https://github.com/eikrad/laesehjaelper/issues/168) | Detect and split double-page spreads | Photo to book page | |
 | [#167](https://github.com/eikrad/laesehjaelper/issues/167) | Import scanned books from multipage PDFs | Photo to book page | After #168 |
-| [#260](https://github.com/eikrad/laesehjaelper/issues/260) | Automatic page detection still misses or misframes many real photos | Photo to book page | |
 
 ## Ideas
 
