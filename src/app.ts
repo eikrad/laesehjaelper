@@ -56,6 +56,7 @@ import { measurePdfPage } from "./pdf-layout";
 import { LANGUAGES, startLanguages, type Language } from "./languages";
 import { type DeletedMark, deletionMark, pendingDeletions, restoreIndex, undoLeft } from "./page-undo";
 import { offersCamera } from "./photo-source";
+import { focusedWord, refocusWord } from "./word-focus";
 import type { Corners, Frame, OcrData, Para, Point } from "./types";
 
 /** Whether photo actions can offer the camera as their own choice (#270). */
@@ -1796,6 +1797,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
     speech = null;
   }
 
+  /**
+   * The page itself takes the focus in place of a word that is gone. It can only be focused as long as it holds
+   * the focus: otherwise a click on the page would put a focus frame around it at the next key.
+   */
+  function focusPage() { $("reader").tabIndex = -1; $("reader").focus({ preventScroll: true }); releasePage(); }
+  // Leaving the browser window is a blur as well, but the page is still the active element then.
+  function releasePage() { if (document.activeElement !== $("reader")) $("reader").removeAttribute("tabindex"); }
+  $("reader").addEventListener("blur", releasePage);
+
+  let drawnPage = "";   // The page the words on screen belong to.
   function render() {
     ocrRegionEditor.close();
     phraseEditor.close();
@@ -1831,6 +1842,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
     stopSpeech();
     renderTogether();
     morphCheck(false);
+    // The words below are drawn again: a keyboard reader stays at their word, but never lands on a word of another page.
+    const drawn = `${book?.id}/${pg.id || cur}`;
+    if (drawn !== drawnPage && focusedWord($("reader"))) focusPage();
+    drawnPage = drawn;
+    const focused = focusedWord($("reader"));
     if (atEnd) {
       renderEnd();
       $<HTMLButtonElement>("readBtn").disabled = true;
@@ -1868,7 +1884,8 @@ const Lib = { detectFrame, warpPage, orderCorners };
     }
     applySettings();
     renderThumbs();
-    guide.configure(view === "read" && pg.status === "done" && !comparing && !atEnd ? S.guide : "aus", `${book?.id}/${pg.id || cur}`);
+    guide.configure(view === "read" && pg.status === "done" && !comparing && !atEnd ? S.guide : "aus", drawn);
+    if (focused) refocusWord(focused, $("reader"), focusPage);
   }
 
   /** The page's photo beside its text; never another page's or an earlier one. */
