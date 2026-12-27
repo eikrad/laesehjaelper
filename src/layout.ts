@@ -241,13 +241,30 @@ export function cleanOcr(raw: string, { bookSyllables = false }: { bookSyllables
     .join("\n\n");
 }
 
+// Of two versions of a line, `line` is kept. A word in it that no other reading confirms gives way to
+// the one `other` has in its place, if that one is fairly sure (as at the start of a line) and either
+// confirmed itself or up against an uncertain word. Only single words change, so that a page keeps
+// its order, and marks alone (“sko-le”, “skole.”) are no different word.
+function betterWords(line: Unit, other: Unit, agreement: Agreement): Unit {
+  if (line.ws.length !== other.ws.length) return line;
+  const plain = (w: OcrWord): string => w.text.toLowerCase().replace(/[^\p{L}\d]/gu, "");
+  const confirmed = (w: OcrWord): boolean => agreement.words.has(w.bbox), fairlySure = (w: OcrWord): boolean => edgeOk(w, 75);
+  const ws = line.ws.map((w, i) => {
+    const o = other.ws[i];
+    const better = !confirmed(w) && fairlySure(o) && (confirmed(o) || !fairlySure(w));
+    return better && plain(o) !== plain(w) && samePlace(w.bbox, o.bbox) ? o : w;
+  });
+  return finishUnit({ ...line, ws });
+}
+
 // For tilted page photos, Tesseract sometimes returns the same line twice (as two
 // overlapping lines). Keep the one with more reliable words; if equal, the one that kept more
 // words (beside an image, one pass may drop an uncertain word that the other reads well).
 // A line read twice (in several readings, or twice in one) shares its words with the other reading;
 // keep the more reliable one. A line that another line's box only reaches into (a tall word, a
 // mark in a picture) is a line of its own.
-function dedupe(units: Unit[]): Unit[] {
+// Where the dropped line has another word in the same place, that word can still be the right one.
+function dedupe(units: Unit[], agreement: Agreement): Unit[] {
   const area = (b: Box): number => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
   const overlap = (a: Box, b: Box): boolean => {
     const i = { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
@@ -257,7 +274,8 @@ function dedupe(units: Unit[]): Unit[] {
   const score = (u: Unit): number => u.ws.filter(strong).length;
   const kept: Unit[] = [];
   for (const u of [...units].sort((a, b) => score(b) - score(a) || b.ws.length - a.ws.length)) {
-    if (!kept.some((k) => overlap(u.bbox, k.bbox) && shared(u, k))) kept.push(u);
+    const same = kept.findIndex((k) => overlap(u.bbox, k.bbox) && shared(u, k));
+    if (same < 0) kept.push(u); else kept[same] = betterWords(kept[same], u, agreement);
   }
   return kept;
 }
@@ -283,7 +301,7 @@ export function parasFromOcr(...runs: OcrData[]): Para[] {
   const units = lines.flat().flatMap(line => lineUnits(cut(line, confirmed), agreement).map(finishUnit));
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
-  return groupUnits(dedupe(units)).map(rescueLeft).filter(ls =>
+  return groupUnits(dedupe(units, agreement)).map(rescueLeft).filter(ls =>
     letters(ls.map(l => l.text).join("")) >= 4 || ls.some(l => l.ws.some(w => (strong(w) && w.confidence >= 95) || (NUMBER.test(w.text) && agreement.words.has(w.bbox)))),
   ).map((ls) => {
     const hs = ls.map((l) => l.h).sort((a, b) => a - b);
