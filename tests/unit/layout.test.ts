@@ -216,3 +216,67 @@ describe("Short captions over illustrations", () => {
     expect(parasFromOcr(page(list), page(structuredClone(list)))[0].raw).toBe("32 grønne pinde her.");
   });
 });
+
+// A word as Tesseract returns it, with a box for every character ("i" and "l" are narrower).
+function charWord(text: string, confidence: number, x0: number, y = 100): OcrWord {
+  let x = x0;
+  const symbols = [...text].map(c => {
+    const w = /[il]/.test(c) ? 6 : 15, y0 = /[-–—]/.test(c) ? y + 14 : y;
+    const s = { text: c, bbox: { x0: x, y0, x1: x + w, y1: /[-–—]/.test(c) ? y + 17 : y + H } };
+    x += w + 2;
+    return s;
+  });
+  return { text, confidence, symbols, bbox: { x0, y0: y, x1: x - 2, y1: y + H } };
+}
+const lineOf = (...words: OcrWord[]): OcrLine => ({
+  text: words.map(w => w.text).join(" "), words,
+  bbox: { x0: words[0].bbox.x0, y0: words[0].bbox.y0, x1: words[words.length - 1].bbox.x1, y1: words[0].bbox.y1 },
+});
+
+describe("Words joined by printed dashes", () => {
+  it("keeps the words of a list that two readings return as one word, each with other dashes", () => {
+    const a = lineOf(charWord("sol—hus—båd-—is", 35, 100)), b = lineOf(charWord("sol—hus—-båd—is", 22, 100));
+    expect(parasFromOcr(page(a), page(b)).map(p => p.raw)).toEqual(["sol — hus — båd — is"]);
+  });
+
+  it("paints over every word and dash of such a list at the full height of the line", () => {
+    const word = charWord("sol—hus—båd", 35, 100), at = word.symbols!.map(s => s.bbox);
+    const [para] = parasFromOcr(page(lineOf(word)), page(lineOf(charWord("sol—hus—båd", 30, 100))));
+    const box = (from: number, to: number) => ({ x0: at[from].x0, y0: 100, x1: at[to].x1, y1: 100 + H });
+    expect(para.words).toEqual([box(0, 2), box(3, 3), box(4, 6), box(7, 7), box(8, 10)]);
+  });
+
+  it("drops a joined word that no other reading supports, also beside a sure word", () => {
+    const noise = (text: string, confidence: number) => page(lineOf(charWord("Solen", 96, 100), charWord(text, confidence, 200), charWord("skinner", 96, 300)));
+    for (const confidence of [0, 92]) {
+      expect(texts(noise("xx—yy", confidence))).toEqual(["Solen skinner"]);
+      expect(parasFromOcr(noise("xx—yy", confidence), noise("vk—jw", confidence)).map(p => p.raw)).toEqual(["Solen skinner"]);
+    }
+    expect(parasFromOcr(page(lineOf(charWord("sol—hus—båd", 92, 100))))).toEqual([]);
+    // Two readings agree on the first part and its neighbour, but not on what follows the dash.
+    const half = (text: string) => page(lineOf(charWord("Solen", 96, 100), charWord(text, 50, 200), charWord("skinner", 96, 300)));
+    expect(parasFromOcr(half("xx—yy"), half("xx—jw")).map(p => p.raw)).toEqual(["Solen skinner"]);
+  });
+
+  it("leaves hyphens inside words alone, also in a list with dashes", () => {
+    const list = () => page(lineOf(charWord("U-Bahn—sko-le", 40, 100)));
+    expect(parasFromOcr(list(), list()).map(p => p.raw)).toEqual(["U-Bahn — sko-le"]);
+    expect(texts(page(line(100, [["Lille-by", 95], ["skole", 95]])))).toEqual(["Lille-by skole"]);
+  });
+
+  it("splits a word whose syllable marks were put back after the recognition", () => {
+    const list = () => { const w = charWord("skole—hus", 40, 100); w.text = "sko-le—hus"; return page(lineOf(w)); };
+    expect(parasFromOcr(list(), list()).map(p => p.raw)).toEqual(["sko-le — hus"]);
+  });
+
+  it("does not split a word whose characters do not match its text", () => {
+    const list = (symbols: string) => page(lineOf({ ...charWord(symbols, 40, 100), text: "kat—hund" }));
+    expect(parasFromOcr(list("k—athund"), list("k—athund"))).toEqual([]);
+    expect(parasFromOcr(list("kat—"), list("kat—"))).toEqual([]);
+  });
+
+  it("keeps a word with a dash printed at its edge", () => {
+    expect(texts(page(lineOf(charWord("—Vent!", 90, 100), charWord("Hvem", 96, 210), charWord("er", 96, 300), charWord("det—", 90, 345)))))
+      .toEqual(["— Vent! Hvem er det —"]);
+  });
+});

@@ -43,6 +43,28 @@ function samePlace(a: Box, b: Box): boolean {
   return w > 0 && h > 0 && w * h > 0.5 * Math.max((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
 }
 
+// Tesseract often returns words with only a dash between them (“sol—hus—båd”) as one word. Cut it at
+// its dashes: each part gets the width of its own characters and the height of the whole word, so
+// that the old print is painted over completely. Hyphens belong to their word (“Lille-by”, “sko-le”),
+// except where one was read as part of a dash (“—-”).
+function splitAtDashes(w: OcrWord): OcrWord[] {
+  const text = (w.text || "").trim();
+  if (!LETTER.test(text) || !/[–—]/.test(text)) return [w];
+  const symbols = (w.symbols || []).filter((s) => s.text.trim()), bare = (t: string) => t.replace(/-/g, "");
+  const split: OcrWord[] = [];
+  for (const part of text.split(/([-–—]*[–—][-–—]*)/).filter(Boolean)) {
+    const own: Box[] = [];
+    // Syllable marks put back from the image (src/sylmarks.ts) are in the text only.
+    for (let read = ""; read !== part && !(LETTER.test(part) && bare(read) === bare(part));) {
+      const s = symbols.shift();
+      if (!s) return [w];
+      read += s.text; own.push(s.bbox);
+    }
+    split.push({ ...w, text: LETTER.test(part) ? part : bare(part), symbols: undefined, bbox: { ...union(own), y0: w.bbox.y0, y1: w.bbox.y1 } });
+  }
+  return split;
+}
+
 // The readings of a page sometimes give the same short caption middling confidence. Independent
 // readings of the same adjacent words in the same positions are evidence for the line.
 function compareReadings(runs: OcrLine[][]): Agreement {
@@ -59,8 +81,9 @@ function compareReadings(runs: OcrLine[][]): Agreement {
         matches.push({ run, box: ws[0].bbox });
         numbers.set(key, matches);
       }
-      for (let i = 1; i < ws.length; i++) {
-        const a = ws[i - 1], b = ws[i];
+      const spoken = ws.filter(w => !/^\s*[-–—]+$/.test(w.text || ""));   // A dash between two words does not part them.
+      for (let i = 1; i < spoken.length; i++) {
+        const a = spoken[i - 1], b = spoken[i];
         const words = [(a.text || "").trim(), (b.text || "").trim()];
         if (!words.every(t => WORDLIKE.test(t))) continue;
         const anchored = Math.max(a.confidence, b.confidence) >= 85;
@@ -122,7 +145,7 @@ function lineUnits(line: OcrLine, agreement: Agreement): RawUnit[] {
   const units: RawUnit[] = [];
   for (const part of parts) {
     if (!part.some(w => strong(w) || agreement.words.has(w.bbox))) continue;
-    const ws = part.filter(usable);
+    const ws = part.filter((w) => usable(w) || agreement.words.has(w.bbox));
     const pre: OcrWord[] = [];
     while (ws.length && !edgeOk(ws[0], 75) && !agreement.words.has(ws[0].bbox)) pre.push(ws.shift()!);
     // On the right, an uncertain word may stay if it continues the text: word-like, as tall as the
@@ -240,8 +263,19 @@ function dedupe(units: Unit[]): Unit[] {
 // combined: overlapping lines are merged, keeping the more reliable one.
 export function parasFromOcr(...runs: OcrData[]): Para[] {
   const lines = runs.map(data => (data.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => p.lines || [])));
-  const agreement = compareReadings(lines);
-  const units = lines.flat().flatMap(line => lineUnits(line, agreement).map(finishUnit));
+  const parts = new Map(lines.flat().flatMap(l => (l.words || []).map(w => [w, splitAtDashes(w)])));
+  const cut = (line: OcrLine, how: (w: OcrWord) => OcrWord[]): OcrLine => ({ ...line, words: (line.words || []).flatMap(how) });
+  const agreement = compareReadings(lines.map(run => run.map(l => cut(l, w => parts.get(w)!))));
+  // Strokes in a picture are also read as letters with dashes between them: words cut apart count only
+  // if another reading has two of them side by side as well. Otherwise the word stays as it was read.
+  const confirmed = (w: OcrWord): OcrWord[] => {
+    const cutUp = parts.get(w)!;
+    if (cutUp.filter(p => LETTER.test(p.text)).length < 2) return cutUp;
+    if (cutUp.filter(p => agreement.words.has(p.bbox)).length < 2) return [w];
+    for (const p of cutUp) agreement.words.add(p.bbox);
+    return cutUp;
+  };
+  const units = lines.flat().flatMap(line => lineUnits(cut(line, confirmed), agreement).map(finishUnit));
   // Short standalone headings/exclamations are real text too. Require stronger support for
   // these than for longer groups, rather than discarding every group with fewer than four letters.
   return groupUnits(dedupe(units)).map(rescueLeft).filter(ls =>
