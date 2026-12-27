@@ -1801,8 +1801,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
    * The page itself takes the focus in place of a word that is gone. It can only be focused as long as it holds
    * the focus: otherwise a click on the page would put a focus frame around it at the next key.
    */
-  function focusPage() { $("reader").tabIndex = -1; $("reader").focus({ preventScroll: true }); releasePage(); }
-  // Leaving the browser window is a blur as well, but the page is still the active element then.
+  function focusPage() { $("reader").tabIndex = -1; $("reader").focus({ preventScroll: true }); }
+  // Leaving the browser window is a blur as well, but the page is still the active element then. When its book is
+  // closed before the window is back, no other blur follows: render() releases the page before it is seen again.
   function releasePage() { if (document.activeElement !== $("reader")) $("reader").removeAttribute("tabindex"); }
   $("reader").addEventListener("blur", releasePage);
 
@@ -1886,6 +1887,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     renderThumbs();
     guide.configure(view === "read" && pg.status === "done" && !comparing && !atEnd ? S.guide : "aus", drawn);
     if (focused) refocusWord(focused, $("reader"), focusPage);
+    releasePage();
   }
 
   /** The page's photo beside its text; never another page's or an earlier one. */
