@@ -1708,11 +1708,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
 
   // Remove the original text from the photo (src/erase.ts): painted over on plain paper,
   // inpainted on illustrations when OpenCV is available. Then let boxes on plain paper grow.
-  function erasePage(canvas: HTMLCanvasElement, paras: Para[], cv: CV | null): HTMLCanvasElement {
+  function erasePage(canvas: HTMLCanvasElement, paras: Para[], cv: CV | null, whole: boolean): HTMLCanvasElement {
     const c = document.createElement("canvas");
     c.width = canvas.width; c.height = canvas.height;
     const img = canvas.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-    eraseText(img, paras, cv);
+    eraseText(img, paras, cv, whole);
     c.getContext("2d")!.putImageData(img, 0, 0);
     growBoxes(img.data, c.width, c.height, paras);
     return c;
@@ -2861,7 +2861,8 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
       // OpenCV is usually loaded already for cropping; without it, text on pictures is painted over.
       const cv = paras.length ? await getCv().catch(() => null) : null;
       painting = true;
-      const cleanCanvas = paras.length ? erasePage(work, paras, cv) : null, cleanBlob = cleanCanvas ? await canvasBlob(cleanCanvas) : null;
+      // The trial's boxes come from the ink itself; Tesseract's can cut off the end of a line.
+      const cleanCanvas = paras.length ? erasePage(work, paras, cv, !!tried) : null, cleanBlob = cleanCanvas ? await canvasBlob(cleanCanvas) : null;
       if (cleanCanvas && !cleanBlob) throw new Error("The cleaned background could not be prepared");
       painting = false;
       if (stale()) return;

@@ -26,8 +26,10 @@ const PLAIN_TOL = 36;
 const padOf = (lh: number) => Math.round(lh * 0.28) + 3;
 
 /** Paint over the recognized text in img and note on each paragraph what lies beneath it
- *  (busy background, background colour, inpainted). */
-export function eraseText(img: Pixels, paras: Para[], cv: CV | null = null): void {
+ *  (busy background, background colour, inpainted). `whole`: the word boxes hold all of the print,
+ *  so nothing beside a line is taken for a cut-off ending. Beside a large sign in a picture that
+ *  search reaches far enough to take whole figures (#307). */
+export function eraseText(img: Pixels, paras: Para[], cv: CV | null = null, whole = false): void {
   const W = img.width, H = img.height;
   const px = img.data.slice();   // Sample the original, not what has already been painted.
   const orig: Pixels = { data: px, width: W, height: H };
@@ -51,7 +53,7 @@ export function eraseText(img: Pixels, paras: Para[], cv: CV | null = null): voi
     return res;
   }
   for (const pa of paras) {
-    const words = pa.words || pa.lines, extra = (pa.lines || []).flatMap(l => tails(l, pa.lh));
+    const words = pa.words || pa.lines, extra = whole ? [] : (pa.lines || []).flatMap(l => tails(l, pa.lh));
     const pad = padOf(pa.lh);
     // Sample colours to the left and right of each word separately: the fill is a gradient
     // between them, and how much they vary tells a busy background.

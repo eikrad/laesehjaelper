@@ -239,6 +239,22 @@ describe("Erasing the original text", () => {
     expect(meanDiff(img, clean, { x0: 0, y0: 0, x1: W, y1: 30 })).toBe(0);
   });
 
+  it("Looks for cut-off word endings only where the words may be cut off", async () => {
+    // A figure one letter's width beside the line, in the colour of the text (#307: whole faces vanished).
+    const cv = await loadCv(), FIGURE: Box = { x0: 236, y0: 54, x1: 276, y1: 78 };
+    const scene = () => {
+      const img = picture(grass, DARK_INK);
+      for (let y = FIGURE.y0; y < FIGURE.y1; y++) for (let x = FIGURE.x0; x < FIGURE.x1; x++) img.data.set(DARK_INK, (y * W + x) * 4);
+      return img;
+    };
+    const before = scene(), cutOff = scene(), whole = scene();
+    eraseText(cutOff, [para()], cv);
+    expect(meanDiff(cutOff, before, FIGURE)).toBeGreaterThan(30);
+    eraseText(whole, [para()], cv, true);
+    expect(meanDiff(whole, before, FIGURE)).toBe(0);
+    for (let y = WORD.y0; y < WORD.y1; y++) for (let x = WORD.x0; x < WORD.x1; x++) expect(dist(at(whole, x, y), DARK_INK)).toBeGreaterThan(40);
+  });
+
   it("Is not misled by memory left over from earlier OpenCV work", async () => {
     // OpenCV reuses freed memory without clearing it; in the app, cropping runs first.
     const cv = await loadCv();
