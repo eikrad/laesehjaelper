@@ -2829,18 +2829,20 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     const stale = () => !current();
     let painting = false;
     try { if (pages[cur] === pg) render(); else renderThumbStatus(pg); } catch (e) { console.error(e); }   // It is read all the same.
+    const tesseract = () => { active = pg; pass = 0; pg.progress = 0; pg.stage = "loadingCore"; showProgress(pg); return getWorker(pg.lang); };
     try {
+      // A page left over from an earlier start may be what closed the tab then: the trial must not do so again and again.
+      let w = pg.leftOver === (pg.recognition ?? "") || !trial.on() ? await tesseract() : null;
+      if (stale()) return;
       const input = pg.canvas || await blobToCanvas(pg.inputBlob!);
       if (stale()) return;
       const masked = maskForOcr(input, pg.ocrRegions);
-      // A page left over from an earlier start may be what closed the tab then: it must not do so again and again.
-      const tried = pg.leftOver === (pg.recognition ?? "") ? null
+      const tried = w ? null
         : await trial.read(() => ctx2d(masked).getImageData(0, 0, masked.width, masked.height), pg.lang, (stage, share) => {
           pg.stage = stage === "loading" ? "trialLoading" : "recognizing"; pg.progress = share; showProgress(pg);
         });
       if (stale()) return;
-      if (!tried) { active = pg; pass = 0; pg.progress = 0; pg.stage = "loadingCore"; showProgress(pg); }
-      const w = tried ? null : await getWorker(pg.lang);
+      if (!tried) w ??= await tesseract();
       if (stale()) return;
       // rotateAuto straightens tilted photos; positions then refer to the rotated image
       // returned as imageColor.
