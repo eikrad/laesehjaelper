@@ -2,7 +2,7 @@ import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { SAMPLE_TEXT } from "../../src/sample";
 import { expect, test } from "./fixtures";
-import { addPhotos, checkText, fixture, fresh, leaveNewPages, openReadingSetup, openRecognisedBook, pageAction, setUiLanguage, storedPages, waitForEditor } from "./helpers";
+import { addPhotos, bookAction, checkText, fixture, fresh, leaveNewPages, openReadingSetup, openRecognisedBook, pageAction, setUiLanguage, storedPages, waitForEditor } from "./helpers";
 
 // The optional text recognition (PP-OCR, #307), with the real worker and models.
 const trial = (page: Page, v: "an" | "aus") => page.locator(`#trialSet button[data-v="${v}"]`);
@@ -139,15 +139,17 @@ test("Switched off while its files are on their way, the page is read as usual a
   expect(await cachesOf(page)).toEqual([]);
 });
 
-test("A page left over from before a restart is read as usual; reading it again uses the trial", async ({ page }) => {
+for (const again of ["the page", "the whole book"]) test(`A page left over from before a restart is read as usual; reading ${again} again uses the trial`, async ({ page }) => {
   await page.evaluate(() => localStorage.setItem("laesehjaelper-ppocr", "an"));
   const seen = requests(page);
   await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"], [{}, { status: "wait", text: "", paras: null }]);
   await expect(page.locator("#notices")).toContainText("klar fra tidligere");
   await expect.poll(async () => (await storedPages(page))[1].status).toBe("done");
   expect(seen.trial()).toEqual([]); expect(seen.usual().length).toBeGreaterThan(0);
-  await pageAction(page, "reocrBtn", 1);
-  await expect.poll(() => seen.trial().length).toBe(4);
+  if (again === "the page") await pageAction(page, "reocrBtn", 1);
+  else { await bookAction(page, "reprocessBookBtn"); await page.click("#batchStart"); }   // The first page is protected.
+  await expect.poll(() => seen.trial().length, { timeout: 15_000 }).toBe(4);
+  if (again === "the whole book") await expect(page.locator("#batchProgress")).toContainText("1 lykkedes · 0 mislykkedes");
   await expect.poll(async () => (await storedPages(page))[1].status).toBe("done");
 });
 

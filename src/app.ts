@@ -2710,7 +2710,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           const valid = job.current;
           if (!valid()) return "changed";
           // The draft owns no display URLs. The usable page remains untouched until replacement succeeds.
-          const draft: Page = { ...pg, batchDraft: true, paras: null, clean: null, cleanBlob: null, img: null, phraseCues: undefined };
+          const draft: Page = { ...pg, batchDraft: true, leftOver: undefined, paras: null, clean: null, cleanBlob: null, img: null, phraseCues: undefined };
           let replaceInput = false;
           if (detect) {
             fallback = true;
