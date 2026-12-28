@@ -18,6 +18,7 @@
   "include": [
     "src/**/*.ts",
     "build.ts",
+    "build-ppocr.ts",
     "tests/**/*.ts",
     "playwright.config.ts",
     "vitest.config.ts",
@@ -26,6 +27,7 @@
     "lint.ts"
   ],
   "exclude": [
-    "src/sw.ts"
+    "src/sw.ts",
+    "src/ppocr/worker.ts"
   ]
 }
