@@ -12,6 +12,9 @@ declare const VERSION: string;
 const CACHE = `laesehjaelper-${VERSION}`;
 const SHELL = ["./", "index.html", "licenses.html", "manifest.webmanifest", "tesseract.min.js", "worker.min.js", "pdf.js", "icon-192.png", "icon-512.png"];
 
+/** The optional text recognition looks after its files itself, in a cache of its own (src/ppocr/files.ts). */
+const isTrial = (url: string) => new URL(url).pathname.includes("/ppocr/");
+
 async function install() {
   const cache = await caches.open(CACHE);
   const samples = Object.keys(SAMPLE_TEXT).flatMap(lang => Object.values(sampleFiles(lang)));
@@ -22,7 +25,7 @@ async function install() {
     if (!name.startsWith("laesehjaelper-") || name === CACHE) continue;
     const previous = await caches.open(name);
     for (const req of await previous.keys()) {
-      if (await cache.match(req)) continue;
+      if (isTrial(req.url) || await cache.match(req)) continue;
       if (new URL(req.url).origin === self.location.origin) {
         const res = await fetch(req, { cache: "reload" });
         if (res.status === 404) continue; // The file was removed in the new version
@@ -70,7 +73,7 @@ async function networkFirst(req: Request): Promise<Response> {
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
+  if (req.method !== "GET" || isTrial(req.url)) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) {
     // Cache Google Fonts as well
