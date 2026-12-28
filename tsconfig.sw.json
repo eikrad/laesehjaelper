@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["ES2022", "WebWorker"] },
-  "include": ["src/sw.ts"],
+  "include": ["src/sw.ts", "src/ppocr/worker.ts"],
   "exclude": []
 }
