@@ -65,7 +65,7 @@ npm run coverage       # unit + e2e coverage, merged, with minimum thresholds
 src/app.ts         UI glue: settings, pages, OCR queue, rendering, read-aloud, export
 src/layout.ts      OCR words → paragraphs, cleaning, bold markers
 src/ocr-readings.ts   the several readings of one page and the check of its angle (#301)
-src/ppocr/         the optional text recognition (#307): trial.ts is what the app uses, client.ts watches the worker, files.ts loads and keeps its files, danish.ts corrects æ and ø
+src/ppocr/         the optional text recognition (#307): trial.ts is what the app uses, client.ts watches the worker, files.ts loads and keeps its files, danish.ts puts back æ and the lone ø
 src/silben.ts      syllables (TeX hyphenation patterns)
 src/morpheme.ts    Danish word parts (word list from Stavekontrolden)
 src/pagedetect.ts  page detection and dewarping (OpenCV.js)
