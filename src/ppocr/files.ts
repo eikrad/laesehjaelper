@@ -3,8 +3,8 @@
 //
 // They have a cache of their own, apart from the app's (src/sw.ts), so 25 MB for a trial can never
 // hold up an update of the app. Their addresses contain their checksum: a file never changes under
-// its address, and after an update only new files are fetched. Without the cache everything still
-// works, but only online.
+// its address, and after an update only new files are fetched. The version before stays too, for a
+// tab still open with it. Without the cache everything still works, but only online.
 import type { TrialFiles } from "./client";
 
 export interface TrialFile { url: string; sha256: string; size: number }
@@ -40,7 +40,7 @@ export function createTrialFiles(ports: FilePorts) {
       const url = new URL(file.url, base).href;
       const stored = await quietly(async () => (await cache?.match(url))?.arrayBuffer());
       if (stored && await intact(stored, file)) { arrived(file.size); return [part, stored]; }
-      const fresh = await download(url, signal, arrived);
+      const fresh = await download(url, file.size, signal, arrived);
       if (!await intact(fresh, file)) throw new Error(`The file for ${part} is damaged`);
       if (cache && ports.wanted() && await quietly(ports.room)) {
         await quietly(() => cache.put(url, new Response(fresh.slice(0))));
@@ -50,18 +50,23 @@ export function createTrialFiles(ports: FilePorts) {
       return [part, fresh];
     }));
     if (cache) await quietly(async () => {
-      const current = new Set(files.map(([, f]) => new URL(f.url, base).href));
-      for (const request of await cache.keys()) if (!current.has(request.url)) await cache.delete(request);
+      const current = files.map(([, f]) => new URL(f.url, base).href), stored = (await cache.keys()).map(k => k.url);   // The oldest first.
+      if (!current.every(url => stored.includes(url))) return;
+      for (const url of current) {
+        const kind = url.slice(0, url.lastIndexOf("-") + 1), others = stored.filter(u => u !== url && u.startsWith(kind));
+        for (const old of others.slice(0, -1)) await cache.delete(old);
+      }
     });
     return Object.fromEntries(bytes) as TrialFiles;
   }
 
-  async function download(url: string, signal: AbortSignal, arrived: (bytes: number) => void): Promise<ArrayBuffer> {
+  async function download(url: string, size: number, signal: AbortSignal, arrived: (bytes: number) => void): Promise<ArrayBuffer> {
     const answer = await ports.fetch(url, { signal, redirect: "error", credentials: "omit", cache: "no-store" });
     if (!answer.ok || !answer.body) throw new Error(`${url}: ${answer.status}`);
-    const parts: Uint8Array<ArrayBuffer>[] = [], reader = answer.body.getReader();
-    for (let r = await reader.read(); !r.done; r = await reader.read()) { parts.push(r.value); arrived(r.value.length); }
-    return new Blob(parts).arrayBuffer();
+    const bytes = new Uint8Array(size), reader = answer.body.getReader();
+    let at = 0;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) { bytes.set(r.value, at); at += r.value.length; arrived(r.value.length); }   // Throws if there is more.
+    return bytes.buffer;
   }
   return { load, forget };
 }
