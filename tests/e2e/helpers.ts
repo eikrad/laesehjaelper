@@ -484,3 +484,30 @@ export async function lineRecognition(page: Page, text: string, held = false) {
     } }) };` }));
   return async () => { await page.waitForFunction(() => "readOn" in window); await page.evaluate(() => { (window as unknown as { readOn: () => void }).readOn(); }); };
 }
+
+/** side-eng.jpg is shown with new text, and the old text is gone from the meadow it stood on. */
+export async function expectMeadowUnderText(page: Page) {
+  // Where the old text was, the cleaned page should show the meadow, as on the same page without text.
+  const plain = `data:image/jpeg;base64,${fs.readFileSync(fixture("side-eng-uden-tekst.jpg")).toString("base64")}`;
+  const diff = await page.evaluate(async plain => {
+    const load = (src: string) => new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const clean = await load(document.querySelector<HTMLImageElement>("#reader .pageview img")!.src), ref = await load(plain);
+    const W = clean.naturalWidth, H = clean.naturalHeight;
+    const pixels = (img: HTMLImageElement) => {
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const x = c.getContext("2d")!; x.drawImage(img, 0, 0, W, H);
+      return x.getImageData(0, 0, W, H).data;
+    };
+    const a = pixels(clean), b = pixels(ref), el = document.querySelector<HTMLElement>("#reader .pageview .tbox")!;
+    const pc = (v: string) => parseFloat(v) / 100;
+    const x0 = Math.round(pc(el.style.left) * W), y0 = Math.round(pc(el.style.top) * H);
+    const x1 = x0 + Math.round(pc(el.style.width) * W), y1 = y0 + Math.round(pc(el.style.height) * H);
+    let s = 0, n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * W + x) * 4;
+      s += (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3; n++;
+    }
+    return s / n;
+  }, plain);
+  expect(diff).toBeLessThan(15);   // Painting it over with one colour gave 35.
+}

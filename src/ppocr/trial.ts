@@ -24,34 +24,46 @@ export interface TrialAppPorts {
 }
 
 export function createTrial(ports: TrialAppPorts) {
-  /** The choice on a device that stores nothing. */
-  let unstored = false;
+  /** The choice, where the device could not store it. */
+  let unstored: boolean | undefined;
   /** After a failure, until the app is opened again or the trial is switched on again: no page waits for the same failure. */
   let paused = false;
-  const on = (): boolean => { try { return ports.store().getItem(KEY) === "an"; } catch { return unstored; } };
-  const fail = (e: unknown) => { console.error(e); paused = true; ports.failed(); return null; };
+  /** Give back the page that is being read. */
+  let cancel = () => {};
+  const on = (): boolean => { try { return unstored ?? ports.store().getItem(KEY) === "an"; } catch { return false; } };
+  const switched = () => { paused = false; if (!on()) { cancel(); ports.reader.stop(); ports.forget(); } };
+
+  async function attempt(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1], cancelled: () => boolean): Promise<{ readings: OcrData[]; angle: number } | null> {
+    try {
+      if (!ports.canRun()) throw new Error("This browser cannot run the text recognition");
+      const pixels = picture(), { width, height } = pixels;
+      const words = lang === "da" ? ports.words().catch(() => null) : null;
+      const outcome: Outcome = await ports.reader.read(pixels, progress);
+      if ("stopped" in outcome) return null;
+      if ("failed" in outcome) throw outcome.failed;
+      const listed = words && await Promise.race([words, new Promise<null>(r => { setTimeout(r, WORDS_MS, null); })]);
+      const { angle, data } = toOcr(outcome.lines, width, height, lang, listed ?? (() => false));
+      return { readings: [data], angle };
+    } catch (e) {
+      if (!cancelled()) { console.error(e); paused = true; ports.failed(); }
+      return null;
+    }
+  }
 
   return {
     on,
     set(wanted: boolean) {
-      unstored = wanted; paused = false;
-      try { ports.store().setItem(KEY, wanted ? "an" : "aus"); } catch { /* It holds until the app is closed. */ }
-      if (!wanted) { ports.reader.stop(); ports.forget(); }
+      try { ports.store().setItem(KEY, wanted ? "an" : "aus"); unstored = undefined; } catch { unstored = wanted; }
+      switched();
     },
+    /** Another tab has stored something under this key (null: deleted everything). */
+    changed(key: string | null) { if (key === null || key === KEY) { unstored = undefined; switched(); } },
     /** The page in the form of src/ocr-readings.ts: one reading, and the angle to turn the picture by. */
-    async read(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1]): Promise<{ readings: OcrData[]; angle: number } | null> {
+    async read(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1]) {
       if (!on() || paused) return null;
-      try {
-        if (!ports.canRun()) throw new Error("This browser cannot run the text recognition");
-        const pixels = picture(), { width, height } = pixels;
-        const words = lang === "da" ? ports.words().catch(() => null) : null;
-        const outcome: Outcome = await ports.reader.read(pixels, progress);
-        if ("stopped" in outcome) return null;
-        if ("failed" in outcome) return fail(outcome.failed);
-        const listed = words && await Promise.race([words, new Promise<null>(r => { setTimeout(r, WORDS_MS, null); })]);
-        const { angle, data } = toOcr(outcome.lines, width, height, lang, listed ?? (() => false));
-        return { readings: [data], angle };
-      } catch (e) { return fail(e); }
+      let over = false;
+      const given = new Promise<null>(back => { cancel = () => { over = true; back(null); }; });
+      return Promise.race([given, attempt(picture, lang, progress, () => over)]);
     },
   };
 }
