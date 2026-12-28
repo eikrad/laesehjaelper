@@ -64,6 +64,13 @@ describe("The optional text recognition", () => {
       await vi.advanceTimersByTimeAsync(0); expect(done).toHaveBeenCalledWith(undefined);
     }
   });
+  it("Gives the page back when another tab switched it off and on again before this one heard of it", async () => {
+    const s = setup(); s.trial.set(true); s.state.outcome = () => new Promise(() => {});
+    const reading = s.read(), done = vi.fn(); reading.then(done);
+    s.trial.changed("laesehjaelper-ppocr"); s.trial.changed("laesehjaelper-ppocr");   // Both times "on" is stored already.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledWith(undefined); expect(s.stop).toHaveBeenCalled(); expect(s.failed).not.toHaveBeenCalled(); expect(s.forget).not.toHaveBeenCalled();
+  });
   it("Does not report what fails after it was switched off", async () => {
     let fail: (e: Error) => void = () => {};
     const s = setup(); s.trial.set(true); s.state.outcome = () => new Promise((_, r) => { fail = r; });

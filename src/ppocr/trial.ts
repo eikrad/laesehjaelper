@@ -31,7 +31,7 @@ export function createTrial(ports: TrialAppPorts) {
   /** Give back the page that is being read. */
   let cancel = () => {};
   const on = (): boolean => { try { return unstored ?? ports.store().getItem(KEY) === "an"; } catch { return false; } };
-  const switched = () => { paused = false; if (!on()) { cancel(); ports.reader.stop(); ports.forget(); } };
+  const switched = (giveBack = !on()) => { paused = false; if (giveBack) { cancel(); ports.reader.stop(); } if (!on()) ports.forget(); };
 
   async function attempt(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1], cancelled: () => boolean): Promise<{ readings: OcrData[]; angle: number } | null> {
     try {
@@ -56,8 +56,9 @@ export function createTrial(ports: TrialAppPorts) {
       try { ports.store().setItem(KEY, wanted ? "an" : "aus"); unstored = undefined; } catch { unstored = wanted; }
       switched();
     },
-    /** Another tab has stored something under this key (null: deleted everything). */
-    changed(key: string | null) { if (key === null || key === KEY) { unstored = undefined; switched(); } },
+    /** Another tab has stored something under this key (null: deleted everything). It may have switched off and
+     *  on again before this one hears of it, so what is being read is given back in any case. */
+    changed(key: string | null) { if (key === null || key === KEY) { unstored = undefined; switched(true); } },
     /** The page in the form of src/ocr-readings.ts: one reading, and the angle to turn the picture by. */
     async read(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1]) {
       if (!on() || paused) return null;
