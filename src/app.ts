@@ -37,6 +37,10 @@ import { detectFrame, warpPage, orderCorners, frameFromCorners, toFrame } from "
 import type { CV } from "./pagedetect";
 import { allBooks } from "./db";
 import { PASSES, takeReadings } from "./ocr-readings";
+import { canRun } from "./ppocr/browser";
+import { createTrialReader } from "./ppocr/client";
+import { createTrialFiles, type TrialManifest } from "./ppocr/files";
+import { createTrial } from "./ppocr/trial";
 import { flattenBackground, releaseCanvas, resizeCanvas, rotateLike } from "./prep";
 import { type Gray, restoreMarks } from "./sylmarks";
 import { eraseText, halo } from "./erase";
@@ -62,6 +66,8 @@ import type { Corners, Frame, OcrData, Para, Point } from "./types";
 /** Whether photo actions can offer the camera as their own choice (#270). */
 const camera = offersCamera(globalThis.HTMLInputElement?.prototype);
 
+/** What build.ts made for the optional text recognition. */
+declare const TRIAL_FILES: TrialManifest;
 declare const Tesseract: {
   createWorker(langs: unknown, oem: number, options: Record<string, unknown>): Promise<TessWorker>;
 };
@@ -93,6 +99,8 @@ interface Page extends PageContent {
   deleted?: DeletedMark;
   changeVersion?: number;
   batchDraft?: boolean;
+  /** The recognition that was still waiting when the page was loaded from the device: it may be what closed the tab. */
+  leftOver?: string;
   /** Set while the page is read again on the adult's request: text boxes that were moved go back to their places. */
   resetPlaces?: boolean;
   id?: string;
@@ -153,7 +161,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // ---------- UI strings ----------
   const T: Record<string, Record<string, string>> = {
     da: {
-      forAdults: "Til voksne", readingSetup: "Læseindstillinger", setupAppearance: "Udseende", setupAids: "Læsehjælp", setupAudio: "Oplæsning", setupPractice: "Læsning sammen og øvelse", setupApp: "App og oplysninger", setupLanguage: "Appens sprog", setupBook: "Bogens indstillinger", thisBook: "Denne bog", scopeShared: "Ændringer gælder også for andre bøger, der læses med disse indstillinger.", scopeOnly: "Visning, originalsiden, læs sammen, forældresikring og appens sprog er fælles for alle læsere. Alt andet gælder kun for {name}, i alle bøger.",
+      forAdults: "Til voksne", readingSetup: "Læseindstillinger", setupAppearance: "Udseende", setupAids: "Læsehjælp", setupAudio: "Oplæsning", setupPractice: "Læsning sammen og øvelse", setupApp: "App og oplysninger", setupLanguage: "Appens sprog", setupBook: "Bogens indstillinger", thisBook: "Denne bog", scopeShared: "Ændringer gælder også for andre bøger, der læses med disse indstillinger.", scopeOnly: "Visning, originalsiden, læs sammen, forældresikring, forsøget med ny tekstgenkendelse og appens sprog er fælles for alle læsere. Alt andet gælder kun for {name}, i alle bøger.",
       batchCancelled: "Stoppet", batchFinished: "Færdig",
       batchCancel: "Stop efter denne side", batchProgress: "{completed} afprøvet · {done} lykkedes · {failed} mislykkedes · {changed} ændret eller slettet · {remaining} tilbage", batchPage: "Side {n}", batchdone: "Genkendt", batchfailed: "Mislykkedes; tidligere indhold er bevaret", batchchanged: "Sprunget over: ændret eller slettet", batchFallback: "Ingen side fundet; tidligere beskæring bevaret",
       batchTitle: "Genkend hele bogen igen", batchInclude: "Genkend også manuelt redigerede sider igen", batchWarning: "Dette erstatter manuelle tekstrettelser, tekstplaceringer og sætningsmarkeringer. Ældre sider uden sikker historik beskyttes også.", batchDetect: "Find og ret automatisk bogsiden op igen", batchDetectHint: "Bruger det gemte originalfoto. Hvis ingen side findes, beholdes beskæringen. En ny beskæring fjerner markerede undtagelsesområder.", batchPlan: "{n} behandles · {manual} beskyttede · {missing} uden originalfoto · {busy} i gang", batchStart: "Start genkendelse",
@@ -198,7 +206,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       outdatedTitle: "Bogen er blevet ændret i en anden fane", outdatedText: "Denne fane viser en ældre udgave. Hent den nyeste, før du går videre.", outdatedRefused: "Nye billeder og andre ændringer, som ikke nåede at blive gemt her, skal laves igen.",
       outdatedCopy: "Denne tekst er ikke gemt. Kopiér det, du vil beholde, før du går videre.", refusedOn: "{what}, side {n}", copyText: "Kopiér teksten", textCopied: "Teksten er kopieret", copyByHand: "Teksten kunne ikke kopieres automatisk. Den er markeret, så du selv kan kopiere den.",
       loadNewest: "Hent den nyeste udgave", bookNotLoaded: "Bogen kunne ikke hentes. Prøv igen.", bookGoneTitle: "Bogen er blevet slettet i en anden fane", bookGoneText: "Ændringer herfra kan ikke gemmes. Nye billeder skal tilføjes igen i en anden bog.",
-      bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
+      bookTools: "Bogværktøjer", editBook: "Rediger bog", bookMenu: "Bog", readBook: "Tilbage til læsning", correctPage: "Ret denne side", parentGate: "Forældresikring", gateOn: "Til", gateOff: "Fra", holdToEdit: "Hold knappen nede i to sekunder for at åbne voksenområdet.", gateHint: "Forebygger utilsigtede tryk. Det er ikke en sikkerhedslås.", trialSet: "Ny tekstgenkendelse (forsøg)", trialHint: "Læser ofte flere ord rigtigt. Henter ca. 14 MB første gang og virker derefter uden net. Billederne bliver på enheden. Gælder sider, der læses fra nu af; de andre kan genkendes igen.", trialLoading: "Henter den nye tekstgenkendelse …", trialFailed: "Den nye tekstgenkendelse virkede ikke. Den sædvanlige bruges, til appen åbnes igen.", trialLeftOver: "Der lå sider klar fra tidligere. De læses med den sædvanlige tekstgenkendelse. „Genkend teksten igen“ bruger den nye.", gateNoHold: "Jeg kan ikke holde den nede", gateAsk: "Åbn voksenområdet?", gateOpen: "Åbn",
       editHint: "Tom linje = nyt afsnit. Du kan selv sætte stavelsesgrænser med ·, f.eks. <b>hun·den</b>. Fed skrift: *ord*.",
       noText: "Der blev ikke fundet nogen tekst på denne side.<br>Åbn „Tjek teksten“, og skriv den selv.",
       ocrFailed: "Genkendelsen mislykkedes.",
@@ -208,7 +216,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       example: "Eksempel", addPages: "Tilføj sider", toStart: "Til forsiden", shelfTitle: "Dine bøger", pagesN: "{n} sider", page1: "1 side", untitled: "Bog uden titel", titlePh: "Bogens titel", editPages: "Rediger sider", done: "Færdig", deleteBook: "Slet bogen", confirmDelete: "Tryk igen for at slette bogen", deletingBook: "Sletter „{title}“ …", bookNotDeleted: "„{title}“ kunne ikke slettes. Bogen er her stadig.", moveLeft: "Flyt til venstre", moveRight: "Flyt til højre", deletePage: "Slet side", pageDeleted: "Siden er slettet", undo: "Fortryd", deleteOnlyPage: "Den eneste side kan ikke slettes. Slet bogen i stedet.", evTitle: "Hvad siger forskningen?", evText: "Det, der hjælper mest, er tidlig, systematisk undervisning i bogstaver og lyde – og en voksen, der lytter, mens barnet læser, hjælper med svære ord og roser indsatsen. Indstillingerne her hjælper mindre.<br><br>Mere afstand mellem bogstaverne giver færre fejl hos nogle børn, men sjældent hurtigere læsning. Korte linjer hjælper nogle børn, men ikke alle. Oplæsning hjælper forståelsen, og at høre en side og så læse den selv gør læsningen mere flydende.<br><br>Farvede stavelser kan hjælpe nogle begyndere lidt, mest ved lange ord. Slå dem fra, når barnet læser flydende.<br><br>Særlige ordblindeskrifter som OpenDyslexic og farvet baggrund har ikke vist nogen effekt i undersøgelser. Brug dem gerne, hvis barnet synes, de er rare, men ikke som behandling. <a href=\"https://github.com/eikrad/laesehjaelper/blob/main/README.da.md#hvad-siger-forskningen\">Kilder</a>", rateLabel: "Oplæsning", rateSlow: "Langsom", rateNormal: "Normal", highlightLabel: "Fremhæv ordene ved oplæsning", highlightOn: "Til", highlightOff: "Fra", highlightHint: "Ordene lyser op, mens de bliver læst. Det har ikke vist sig at hjælpe, men nogle børn kan lide det.", turnLabel: "Efter oplæsning", turnOn: "Din tur", turnOff: "Kun lyt", yourTurn: "Nu er det din tur. Læs siden selv.", again: "Hør igen", linesLabel: "Linjer", linesNormal: "Normale", linesShort: "Korte", linesHint: "Korte linjer med få ord hjælper nogle børn. Gælder kun, når teksten vises alene.", reader: "Læser", reader1: "Læser 1", addReader: "Tilføj", newReaderPh: "Navn på ny læser", removeReader: "Slet læser", confirmReader: "Tryk igen for at slette", readerHint: "Hver læser har sine egne indstillinger for skrift, afstand, stavelser og oplæsning.", sylWordsAll: "Alle ord", sylWordsLong: "Kun lange ord", sylHint: "Farvede stavelser starter slået fra. Slå dem til, hvis de hjælper barnet, og fra igen, når det læser flydende.", togetherLabel: "Læs sammen", togetherOn: "Til", togetherOff: "Fra", togetherHint: "Viser et par åbne spørgsmål til den voksne, der læser med. Ikke en quiz – lad barnet fortælle.", togetherTitle: "Snak om siden", ownQ: "Eget spørgsmål", ownQPh: "Skriv et spørgsmål til denne side", save: "Gem", moveBoxes: "Flyt tekstfelter", moveDone: "Færdig med at flytte", resetPlace: "Nulstil placering", moveHint: "Træk i et felt for at flytte det, eller i hjørnet for at ændre størrelsen.", morf: "Orddele", morfOnlyDa: "Orddele findes indtil videre kun for dansk.", morfFail: "Ordlisten kunne ikke hentes.", aboutTitle: "Om Læsehjælper og ansvarsfraskrivelse", aboutText: "Læsehjælper er et gratis hobbyprojekt og ikke et færdigt produkt. Tekstgenkendelse og stavelsesdeling laver fejl – tjek derfor altid teksten, før et barn læser den. Appen erstatter ikke undervisning, læsevejledning eller en udredning for ordblindhed.<br><br>Billeder og bøger bliver kun behandlet og gemt på din egen enhed og bliver ikke sendt til nogen server. Bøger er beskyttet af ophavsret: brug kun Læsehjælper til bøger, du selv har adgang til, og kun til privat brug. Del ikke omdannede bøger med andre, medmindre du har rettighederne.<br><br>Brug sker på eget ansvar og uden garanti. Kildekoden er åben: <a href=\"https://github.com/eikrad/laesehjaelper\">github.com/eikrad/laesehjaelper</a>", noStorage: "Bøgerne kan ikke gemmes i denne browser.", cropTitle: "Tilpas siden", cropFound: "Siden er fundet. Træk i hjørnerne, hvis det ikke passer.", cropNone: "Træk hjørnerne hen til sidens kanter.", cropLoading: "Finder siden …", cropStraightening: "Retter siden op …", cropUse: "Brug", cropWhole: "Hele billedet", cropCancel: "Annuller", cropSkip: "Spring billedet over", cropAgain: "Beskær siden igen", ocrAgain: "Genkend teksten igen", cropOf: "Billede {a} af {b}", exportBook: "Gem som e-bog", importBook: "Hent en e-bog (EPUB) fra Læsehjælper", exporting: "Laver e-bogen …", exportFailed: "E-bogen kunne ikke laves. Prøv igen.", exportStopped: "Filen blev ikke lavet, fordi bogen blev lukket eller hentet igen imens.", exported: "E-bogen er gemt: {name}", importFail: "Filen er ikke en e-bog fra Læsehjælper.", importing: "Henter e-bogen …", notReady: "Vent, til alle sider er genkendt.", install: "Installér som app på denne enhed", compare: "Vis den oprindelige tekst", compareOff: "Vis den nye tekst",
     },
     en: {
-      forAdults: "For adults", readingSetup: "Reading setup", setupAppearance: "Appearance", setupAids: "Reading aids", setupAudio: "Audio", setupPractice: "Reading together and practice", setupApp: "App and information", setupLanguage: "App language", setupBook: "Book settings", thisBook: "This book", scopeShared: "Changes also apply to other books read with these settings.", scopeOnly: "Reading settings apply only to {name}, in every book. View, the original page, reading together, the parent gate and the app language are shared by all readers.",
+      forAdults: "For adults", readingSetup: "Reading setup", setupAppearance: "Appearance", setupAids: "Reading aids", setupAudio: "Audio", setupPractice: "Reading together and practice", setupApp: "App and information", setupLanguage: "App language", setupBook: "Book settings", thisBook: "This book", scopeShared: "Changes also apply to other books read with these settings.", scopeOnly: "Reading settings apply only to {name}, in every book. View, the original page, reading together, the parent gate, the text recognition trial and the app language are shared by all readers.",
       batchCancelled: "Cancelled", batchFinished: "Finished",
       batchCancel: "Cancel after this page", batchProgress: "{completed} attempted · {done} succeeded · {failed} failed · {changed} changed or deleted · {remaining} remaining", batchPage: "Page {n}", batchdone: "Recognised", batchfailed: "Failed; previous content kept", batchchanged: "Skipped: changed or deleted", batchFallback: "No page found; existing crop kept",
       batchTitle: "Recognise the entire book again", batchInclude: "Also recognise manually edited pages again", batchWarning: "This replaces manual text corrections, text positions and phrase boundaries. Older pages without reliable history are protected too.", batchDetect: "Automatically find and straighten the book page again", batchDetectHint: "Uses the stored original photo. If no page is found, the existing crop is kept. A new crop clears excluded areas.", batchPlan: "{n} to process · {manual} protected · {missing} without source photos · {busy} busy", batchStart: "Start recognition",
@@ -251,7 +259,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       outdatedTitle: "This book was changed in another tab", outdatedText: "This tab shows an older version. Load the newest one before you go on.", outdatedRefused: "New photos and other changes that were not saved here have to be made again.",
       outdatedCopy: "This text is not saved. Copy what you want to keep before you go on.", refusedOn: "{what}, page {n}", copyText: "Copy the text", textCopied: "Text copied", copyByHand: "The text could not be copied automatically. It is selected so you can copy it yourself.",
       loadNewest: "Load the newest version", bookNotLoaded: "The book could not be loaded. Try again.", bookGoneTitle: "This book was deleted in another tab", bookGoneText: "Changes from this tab cannot be saved. New photos have to be added again to another book.",
-      bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
+      bookTools: "Book tools", editBook: "Edit book", bookMenu: "Book", readBook: "Back to reading", correctPage: "Correct this page", parentGate: "Parent gate", gateOn: "On", gateOff: "Off", holdToEdit: "Hold for two seconds to open the adult area.", gateHint: "Prevents accidental taps. This is not a security lock.", trialSet: "New text recognition (trial)", trialHint: "Often reads more words correctly. Downloads about 14 MB the first time and then works offline. Photos stay on the device. Applies to pages read from now on; the others can be recognised again.", trialLoading: "Loading the new text recognition …", trialFailed: "The new text recognition did not work. The usual one is used until the app is opened again.", trialLeftOver: "Some pages were still waiting from before. They are read with the usual text recognition. “Recognise the text again” uses the new one.", gateNoHold: "I can't hold it down", gateAsk: "Open the adult area?", gateOpen: "Open",
       editHint: "Empty line = new paragraph. Set your own syllable breaks with ·, e.g. <b>gar·den</b>. Bold: *word*.",
       noText: "No text was found on this page.<br>Open “Check text” and type it in yourself.",
       ocrFailed: "Recognition failed.",
@@ -261,7 +269,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       example: "Sample", addPages: "Add pages", toStart: "Back to start", shelfTitle: "Your books", pagesN: "{n} pages", page1: "1 page", untitled: "Untitled book", titlePh: "Book title", editPages: "Edit pages", done: "Done", deleteBook: "Delete book", confirmDelete: "Tap again to delete the book", deletingBook: "Deleting “{title}” …", bookNotDeleted: "“{title}” could not be deleted. The book is still here.", moveLeft: "Move left", moveRight: "Move right", deletePage: "Delete page", pageDeleted: "Page deleted", undo: "Undo", deleteOnlyPage: "The only page can't be deleted. Delete the book instead.", evTitle: "What does the research say?", evText: "What helps most is early, systematic teaching of letters and sounds – and an adult who listens while your child reads, helps with hard words and praises effort. The settings here help less.<br><br>More space between letters reduces errors for some children, but rarely makes reading faster. Short lines help some children, but not all. Reading aloud helps comprehension, and listening to a page and then reading it yourself makes reading more fluent.<br><br>Coloured syllables may help some beginners a little, mainly with long words. Switch them off once reading is fluent.<br><br>Special dyslexia fonts such as OpenDyslexic and coloured backgrounds have shown no effect in studies. Use them if your child finds them pleasant, but not as a treatment. <a href=\"https://github.com/eikrad/laesehjaelper/blob/main/README.md#what-does-the-research-say\">Sources</a>", rateLabel: "Reading aloud", rateSlow: "Slow", rateNormal: "Normal", highlightLabel: "Highlight words when reading aloud", highlightOn: "On", highlightOff: "Off", highlightHint: "Words light up as they are read. This has not been shown to help, but some children like it.", turnLabel: "After reading aloud", turnOn: "Your turn", turnOff: "Just listen", yourTurn: "Now it's your turn. Read the page yourself.", again: "Listen again", linesLabel: "Lines", linesNormal: "Normal", linesShort: "Short", linesHint: "Short lines with a few words help some children. Only applies when the text is shown on its own.", reader: "Reader", reader1: "Reader 1", addReader: "Add", newReaderPh: "Name of new reader", removeReader: "Delete reader", confirmReader: "Tap again to delete", readerHint: "Each reader has their own settings for font, spacing, syllables and reading aloud.", sylWordsAll: "All words", sylWordsLong: "Long words only", sylHint: "Syllable colours start switched off. Turn them on if they help your child, and off again once reading is fluent.", togetherLabel: "Read together", togetherOn: "On", togetherOff: "Off", togetherHint: "Shows a few open questions for the adult reading along. Not a quiz – let the child do the talking.", togetherTitle: "Talk about the page", ownQ: "Own question", ownQPh: "Write a question for this page", save: "Save", moveBoxes: "Move text boxes", moveDone: "Done moving", resetPlace: "Reset position", moveHint: "Drag a box to move it, or drag its corner to resize it.", morf: "Word parts", morfOnlyDa: "Word parts are only available for Danish so far.", morfFail: "The word list could not be loaded.", aboutTitle: "About Læsehjælper and disclaimer", aboutText: "Læsehjælper is a free hobby project, not a finished product. Text recognition and syllable splitting make mistakes, so always check the text before a child reads it. The app does not replace teaching, reading support or a dyslexia assessment.<br><br>Photos and books are processed and stored only on your own device and are never sent to a server. Books are protected by copyright: only use Læsehjælper for books you have access to, and only for private use. Do not share converted books unless you hold the rights.<br><br>Use at your own risk and without warranty. The source code is open: <a href=\"https://github.com/eikrad/laesehjaelper\">github.com/eikrad/laesehjaelper</a>", noStorage: "Books cannot be saved in this browser.", cropTitle: "Adjust the page", cropFound: "Page found. Drag the corners if it doesn't fit.", cropNone: "Drag the corners to the edges of the page.", cropLoading: "Looking for the page …", cropStraightening: "Straightening the page …", cropUse: "Use", cropWhole: "Whole photo", cropCancel: "Cancel", cropSkip: "Skip this photo", cropAgain: "Crop the page again", ocrAgain: "Recognise the text again", cropOf: "Photo {a} of {b}", exportBook: "Save as e-book", importBook: "Open a Læsehjælper e-book (EPUB)", exporting: "Creating the e-book …", exportFailed: "The e-book could not be created. Try again.", exportStopped: "The file was not created because the book was closed or loaded again meanwhile.", exported: "E-book saved: {name}", importFail: "This file is not a Læsehjælper e-book.", importing: "Loading the e-book …", notReady: "Wait until all pages have been recognised.", install: "Install as an app on this device", compare: "Show the original text", compareOff: "Show the new text",
     },
     de: {
-      forAdults: "Für Erwachsene", readingSetup: "Leseeinstellungen", setupAppearance: "Aussehen", setupAids: "Lesehilfen", setupAudio: "Vorlesen", setupPractice: "Gemeinsam lesen und üben", setupApp: "App und Informationen", setupLanguage: "App-Sprache", setupBook: "Bucheinstellungen", thisBook: "Dieses Buch", scopeShared: "Änderungen gelten auch für andere Bücher, die mit diesen Einstellungen gelesen werden.", scopeOnly: "Ansicht, Originalseite, gemeinsames Lesen, Elternschutz und App-Sprache sind für alle Leser gleich. Alles andere gilt nur für {name}, in allen Büchern.",
+      forAdults: "Für Erwachsene", readingSetup: "Leseeinstellungen", setupAppearance: "Aussehen", setupAids: "Lesehilfen", setupAudio: "Vorlesen", setupPractice: "Gemeinsam lesen und üben", setupApp: "App und Informationen", setupLanguage: "App-Sprache", setupBook: "Bucheinstellungen", thisBook: "Dieses Buch", scopeShared: "Änderungen gelten auch für andere Bücher, die mit diesen Einstellungen gelesen werden.", scopeOnly: "Ansicht, Originalseite, gemeinsames Lesen, Elternschutz, der Versuch mit neuer Texterkennung und App-Sprache sind für alle Leser gleich. Alles andere gilt nur für {name}, in allen Büchern.",
       batchCancelled: "Abgebrochen", batchFinished: "Abgeschlossen",
       batchCancel: "Nach dieser Seite abbrechen", batchProgress: "{completed} versucht · {done} erfolgreich · {failed} fehlgeschlagen · {changed} geändert oder gelöscht · {remaining} verbleibend", batchPage: "Seite {n}", batchdone: "Erkannt", batchfailed: "Fehlgeschlagen; bisheriger Inhalt erhalten", batchchanged: "Übersprungen: geändert oder gelöscht", batchFallback: "Keine Seite gefunden; bisheriger Zuschnitt erhalten",
       batchTitle: "Gesamtes Buch neu erkennen", batchInclude: "Auch manuell bearbeitete Seiten neu erkennen", batchWarning: "Dies ersetzt manuelle Textkorrekturen, Textpositionen und Satzmarkierungen. Ältere Seiten ohne verlässlichen Verlauf werden ebenfalls geschützt.", batchDetect: "Buchseite automatisch neu finden und gerade richten", batchDetectHint: "Verwendet das gespeicherte Originalfoto. Wird keine Seite gefunden, bleibt der bisherige Zuschnitt erhalten. Ein neuer Zuschnitt entfernt ausgeschlossene Bereiche.", batchPlan: "{n} zu bearbeiten · {manual} geschützt · {missing} ohne Originalfoto · {busy} in Bearbeitung", batchStart: "Erkennung starten",
@@ -304,7 +312,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       outdatedTitle: "Dieses Buch wurde in einem anderen Tab geändert", outdatedText: "Dieser Tab zeigt eine ältere Fassung. Lade die neueste, bevor du weitermachst.", outdatedRefused: "Neue Fotos und andere Änderungen, die hier nicht gespeichert wurden, musst du noch einmal machen.",
       outdatedCopy: "Dieser Text ist nicht gespeichert. Kopiere, was du behalten möchtest, bevor du weitermachst.", refusedOn: "{what}, Seite {n}", copyText: "Text kopieren", textCopied: "Text kopiert", copyByHand: "Der Text konnte nicht automatisch kopiert werden. Er ist markiert, damit du ihn selbst kopieren kannst.",
       loadNewest: "Neueste Fassung laden", bookNotLoaded: "Das Buch konnte nicht geladen werden. Versuch es noch einmal.", bookGoneTitle: "Dieses Buch wurde in einem anderen Tab gelöscht", bookGoneText: "Änderungen aus diesem Tab können nicht gespeichert werden. Neue Fotos musst du in einem anderen Buch noch einmal hinzufügen.",
-      bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
+      bookTools: "Buchwerkzeuge", editBook: "Buch bearbeiten", bookMenu: "Buch", readBook: "Zurück zum Lesen", correctPage: "Diese Seite korrigieren", parentGate: "Elternschutz", gateOn: "An", gateOff: "Aus", holdToEdit: "Zum Öffnen des Erwachsenenbereichs die Taste zwei Sekunden gedrückt halten.", gateHint: "Verhindert versehentliches Tippen. Dies ist keine Sicherheitssperre.", trialSet: "Neue Texterkennung (Versuch)", trialHint: "Liest oft mehr Wörter richtig. Lädt beim ersten Mal etwa 14 MB und funktioniert danach ohne Internet. Die Fotos bleiben auf dem Gerät. Gilt für Seiten, die ab jetzt gelesen werden; die anderen können neu erkannt werden.", trialLoading: "Neue Texterkennung wird geladen …", trialFailed: "Die neue Texterkennung hat nicht funktioniert. Bis zum nächsten Öffnen der App wird die übliche verwendet.", trialLeftOver: "Einige Seiten warteten noch von vorher. Sie werden mit der üblichen Texterkennung gelesen. „Text neu erkennen“ verwendet die neue.", gateNoHold: "Ich kann nicht gedrückt halten", gateAsk: "Erwachsenenbereich öffnen?", gateOpen: "Öffnen",
       editHint: "Leere Zeile = neuer Absatz. Eigene Silbengrenzen mit · setzen, z.&nbsp;B. <b>O·ma</b>. Fett: *Wort*.",
       noText: "Auf dieser Seite wurde kein Text gefunden.<br>Öffne „Text prüfen“ und tippe ihn selbst ein.",
       ocrFailed: "Die Erkennung hat nicht geklappt.",
@@ -412,6 +420,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       const value = id === "langSet" && book && !book.demo ? bookLanguage(book, pages, S.lang) : S[key];
       $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === value));
     }
+    showTrial();
     // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
     if (S.gate === "an") $("editBookBtn").setAttribute("aria-describedby", "gateHold"); else $("editBookBtn").removeAttribute("aria-describedby");
     // Checking compares the text with the photo, so the photo is always there (#208).
@@ -446,6 +455,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
       else if (ownLanguage) saveChange({ lang: true });
       if (key === "mode" || key === "lang") morphCheck();
     } };
+  function showTrial() { $("trialSet").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.v === "an") === trial.on())); }
+  $("trialSet").onclick = e => { const b = (e.target as HTMLElement).closest("button"); if (b) { trial.set(b.dataset.v === "an"); showTrial(); } };
+  window.addEventListener("storage", showTrial);   // Changed in another tab.
   $<HTMLButtonElement>("compareBtn").onclick = () => { comparing = !comparing; setCompareBtn(); render(); };
   const settingsOpen = () => $("settings").classList.contains("open");
   let settingsAdult = false;
@@ -548,6 +560,11 @@ const Lib = { detectFrame, warpPage, orderCorners };
   function afterDialogs(tell: () => void) {
     const dialog = document.querySelector("dialog:modal");
     if (dialog) dialog.addEventListener("close", () => afterDialogs(tell), { once: true }); else tell();
+  }
+
+  /** The same for what happens while nobody may be looking: it also waits until the tab is on screen. */
+  function whenSeen(tell: () => void) {
+    if (document.hidden) document.addEventListener("visibilitychange", () => whenSeen(tell), { once: true }); else afterDialogs(tell);
   }
 
   /** What is to be said about a page once Undo is over; Undo must stay in reach for its whole time. */
@@ -879,7 +896,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     made.forEach(pictureFromFile);
     if (refusal) sessions.dismiss(refusal);
     for (const row of deletions.final) answerOf(owner, owner.end(row.id, row.deleted!));
-    pages.filter(p => p.status === "wait").forEach(p => recognition.enqueue(p));
+    const waiting = pages.filter(p => p.status === "wait"), left = waiting.filter(p => made.includes(p));
+    for (const p of left) p.leftOver = p.recognition ?? "";
+    if (left.length && trial.on()) whenSeen(() => { notice("trial", t("trialLeftOver"), { ms: 10_000 }); });
+    waiting.forEach(p => recognition.enqueue(p));
     recognition.run();
     if (undoable?.pg.owner?.bookId === owner.bookId && !kept) finishDeletion();
     if (offered) offerUndo(offered);
@@ -1399,19 +1419,24 @@ const Lib = { detectFrame, warpPage, orderCorners };
   // ---------- Word parts (morphemes), currently Danish only ----------
   const MORPH_LANGS = ["da"];
   const wordSets: Record<string, Set<string>> = {};
-  let wordsLoading: Promise<void> | null = null;
-  /** Word list for the language, or null if not loaded yet; loaded by morphCheck. */
+  const wordsLoading: Record<string, Promise<Set<string>>> = {};
+  /** The word list for a language; every caller waits for the same one. */
+  function loadWords(lang: string): Promise<Set<string>> {
+    wordsLoading[lang] ??= loadScript(`lang/${lang}-words.js`).then(() => (wordSets[lang] = new Set((window.WORDS?.[lang] || "").split("\n"))));
+    wordsLoading[lang].catch(() => { delete wordsLoading[lang]; });
+    return wordsLoading[lang];
+  }
+  let morphWaiting = false;
+  /** Word list for the language, or null if not loaded yet. */
   function wordSet(lang: string): Set<string> | null { return wordSets[lang] || null; }
   /** In word-parts mode, load the word list and render again; notify if the language is unavailable. */
   function morphCheck(notify = true) {
     if (shownMode() !== "morf") return;
     const lang = pages[cur]?.lang || S.lang;
     if (!MORPH_LANGS.includes(lang)) { if (notify) toast(t("morfOnlyDa")); return; }
-    if (wordSets[lang] || wordsLoading) return;
-    wordsLoading = loadScript(`lang/${lang}-words.js`).then(() => {
-      wordSets[lang] = new Set((window.WORDS?.[lang] || "").split("\n"));
-      if (pages[cur]) render();
-    }).catch(() => toast(t("morfFail"))).finally(() => { wordsLoading = null; });
+    if (wordSets[lang] || morphWaiting) return;
+    morphWaiting = true;
+    loadWords(lang).then(() => { if (pages[cur]) render(); }).catch(() => toast(t("morfFail"))).finally(() => { morphWaiting = false; });
   }
 
   const isPageMode = (pg: Page | undefined): boolean => !!(S.view === "side" && pg?.status === "done" && pg.clean && pg.paras && pg.paras.length > 0);
@@ -2745,6 +2770,12 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     document.head.append(s);
   });
   const STAGES: Record<string, string> = { "loading tesseract core": "loadingCore", "loading language traineddata": "loadingLang", "initializing api": "preparing", "recognizing text": "recognizing" };
+  function showProgress(pg: Page) {
+    if (pages[cur] !== pg) return;
+    const bar = document.querySelector<HTMLElement>(".status .bar i"), st = document.querySelector(".status");
+    if (st && st.firstChild) st.firstChild.textContent = t(pg.stage || "recognizing");
+    if (bar) bar.style.width = Math.round(pg.progress * 100) + "%";
+  }
   function getWorker(lang: string): Promise<TessWorker> {
     const code = OCR_LANG[lang] || "dan";
     if (!workers[code]) {
@@ -2760,12 +2791,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
           if (pass === 0) active.stage = STAGES[m.status] || active.stage;
           // Checking an unlikely angle reads the first pass again: the bar waits instead of going back.
           if (m.status === "recognizing text") active.progress = Math.max(active.progress, (pass + m.progress) / PASSES);
-          if (pages[cur] === active) {
-            const bar = document.querySelector<HTMLElement>(".status .bar i");
-            const st = document.querySelector(".status");
-            if (st && st.firstChild) st.firstChild.textContent = t(active.stage || "recognizing");
-            if (bar) bar.style.width = Math.round(active.progress * 100) + "%";
-          }
+          showProgress(active);
         },
       })).then(async w => { await w.setParameters({ preserve_interword_spaces: "1" }); return w; });
       p.catch(() => { delete workers[code]; });
@@ -2773,35 +2799,64 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     return workers[code];
   }
 
+  // The optional text recognition (PP-OCR, #307). The page itself fetches and checks its files; the worker
+  // starts from the checked script. Only one page is read at a time (src/recognition-scheduler.ts).
+  const trialFiles = createTrialFiles({
+    manifest: TRIAL_FILES, base: abs("./"), name: `ppocr:${new URL("./", location.href).pathname}`, caches: window.caches,
+    fetch: (url, init) => fetch(url, init), wanted: () => trial.on(),
+    // The files take 25 MB. Books come first: with less than ten times that left, they are fetched again when needed.
+    room: async () => { const { quota = 0, usage = 0 } = await navigator.storage.estimate(); return quota - usage > 250e6; },
+  });
+  const trial = createTrial({
+    store: () => localStorage, canRun, forget: trialFiles.forget,
+    words: async () => { const list = await loadWords("da"); return w => list.has(w); },
+    failed: () => whenSeen(() => failureNotice("trial", t("trialFailed"))),
+    reader: createTrialReader({
+      load: trialFiles.load, visible: () => !document.hidden,
+      start: script => {
+        const url = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
+        try { return new Worker(url, { type: "module" }); } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+      },
+    }),
+  });
+
   // A job may update only the content and source it started with (src/recognition-guard.ts).
   // Single-page work can finish after leaving its book; book jobs also keep their captured ownership rule.
   // Results are committed in one step after the last await, so a page never mixes two pictures.
   async function recognise(pg: Page, valid = () => true) {
-    active = pg; pass = 0; pg.progress = 0; pg.status = "ocr"; pg.stage = "loadingCore";
+    pg.progress = 0; pg.status = "ocr"; pg.stage = "loadingCore";
     const current = recognitionGuard(pg, () => !isRemoved(pg) && valid());
     const stale = () => !current();
     let painting = false;
     try { if (pages[cur] === pg) render(); else renderThumbStatus(pg); } catch (e) { console.error(e); }   // It is read all the same.
     try {
-      const w = await getWorker(pg.lang);
+      const input = pg.canvas || await blobToCanvas(pg.inputBlob!);
+      if (stale()) return;
+      const masked = maskForOcr(input, pg.ocrRegions);
+      // A page left over from an earlier start may be what closed the tab then: it must not do so again and again.
+      const tried = pg.leftOver === (pg.recognition ?? "") ? null
+        : await trial.read(() => ctx2d(masked).getImageData(0, 0, masked.width, masked.height), pg.lang, (stage, share) => {
+          pg.stage = stage === "loading" ? "trialLoading" : "recognizing"; pg.progress = share; showProgress(pg);
+        });
+      if (stale()) return;
+      if (!tried) { active = pg; pass = 0; pg.progress = 0; pg.stage = "loadingCore"; showProgress(pg); }
+      const w = tried ? null : await getWorker(pg.lang);
       if (stale()) return;
       // rotateAuto straightens tilted photos; positions then refer to the rotated image
       // returned as imageColor.
-      const input = pg.canvas || await blobToCanvas(pg.inputBlob!);
-      if (stale()) return;
       // Read the page several times (src/ocr-readings.ts). All readings return boxes on the same
       // straightened colour page.
-      const result = await takeReadings(maskForOcr(input, pg.ocrRegions), {
-        read: async (image, options) => (await w.recognize(image, options, { text: true, blocks: true })).data,
+      const result = tried || await takeReadings(masked, {
+        read: async (image, options) => (await w!.recognize(image, options, { text: true, blocks: true })).data,
         turn: rotateLike, flatten: flattenBackground, resize: resizeCanvas, release: releaseCanvas,
         current, pass: n => { pass = n; if (n) pg.stage = "recognizing2"; },
       });
       if (!result) return;
       const { readings, angle } = result, data = readings[0];
       const work = rotateLike(input, angle);
-      // Put back the book's syllable marks the readings dropped.
-      const grey = greyOf(work);
-      for (const r of readings) { markBold(r, work); restoreMarks(r, grey); }
+      for (const r of readings) markBold(r, work);
+      // Put back the book's syllable marks that Tesseract dropped. The trial reads them itself.
+      if (!tried) { const grey = greyOf(work); for (const r of readings) restoreMarks(r, grey); }
       const paras = transferPlaces(pg.resetPlaces ? null : pg.paras, Layout.parasFromOcr(...readings));
       // OpenCV is usually loaded already for cropping; without it, text on pictures is painted over.
       const cv = paras.length ? await getCv().catch(() => null) : null;
@@ -3128,7 +3183,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     sampleColours = undefined;
     pages.push(page);
     cur = 0; showView(mode); render();
-    getWorker(S.lang); // Preload recognition in the background.
+    if (!trial.on()) getWorker(S.lang); // Preload recognition in the background.
   }
   function renderSampleBar() {
     const bar = $("sampleBar");

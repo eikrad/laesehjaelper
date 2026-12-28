@@ -83,3 +83,5 @@ export function createTrialReader(ports: TrialPorts) {
     stop() { stopReading?.(); end(); },
   };
 }
+
+export type TrialReader = ReturnType<typeof createTrialReader>;
