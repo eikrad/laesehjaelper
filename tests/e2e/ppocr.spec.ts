@@ -2,7 +2,7 @@ import fs from "node:fs";
 import type { Page } from "@playwright/test";
 import { SAMPLE_TEXT } from "../../src/sample";
 import { expect, test } from "./fixtures";
-import { addPhotos, bookAction, checkText, fixture, fresh, leaveNewPages, openReadingSetup, openRecognisedBook, pageAction, setUiLanguage, storedPages, waitForEditor } from "./helpers";
+import { addPhotos, bookAction, checkText, expectMeadowUnderText, fixture, fresh, leaveNewPages, openReadingSetup, openRecognisedBook, pageAction, setUiLanguage, storedPages, waitForEditor, waitForText } from "./helpers";
 
 // The optional text recognition (PP-OCR, #307), with the real worker and models.
 const trial = (page: Page, v: "an" | "aus") => page.locator(`#trialSet button[data-v="${v}"]`);
@@ -26,19 +26,47 @@ const storedParas = (page: Page) => page.evaluate(async () => {
   return rows[0].paras;
 });
 
-test.beforeEach(async ({ page }) => { await fresh(page); });
+let seen: ReturnType<typeof requests>;
+test.beforeEach(async ({ page }) => { seen = requests(page); await fresh(page); });
 
 test("Off, as at the start, nothing of it is fetched and pages are read as before", async ({ page }) => {
   await expect(trial(page, "aus")).toHaveClass(/on/);
-  const seen = requests(page);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await addPhotos(page, ["side-da.jpg"]);
   await waitForEditor(page);
   expect(seen.usual().length).toBeGreaterThan(0); expect(seen.trial()).toEqual([]);
+  expect(await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))).flat().filter(u => u.includes("ppocr")))).toEqual([]);
   expect(await cachesOf(page)).toEqual([]);
 });
 
+test("Paints over the text it has read", async ({ page }) => {
+  await switchTo(page, "an");
+  await addPhotos(page, ["side-eng.jpg"]);
+  await leaveNewPages(page);
+  await waitForText(page);
+  await expectMeadowUnderText(page);
+  expect(seen.trial()).toHaveLength(4);
+});
+
+test("The app starts, and the trial reads, where the browser refuses its cache", async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, "caches", { get() { throw new DOMException("denied", "SecurityError"); } }); });
+  await page.reload();
+  await expect(page.locator("#drop strong")).toHaveText("Fotografér en side");
+  await switchTo(page, "an");
+  await addPhotos(page, ["side-da.jpg"]);
+  await waitForEditor(page);
+  expect(await text(page)).toContain("Pindsvinet"); await expect(page.locator("#notices")).toBeEmpty();
+});
+
+test("Without either recognition the adult is told in the app's language what to do", async ({ page, context }) => {
+  await context.route(/\/(ppocr|lang)\//, route => route.abort());   // Also what the service worker fetches.
+  await page.reload();
+  await switchTo(page, "an");
+  await addPhotos(page, ["side-da.jpg"]);
+  await expect(page.locator(".status")).toContainText("Opret forbindelse til internettet, og prøv igen.");
+});
+
 test("On, it reads a page alone: text, headings, bold words and the painted-over background, which can be edited", async ({ page }) => {
-  const seen = requests(page);
   await switchTo(page, "an");
   await addPhotos(page, ["side-overskrift.jpg"]);
   await waitForEditor(page);
@@ -108,7 +136,6 @@ test("Reads offline after the first use, also after a reload, and switching it o
 test("Pages are read as usual when it cannot be loaded, and the adult is told once", async ({ page }) => {
   await page.route("**/ppocr/recognition-*", route => route.abort());
   await switchTo(page, "an");
-  const seen = requests(page);
   await addPhotos(page, ["side-da.jpg", "side-overskrift.jpg"]);
   await expect(page.locator("#notices")).toContainText("Den nye tekstgenkendelse virkede ikke");
   await expect.poll(async () => (await storedPages(page)).map(p => p.status)).toEqual(["done", "done"]);
@@ -126,22 +153,27 @@ test("A damaged file is refused", async ({ page }) => {
   expect((await text(page)).length).toBeGreaterThan(20);
 });
 
-test("Switched off while its files are on their way, the page is read as usual and nothing is reported or kept", async ({ page }) => {
-  let go: () => void = () => {};
-  const held = new Promise<void>(r => { go = r; });
-  await page.route("**/ppocr/recognition-*", async route => { await held; await route.continue().catch(() => {}); });
-  await switchTo(page, "an");
-  await addPhotos(page, ["side-da.jpg"]);
-  await expect(page.locator(".status")).toContainText("Henter den nye tekstgenkendelse");
-  await switchTo(page, "aus");
-  await waitForEditor(page); go();
-  await expect(page.locator("#notices")).toBeEmpty();
-  expect(await cachesOf(page)).toEqual([]);
-});
+for (const [when, where] of [["its files are on their way", "here"], ["its files are on their way", "in another tab"], ["it waits for the word list", "here"]])
+  test(`Switched off ${where} while ${when}, the page is read as usual and nothing is reported or kept`, async ({ page, context }) => {
+    let go: () => void = () => {};
+    const held = new Promise<void>(r => { go = r; }), files = when === "its files are on their way";
+    // The usual recognition was not needed so far: it has to be loaded in the middle of the page.
+    await page.evaluate(() => localStorage.setItem("laesehjaelper-ppocr", "an")); await page.reload(); seen.clear();
+    await page.route(files ? "**/ppocr/recognition-*" : "**/lang/da-words.js", async route => { await held; await route.continue().catch(() => {}); });
+    await addPhotos(page, ["side-da.jpg"]);
+    if (files) await expect(page.locator(".status")).toContainText("Henter den nye tekstgenkendelse");
+    else await expect(page.locator(".status .bar i")).toHaveAttribute("style", /width: 100%/);
+    expect(seen.usual()).toEqual([]);
+    if (where === "here") await switchTo(page, "aus");
+    else { const other = await context.newPage(); await other.goto("/"); await switchTo(other, "aus"); }
+    await waitForEditor(page); go();
+    expect(await text(page)).toContain("Pindsvinet"); expect(seen.usual().length).toBeGreaterThan(0);
+    await expect(page.locator("#notices")).toBeEmpty();
+    expect(await cachesOf(page)).toEqual([]);
+  });
 
 for (const again of ["the page", "the whole book"]) test(`A page left over from before a restart is read as usual; reading ${again} again uses the trial`, async ({ page }) => {
   await page.evaluate(() => localStorage.setItem("laesehjaelper-ppocr", "an"));
-  const seen = requests(page);
   await openRecognisedBook(page, ["side-da.jpg", "side-overskrift.jpg"], [{}, { status: "wait", text: "", paras: null }]);
   await expect(page.locator("#notices")).toContainText("klar fra tidligere");
   await expect.poll(async () => (await storedPages(page))[1].status).toBe("done");

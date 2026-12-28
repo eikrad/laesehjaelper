@@ -10,8 +10,8 @@ function page(): Outcome {
   return { lines: [{ box: { cx: 100, cy: 100, w: 72, h: 48, angle: 0 }, steps: readSteps(a.data, a.steps, a.classes), step: 8, ink: { top: new Uint8Array(72).fill(72), bottom: new Uint8Array(72), rows: 72 } }] };
 }
 function setup({ stored = {} as Record<string, string>, denied = false } = {}) {
-  const state = { outcome: async () => page(), words: async () => (w: string) => w === "læs", runs: true, asked: 0 };
-  const store = { getItem: (k: string) => { if (denied) throw new Error("denied"); return stored[k] ?? null; }, setItem: (k: string, v: string) => { if (denied) throw new Error("denied"); stored[k] = v; } };
+  const state = { outcome: async () => page(), words: async () => (w: string) => w === "læs", runs: true, asked: 0, full: false };
+  const store = { getItem: (k: string) => { if (denied) throw new Error("denied"); return stored[k] ?? null; }, setItem: (k: string, v: string) => { if (denied || state.full) throw new Error("denied"); stored[k] = v; } };
   const stop = vi.fn(), forget = vi.fn(async () => {}), failed = vi.fn();
   const trial = createTrial({ store: () => store, reader: { read: async () => { state.asked++; return state.outcome(); }, stop }, forget, canRun: () => state.runs, words: () => state.words(), failed });
   const read = async (lang = "da") => (await trial.read(() => ({ data: new Uint8ClampedArray(4), width: 200, height: 200 }), lang, () => {}))?.readings.map(r => r.text);
@@ -35,9 +35,42 @@ describe("The optional text recognition", () => {
     a.trial.set(false);
     expect(a.stop).toHaveBeenCalled(); expect(a.forget).toHaveBeenCalled(); expect(b.trial.on()).toBe(false);
   });
-  it("Works for the time being on a device that stores nothing", () => {
+  it("Works for the time being on a device that stores nothing, or nothing more", () => {
     const s = setup({ denied: true });
     expect(s.trial.on()).toBe(false); s.trial.set(true); expect(s.trial.on()).toBe(true);
+    for (const was of ["an", "aus"]) {
+      const full = setup({ stored: { "laesehjaelper-ppocr": was } }), wanted = was === "aus"; full.state.full = true;
+      full.trial.set(wanted); expect(full.trial.on()).toBe(wanted);
+      full.trial.changed("laesehjaelper-ppocr"); expect(full.trial.on()).toBe(!wanted);   // Another tab could store its choice: that one is newer.
+    }
+  });
+  it("Follows another tab: switched off there, it stops here and stores nothing itself", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const stored: Record<string, string> = {}, s = setup({ stored }); s.trial.set(true);
+    s.state.outcome = async () => ({ failed: new Error("no memory") });
+    await s.read(); expect(s.failed).toHaveBeenCalledTimes(1);
+    stored["laesehjaelper-ppocr"] = "aus"; s.trial.changed("laesehjaelper-ppocr");
+    expect(s.stop).toHaveBeenCalledTimes(1); s.trial.changed("other"); expect(s.stop).toHaveBeenCalledTimes(1); expect(stored["laesehjaelper-ppocr"]).toBe("aus");
+    stored["laesehjaelper-ppocr"] = "an"; s.trial.changed("laesehjaelper-ppocr"); s.state.outcome = async () => page();
+    expect(await s.read()).toEqual(["læs"]);   // Switched on again: it is tried again.
+  });
+  it("Gives the page back at once when it is switched off, also while waiting for the word list and when it is on again by then", async () => {
+    const never = () => new Promise<never>(() => {});
+    for (const wait of ["outcome", "words"] as const) for (const again of [false, true]) {
+      const s = setup(); s.trial.set(true); s.state[wait] = never;
+      const reading = s.read(), done = vi.fn(); reading.then(done);
+      await vi.advanceTimersByTimeAsync(0); expect(done).not.toHaveBeenCalled();
+      s.trial.set(false); if (again) s.trial.set(true);
+      await vi.advanceTimersByTimeAsync(0); expect(done).toHaveBeenCalledWith(undefined);
+    }
+  });
+  it("Does not report what fails after it was switched off", async () => {
+    let fail: (e: Error) => void = () => {};
+    const s = setup(); s.trial.set(true); s.state.outcome = () => new Promise((_, r) => { fail = r; });
+    const reading = s.read(); await vi.advanceTimersByTimeAsync(0);
+    s.trial.set(false); s.trial.set(true); fail(new Error("late"));
+    expect(await reading).toBeUndefined(); expect(s.failed).not.toHaveBeenCalled();
+    s.state.outcome = async () => page(); expect(await s.read()).toEqual(["læs"]);
   });
   it("Says once that it failed and then leaves pages to the usual recognition, until switched on again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
