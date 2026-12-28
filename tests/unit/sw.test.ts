@@ -72,3 +72,16 @@ it("Keeps the previous cache when refreshing an update fails", async () => {
   expect(await (await w.caches.match("lang/dan.js"))!.text()).toBe("old lang/dan.js");
   expect(await w.caches.keys()).toContain("laesehjaelper-old");
 });
+
+it("Leaves the optional text recognition alone: an update neither waits for its files nor touches its cache", async () => {
+  const w = await worker(), own = await w.caches.open("ppocr:/");
+  await own.put("ppocr/runtime-1.wasm", new Response("kept"));
+  // Stored there by nobody today, but a request that got into the app's own cache must not be refreshed either.
+  await (await w.caches.open("laesehjaelper-old")).put("ppocr/recognition-1.onnx", new Response("old"));
+  await w.fire("install"); await w.fire("activate");
+  expect(await w.caches.keys()).toEqual(["ppocr:/", "laesehjaelper-new"]);
+  expect(await (await own.match("ppocr/runtime-1.wasm"))!.text()).toBe("kept");
+  expect(await (await w.caches.open("laesehjaelper-new")).match("ppocr/recognition-1.onnx")).toBeUndefined();
+  // Its requests go straight to the network, not through the app's cache.
+  expect(await w.fetch("ppocr/runtime-1.wasm")).toBeUndefined();
+});
