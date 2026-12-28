@@ -5,6 +5,7 @@
 // darker areas. Normalize the background first: divide each pixel by the
 // estimated local background brightness. The paper then has similar brightness throughout,
 // and the text remains consistently dark.
+import type { Gray } from "./sylmarks";
 
 /** Grayscale image with a normalized background, at the original size. */
 export function flattenBackground(src: HTMLCanvasElement): HTMLCanvasElement {
@@ -88,3 +89,10 @@ export function resizeCanvas(src: HTMLCanvasElement, factor: number): HTMLCanvas
 
 /** Give back the memory of a canvas at once; tablets allow only a limited amount for all of them. */
 export function releaseCanvas(c: HTMLCanvasElement): void { c.width = c.height = 0; }
+
+/** The brightness of every pixel. */
+export function greyOf(c: HTMLCanvasElement): Gray {
+  const px = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, g = new Uint8ClampedArray(c.width * c.height);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+  return { data: g, width: c.width, height: c.height };
+}

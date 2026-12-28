@@ -3,7 +3,7 @@ import { activeReaderName, addProfile, initProfiles, removeProfile, startSetting
 import { pageQuestions } from "./together";
 import { SAMPLE_TEXT, sampleFiles, showsColours, trialMode } from "./sample";
 import { harmonizeSizes, scaleToTarget, hasCustomSize } from "./fit";
-import { boldFlags, strokeWidth } from "./bold";
+import { markBold } from "./bold";
 import { dragBox, transferPlaces } from "./place";
 import { morphParts } from "./morpheme";
 import { shortLineBreaks } from "./lines";
@@ -41,8 +41,8 @@ import { canRun } from "./ppocr/browser";
 import { createTrialReader } from "./ppocr/client";
 import { createTrialFiles, type TrialManifest } from "./ppocr/files";
 import { createTrial } from "./ppocr/trial";
-import { flattenBackground, releaseCanvas, resizeCanvas, rotateLike } from "./prep";
-import { type Gray, restoreMarks } from "./sylmarks";
+import { flattenBackground, greyOf, releaseCanvas, resizeCanvas, rotateLike } from "./prep";
+import { restoreMarks } from "./sylmarks";
 import { eraseText, halo } from "./erase";
 import { buildEpub, readEpub } from "./epub";
 import { ReadingGuide } from "./guide-view";
@@ -1668,43 +1668,6 @@ const Lib = { detectFrame, warpPage, orderCorners };
   const fitObserver = new ResizeObserver(() => { clearTimeout(fitT); fitT = window.setTimeout(() => fitPage(), 60); });
   for (const id of ["reader", "dock", "app"]) fitObserver.observe($(id));
   window.addEventListener("resize", () => fitPage());
-
-  /** Measure boldness and mark words; Tesseract does not provide font characteristics. */
-  function greyOf(c: HTMLCanvasElement): Gray {
-    const px = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, g = new Uint8ClampedArray(c.width * c.height);
-    for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
-    return { data: g, width: c.width, height: c.height };
-  }
-
-  function markBold(data: OcrData, canvas: HTMLCanvasElement) {
-    const paras = (data.blocks || []).flatMap(b => b.paragraphs || []);
-    const words = paras.flatMap(p => (p.lines || []).flatMap(l => l.words || []));
-    // Reference size: median paragraph line height. Individual words or short lines without
-    // ascenders or descenders are shorter and would otherwise appear bolder.
-    const lineH = new Map<object, number>();
-    for (const p of paras) {
-      const hs = (p.lines || []).map(l => l.bbox.y1 - l.bbox.y0).sort((x, y) => x - y);
-      const med = hs[hs.length >> 1] || 0;
-      for (const l of p.lines || []) for (const w of l.words || []) lineH.set(w, med);
-    }
-    if (!words.length) return;
-    const W = canvas.width, H = canvas.height;
-    const px = canvas.getContext("2d")!.getImageData(0, 0, W, H).data;
-    const ratios = words.map(w => {
-      if (!/\p{L}{2,}/u.test(w.text) || w.confidence < 60) return NaN;
-      const x0 = Math.max(0, Math.round(w.bbox.x0)), y0 = Math.max(0, Math.round(w.bbox.y0));
-      const x1 = Math.min(W, Math.round(w.bbox.x1)), y1 = Math.min(H, Math.round(w.bbox.y1));
-      const cw = x1 - x0, ch = y1 - y0;
-      if (cw < 4 || ch < 6) return NaN;
-      const g = new Uint8ClampedArray(cw * ch);
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-        const i = ((y0 + y) * W + x0 + x) * 4;
-        g[y * cw + x] = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
-      }
-      return strokeWidth(g, cw, ch) / (lineH.get(w) || ch);
-    });
-    boldFlags(ratios).forEach((b, i) => { words[i].bold = b; });
-  }
 
   // Remove the original text from the photo (src/erase.ts): painted over on plain paper,
   // inpainted on illustrations when OpenCV is available. Then let boxes on plain paper grow.
