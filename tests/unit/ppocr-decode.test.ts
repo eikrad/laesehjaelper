@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ALPHABET, CLASSES } from "../../src/ppocr/alphabet";
 import { characters, type Char, readSteps, splitWords } from "../../src/ppocr/decode";
@@ -29,7 +30,12 @@ describe("From the model's answers to characters", () => {
     expect(text(read(answers("Jäger à la")))).toBe("Jäger à la");
   });
   it("Refuses answers that do not fit the alphabet", () => {
-    expect(ALPHABET).toHaveLength(836);
+    // The list in the model's own description: one character per line, some of them in quotes.
+    const own = fs.readFileSync("assets/ppocr/latin_PP-OCRv5_mobile_rec.yml", "utf8").split("character_dict:\n")[1].trimEnd().split("\n").map(l => {
+      const c = l.replace(/^ *- /, "");
+      return c === "''''" ? "'" : c.replace(/^(['"])(.+)\1$/, "$2");
+    });
+    expect(ALPHABET).toEqual(own);
     expect(() => readSteps(new Float32Array(20), 2, 10)).toThrow("alphabet");
     expect(() => readSteps(new Float32Array(20), 2, CLASSES.length)).toThrow("alphabet");
   });

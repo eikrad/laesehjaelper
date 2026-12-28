@@ -2,6 +2,7 @@
 // Build the app into dist/: index.html plus text-recognition assets.
 import { build } from "esbuild";
 import fs from "node:fs";
+import { buildTrial } from "./build-ppocr.ts";
 
 const nm = "node_modules";
 const out = "dist";
@@ -11,8 +12,11 @@ fs.mkdirSync(`${out}/lang`, { recursive: true });
 
 // COVERAGE=1: unminified code with an inline source map to map E2E coverage to source files.
 const coverage = !!process.env.COVERAGE;
+// The optional text recognition (#307): fetched only when it is switched on; the app knows the addresses and checksums.
+const trial = await buildTrial(out);
 const app = await build({
   entryPoints: ["src/app.ts"], bundle: true, minify: !coverage, format: "iife", write: false,
+  define: { TRIAL_FILES: JSON.stringify(trial) },
   ...(coverage ? { sourcemap: "inline" as const, sourceRoot: process.cwd() + "/" } : {}),
 });
 const b64 = (p: string): string => fs.readFileSync(p).toString("base64");
