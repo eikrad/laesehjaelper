@@ -4,8 +4,10 @@
 // Real book pages must not be in the repository, so the photos and their texts are read from the
 // git-ignored private-testbilder/<book>/pages.json:
 //   [{ "photo": "1.jpg", "lang": "da", "text": "…", "frame": { "corners": [[x, y], …], "mids": [[x, y], …] } }]
-// Each photo is read with its frame, with tighter, wider and slanted ones, and uncropped. Numbers
-// alone (page numbers) are not counted as errors when they are added.
+// Each photo is read with its frame, with tighter, wider and slanted ones, and uncropped. The main
+// figure is "wrong words": words to change, add or remove, without numbers, syllable marks and hyphens.
+// With both, it fails if a book gets clearly worse: more wrong words over all eight crops, or more than
+// five more on the correct frames.
 // A whole run takes minutes; one crop of every page takes about one.
 import { chromium } from "@playwright/test";
 import { build } from "esbuild";
@@ -19,8 +21,8 @@ import type { Frame } from "../../src/types.ts";
 
 interface TestPage { book: string; photo: string; lang: "da" | "de" | "en"; text: string; frame: Frame }
 type Engine = "tesseract" | "ppocr";
-/** `two`: the first two of Tesseract's readings; the optional recognition reads once. */
-interface Result { engine: Engine; crop: string; two?: string; all: string; twoSeconds: number; seconds: number; angle: number }
+/** `two`: the first two of Tesseract's readings; the optional recognition reads once. `plain`: its text without the rules for Danish. */
+interface Result { engine: Engine; crop: string; two?: string; plain?: string; all: string; twoSeconds: number; seconds: number; angle: number }
 
 const root = fileURLToPath(new URL("../../", import.meta.url)), port = 4191, url = `http://localhost:${port}/`;
 const photos = path.join(root, "private-testbilder");
@@ -36,18 +38,28 @@ if (only.length) pages.splice(0, pages.length, ...pages.filter(p => only.include
 if (!pages.length) throw new Error("No private-testbilder/<book>/pages.json found");
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-/** Without syllable marks inside words and hyphens at the end of a line, which the app shows as the reader likes. */
-const joined = (s: string): string => s.replace(/(?<=\p{L})[-‐·](?:\s*\n\s*|\s+)(?=\p{Ll})|(?<=\p{L})[-·‐.](?=\p{L})/gu, "");
-/** Words to change, add or remove to get from the read text to the real one. */
-function wordErrors(real: string, read: string): number {
-  const a = words(real), b = words(read).filter(w => !/^\d+$/.test(w) || a.includes(w));
-  let row = [0, ...b.map((_, i) => i + 1)];
-  a.forEach((x, i) => {
-    const next = [i + 1];
-    b.forEach((y, j) => { next.push(Math.min(next[j] + 1, row[j + 1] + 1, row[j] + (x === y ? 0 : 1))); });
-    row = next;
+/** The words that count: without numbers, bold signs, syllable marks inside words and hyphens at the end of a line. */
+const plainWords = (s: string): string[] =>
+  words(s.replace(/\*/g, "").replace(/(?<=\p{L})[-‐·](?:\s*\n\s*|\s+)(?=\p{Ll})|(?<=\p{L})[-·‐.](?=\p{L})/gu, "")).filter(w => !/^\d+$/.test(w));
+/** Lay the read words beside the real ones: how many have to change, be added or removed, and which real words were read right. */
+function compare(real: string[], read: string[]): { errors: number; right: boolean[] } {
+  const d = [Array.from({ length: read.length + 1 }, (_, j) => j)];
+  real.forEach((x, i) => {
+    d.push([i + 1]);
+    read.forEach((y, j) => { d[i + 1].push(Math.min(d[i + 1][j] + 1, d[i][j + 1] + 1, d[i][j] + (x === y ? 0 : 1))); });
   });
-  return row[b.length];
+  const right = real.map(() => false);
+  for (let i = real.length, j = read.length; i && j;) {
+    if (real[i - 1] === read[j - 1] && d[i][j] === d[i - 1][j - 1]) { right[--i] = true; j--; }
+    else if (d[i][j] === d[i - 1][j - 1] + 1) { i--; j--; }
+    else if (d[i][j] === d[i - 1][j] + 1) i--; else j--;
+  }
+  return { errors: d[real.length][read.length], right };
+}
+/** With numbers and syllable marks; numbers alone (page numbers) are no errors when they are added. */
+function allErrors(real: string, read: string): number {
+  const a = words(real);
+  return compare(a, words(read).filter(w => !/^\d+$/.test(w) || a.includes(w))).errors;
 }
 
 /** Runs in the browser: reads one photo with every crop, using the app's own code. */
@@ -80,25 +92,24 @@ async function readCrops({ jpg, lang, frame, engines, chosen }: { jpg: string; l
   for (const [crop, f] of crops.filter(([name]) => chosen.includes(name))) for (const engine of engines) {
     const start = performance.now(), page: HTMLCanvasElement = f ? app.warpPage(cv, photo, f) : photo; let twoSeconds = 0;
     const pixels = (c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-    const { readings, angle } = engine === "ppocr" ? await app.readTrial(pixels(page), lang) : await app.takeReadings(page, {
+    const { readings, plain, angle } = engine === "ppocr" ? await app.readTrial(pixels(page), lang) : await app.takeReadings(page, {
       read: async (image: HTMLCanvasElement, options: object) => (await g.workers[code].recognize(image, options, { text: true, blocks: true })).data,
       turn: app.rotateLike, flatten: app.flattenBackground, resize: app.resizeCanvas, release: app.releaseCanvas, current: () => true, pass: (n: number) => { if (n === 2) twoSeconds = (performance.now() - start) / 1000; },
     });
     const seconds = (performance.now() - start) / 1000;
-    if (engine === "tesseract") {   // As in the app, which puts back syllable marks that Tesseract drops.
-      const { data, width, height } = pixels(app.rotateLike(page, angle)), grey = new Uint8Array(width * height);
-      for (let i = 0; i < grey.length; i++) grey[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-      for (const r of readings) app.restoreMarks(r, { data: grey, width, height });
-    }
+    // As in the app: bold words, and the syllable marks that Tesseract drops.
+    const work = app.rotateLike(page, angle);
+    for (const r of plain ? [...readings, ...plain] : readings) app.markBold(r, work);
+    if (engine === "tesseract") { const grey = app.greyOf(work); for (const r of readings) app.restoreMarks(r, grey); }
     const text = (...rs: unknown[]) => app.parasFromOcr(...rs).map((p: { raw: string }) => app.cleanOcr(p.raw)).join("\n");
-    out.push({ engine, crop, ...(engine === "tesseract" ? { two: text(readings[0], readings[1]) } : {}), all: text(...readings), twoSeconds, seconds, angle });
+    out.push({ engine, crop, ...(engine === "tesseract" ? { two: text(readings[0], readings[1]) } : { plain: text(...plain) }), all: text(...readings), twoSeconds, seconds, angle });
   }
   return out;
 }
 
 const bundle = await build({
   stdin: { resolveDir: path.join(root, "src"), contents: `export { takeReadings } from "./ocr-readings"; export { parasFromOcr, cleanOcr } from "./layout";
-    export { flattenBackground, releaseCanvas, resizeCanvas, rotateLike } from "./prep"; export { warpPage, frameFromCorners } from "./pagedetect"; export { restoreMarks } from "./sylmarks";
+    export { flattenBackground, greyOf, releaseCanvas, resizeCanvas, rotateLike } from "./prep"; export { warpPage, frameFromCorners } from "./pagedetect"; export { restoreMarks } from "./sylmarks"; export { markBold } from "./bold";
     import { createTrialReader } from "./ppocr/client"; import { createTrialFiles } from "./ppocr/files"; import { toOcr } from "./ppocr/page";
     const files = createTrialFiles({ manifest: TRIAL_FILES, base: location.origin + "/", name: "", caches: undefined, fetch: (u, i) => fetch(u, i), room: async () => false, wanted: () => false });
     const reader = createTrialReader({ load: files.load, visible: () => true, start: s => new Worker(URL.createObjectURL(new Blob([s], { type: "text/javascript" })), { type: "module" }) });
@@ -107,8 +118,8 @@ const bundle = await build({
       listed ??= new Set(window.WORDS.da.split("\\n"));
       const { width, height } = picture, outcome = await reader.read(picture, () => {});
       if (!outcome.lines) throw outcome.failed;   // Never measure Tesseract in its place.
-      const { angle, data } = toOcr(outcome.lines, width, height, lang, w => listed.has(w));
-      return { angle, readings: [data] };
+      const read = as => toOcr(outcome.lines, width, height, as, w => listed.has(w)), { angle, data } = read(lang);
+      return { angle, readings: [data], plain: [read("").data] };
     }` },
   bundle: true, format: "iife", globalName: "App", write: false, define: { TRIAL_FILES: JSON.stringify(await buildTrial(path.join(root, "dist"))) },
 });
@@ -129,20 +140,30 @@ try {
   if (results.length !== pages.length || results.some(r => r.crops.length !== engines.length * chosen.length)) throw new Error("Some pages were not read");
   const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0), name = { tesseract: "Tesseract", ppocr: "PP-OCR" };
   const find = (r: typeof results[number], engine: Engine, crop: string) => r.crops.find(c => c.engine === engine && c.crop === crop)!;
-  const total = (engine: Engine, key: "two" | "all", crop: string) => sum(results.map(r => wordErrors(r.page.text, find(r, engine, crop)[key]!)));
+  const total = (engine: Engine, key: "two" | "all", crop: string) => sum(results.map(r => allErrors(r.page.text, find(r, engine, crop)[key]!)));
   console.log(`${results.length} pages, ${sum(pages.map(p => words(p.text).length))} words per crop`);
   const columns = engines.flatMap((e): [string, Engine, "two" | "all"][] => e === "tesseract" ? [["first two readings", e, "two"], ["all readings", e, "all"]] : [[name[e], e, "all"]]);
   const rows = chosen.map(crop => columns.map(([, e, key]) => total(e, key, crop)));
   const row = (values: number[]) => Object.fromEntries(columns.map(([title], i) => [title, values[i]]));
+  console.log("All errors, with numbers and syllable marks, by crop");
   console.table(Object.fromEntries([...chosen.map((crop, i) => [crop, row(rows[i])]), ["sum", row(columns.map((_, i) => sum(rows.map(r => r[i]))))]]));
-  // By book, without counting syllable marks and hyphens, which differ between the engines more than the words do.
-  const byBook = (book: string, engine: Engine, crops: string[]) =>
-    sum(results.filter(r => r.page.book === book).flatMap(r => crops.map(c => wordErrors(joined(r.page.text), joined(find(r, engine, c).all)))));
   const books = [...new Set(pages.map(p => p.book))], frames = chosen.includes("frame");
-  console.log("Errors by book, without syllable marks");
-  console.table(Object.fromEntries(books.map(b => [b, Object.fromEntries(engines.flatMap(e => [
-    [`${name[e]}, all`, byBook(b, e, chosen)], ...(frames ? [[`${name[e]}, frame`, byBook(b, e, ["frame"])]] : []),
+  const wrong = (of: string[], engine: Engine, crops: string[]) =>
+    sum(results.filter(r => of.includes(r.page.book)).flatMap(r => crops.map(c => compare(plainWords(r.page.text), plainWords(find(r, engine, c).all)).errors)));
+  console.log("Wrong words, by book");
+  console.table(Object.fromEntries([...books.map((b): [string, string[]] => [b, [b]]), ["all books", books] as [string, string[]]].map(([title, of]) => [title, Object.fromEntries(engines.flatMap(e => [
+    [`${name[e]}, ${chosen.length} crops`, wrong(of, e, chosen)], ...(frames ? [[`${name[e]}, frame`, wrong(of, e, ["frame"])]] : []),
   ]))])));
+  if (engines.includes("ppocr")) {   // What the rules for Danish (src/ppocr/danish.ts) change, word by word.
+    const n = { corrected: 0, harmed: 0, islands: 0, invented: 0 };
+    for (const r of results) for (const c of r.crops) if (c.plain !== undefined && c.plain !== c.all) {
+      const real = plainWords(r.page.text), before = plainWords(c.plain), after = plainWords(c.all), was = compare(real, before).right, is = compare(real, after).right;
+      const extra = (read: string[], right: boolean[]) => read.filter(w => w === "ø").length - real.filter((w, i) => w === "ø" && right[i]).length;
+      real.forEach((w, i) => { if (is[i] && !was[i]) n[w === "ø" ? "islands" : "corrected"]++; if (was[i] && !is[i]) n.harmed++; });
+      n.invented += Math.max(0, extra(after, is) - extra(before, was));
+    }
+    console.log(`Rules for Danish: ${n.corrected} words corrected and ${n.harmed} right words harmed; "ø" put back ${n.islands} times where it stands and ${n.invented} times where it does not`);
+  }
   for (const e of engines) {
     const median = (key: "twoSeconds" | "seconds") => {
       const all = results.flatMap(r => r.crops.filter(c => c.engine === e).map(c => c[key])).sort((a, b) => a - b);
@@ -151,8 +172,8 @@ try {
     console.log(`${name[e]}, median seconds per page: ${e === "tesseract" ? `${median("twoSeconds")} for the first two readings, ` : ""}${median("seconds")} for all (LANES=1 for undisturbed times)`);
   }
   if (process.argv.includes("--texts")) for (const r of results) for (const c of r.crops)
-    if (wordErrors(r.page.text, c.all)) console.log(path.basename(r.page.photo), ...(engines.length > 1 ? [c.engine] : []), c.crop, c.angle.toFixed(3), c.all.replace(/\n/g, " "));
-  // A book is clearly worse with more errors over all crops, or with more than five more on the correct frames.
-  const worse = engines.length < 2 ? [] : books.filter(b => byBook(b, "ppocr", chosen) > byBook(b, "tesseract", chosen) || (frames && byBook(b, "ppocr", ["frame"]) > byBook(b, "tesseract", ["frame"]) + 5));
+    if (compare(plainWords(r.page.text), plainWords(c.all)).errors) console.log(path.basename(r.page.photo), ...(engines.length > 1 ? [c.engine] : []), c.crop, c.angle.toFixed(3), c.all.replace(/\n/g, " "));
+  const more = (b: string, crops: string[]) => wrong([b], "ppocr", crops) - wrong([b], "tesseract", crops);
+  const worse = engines.length < 2 ? [] : books.filter(b => (chosen.length === CROPS.length && more(b, chosen) > 0) || (frames && more(b, ["frame"]) > 5));
   if (worse.length) { console.error(`Clearly worse with PP-OCR: ${worse.join(", ")}`); process.exitCode = 1; }
 } finally { server.kill(); }
