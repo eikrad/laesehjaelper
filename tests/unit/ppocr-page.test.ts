@@ -71,9 +71,9 @@ describe("A page as the layout reads it", () => {
   });
   it("Makes paragraphs, short lines, dashes and syllable marks that the layout keeps", () => {
     const paras = parasFromOcr(page([
-      line("Den lille kat", { cx: 300, cy: 100 }), line("sov i en kurv.", { cx: 300, cy: 140 }),
+      line("Den lille kat", { cx: 300, cy: 100 }), line("fik lidt fisk.", { cx: 300, cy: 140 }),
       line("Nej!", { cx: 300, cy: 400 }), line("bo-e-de", { cx: 300, cy: 700 }), line("- Kom nu, sagde far", { cx: 400, cy: 900 }),
     ]).data);
-    expect(paras.map(p => cleanOcr(p.raw))).toEqual(["Den lille kat sov i en kurv.", "Nej!", "bo-e-de", "- Kom nu, sagde far"]);
+    expect(paras.map(p => cleanOcr(p.raw))).toEqual(["Den lille kat fik lidt fisk.", "Nej!", "bo-e-de", "- Kom nu, sagde far"]);
   });
 });

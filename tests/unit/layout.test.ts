@@ -408,3 +408,43 @@ describe("The same line with a word read differently", () => {
     expect(raws(poor, cat("kaf", 50))).toEqual(["Den kaf sover."]);
   });
 });
+
+describe("which lines belong together, and in which order they are read", () => {
+  // As printed: letters without a part above are lower, and some reach below the line.
+  const printed = (foot: number, text: string, x0 = 100, size = 30): OcrLine => {
+    let x = x0;
+    const words = text.split(" ").map((t): OcrWord => {
+      const top = foot - size * (/[^acegmnopqrsuvwxyzæø.,:!-]/.test(t) ? 1 : 0.66), w = t.length * size / 2;
+      const word = { text: t, confidence: 97, bbox: { x0: x, y0: top, x1: x + w, y1: foot + (/[gjpqy]/.test(t) ? 0.3 * size : 0) } };
+      x += w + size / 2;
+      return word;
+    });
+    const { y0, y1 } = words.reduce((a, { bbox: b }) => ({ y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) }), { y0: foot, y1: foot });
+    return { text, words, bbox: { x0, y0, x1: x - size / 2, y1 } };
+  };
+
+  it("keeps a paragraph together whichever letters its lines have", () => {
+    expect(texts(page(printed(130, "Jeg kigger på dyr"), printed(188, "en ræv er sur"), printed(246, "og dyb gyngende jungle"))))
+      .toEqual(["Jeg kigger på dyr en ræv er sur og dyb gyngende jungle"]);
+  });
+  it("starts a new paragraph after a wider space, and with another size", () => {
+    expect(texts(page(printed(130, "Den kat sov"), printed(210, "Den hund løb")))).toEqual(["Den kat sov", "Den hund løb"]);
+    expect(texts(page(printed(130, "Den kat sov", 100, 45), printed(180, "Den hund løb")))).toEqual(["Den kat sov", "Den hund løb"]);
+  });
+  it("measures the space where one line is above the other: a line may slope", () => {
+    const slope = printed(130, "Den kat sov hele dagen og hele natten med");
+    slope.words.forEach((w) => { const up = (w.bbox.x0 - 100) * 0.06; w.bbox.y0 -= up; w.bbox.y1 -= up; });
+    expect(texts(page(slope, printed(188, "sin hale")))).toEqual(["Den kat sov hele dagen og hele natten med sin hale"]);
+  });
+  it("reads what stands beside each other from left to right, also when the right one begins higher", () => {
+    expect(texts(page(printed(128, "Her er hun", 900), printed(132, "Her er han", 100), printed(400, "Til sidst", 100)))).toEqual(["Her er han", "Her er hun", "Til sidst"]);
+  });
+  it("joins the name in a play with what is said far to the right of it", () => {
+    expect(texts(page(printed(132, "Katten:", 100), printed(130, "Kom med hjem", 310), printed(188, "nu med det samme", 310), printed(330, "Hunden:", 100), printed(328, "Nej tak", 310))))
+      .toEqual(["Katten: Kom med hjem nu med det samme", "Hunden: Nej tak"]);
+  });
+  it("does not join other words, or a name with something on the far side of the page", () => {
+    expect(texts(page(printed(130, "Katten", 100), printed(130, "Kom med", 310)))).toEqual(["Katten", "Kom med"]);
+    expect(texts(page(printed(130, "Katten:", 100), printed(130, "Kom med", 600)))).toEqual(["Katten:", "Kom med"]);
+  });
+});
