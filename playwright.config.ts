@@ -20,7 +20,8 @@ export default defineConfig({
     // device languages set their own locale.
     locale: "da-DK",
     acceptDownloads: true,
-    trace: "retain-on-failure",
+    // Recording every test costs a third of the time; in CI a failed test is run again, and recorded then.
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
   },
   projects: [
     { name: "chromium", testIgnore: LAYOUT, use: { ...devices["Desktop Chrome"], viewport: { width: 820, height: 1180 } } },
