@@ -32,6 +32,8 @@ const union = (bs: Box[]): Box => ({
 /** A line fragment (part of an OCR line), before and after finalization. */
 interface RawUnit { ws: OcrWord[]; pre: OcrWord[]; h: number; extra: OcrWord[]; /** every word read in the line, shown or not */ read: Box[] }
 interface Unit extends RawUnit { bbox: Box; words: Box[]; text: string }
+/** How large a line is printed and where it stands, whichever letters it happens to have. */
+interface Print { size: number; top: number; base: number }
 
 interface Agreement {
   words: Set<Box>;
@@ -177,6 +179,23 @@ function lineUnits(line: OcrLine, read: Box[], agreement: Agreement): RawUnit[] 
   return units;
 }
 
+// A word's box is as tall as its letters: “siger Ole,” is much taller than “er en” in the same print.
+// The print is measured as if every word had a tall letter and none below the line; the shares are
+// those of common book typefaces.
+const BELOW = 0.3, LOW = 0.66;
+/** Lines of one paragraph are closer than this, from the foot of one to the head of the next, in sizes of their print. */
+const NEXT_LINE = 1.15;
+function printOf(ws: OcrWord[]): Print {
+  const middle = (ns: number[]): number => ns.sort((a, b) => a - b)[ns.length >> 1];
+  const sure = ws.filter(strong), all = (sure.length ? sure : ws).map(({ text, bbox: b }) => {
+    const below = /[gjpqyç]/.test(text) ? BELOW : 0, above = /[^acegmnopqrsuvwxyzæøöäü.,:;!?…»«\-–—·]/.test(text) ? 1 : LOW;
+    const size = (b.y1 - b.y0) / (above + below);
+    return { size, base: b.y1 - below * size };
+  });
+  const size = middle(all.map(w => w.size)), base = middle(all.map(w => w.base));
+  return { size, base, top: base - size };
+}
+
 /** Join words into text; mark bold words, including consecutive ones, as *…*. */
 function boldText(ws: OcrWord[]): string {
   const out: string[] = [];
@@ -203,21 +222,49 @@ function rescueLeft(group: Unit[]): Unit[] {
 
 // Group lines into paragraphs: vertically adjacent, similar in size, overlapping, without a large gap.
 function groupUnits(units: Unit[]): Unit[][] {
-  units.sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
   const groups: Unit[][] = [];
-  for (const u of units) {
-    let target: Unit[] | null = null;
-    for (let i = groups.length - 1; i >= 0 && !target; i--) {
-      const last = groups[i][groups[i].length - 1];
-      const gap = u.bbox.y0 - last.bbox.y1;
-      const sameSize = Math.max(u.h, last.h) / Math.min(u.h, last.h) < 1.35;
-      const overlap = Math.min(u.bbox.x1, last.bbox.x1) - Math.max(u.bbox.x0, last.bbox.x0) > 0;
-      const near = gap > -0.5 * last.h && gap < 0.9 * Math.max(u.h, last.h);
-      if (sameSize && overlap && near && u.bbox.y0 > last.bbox.y0) target = groups[i];
-    }
+  for (const u of inReadingOrder(units)) {
+    const target = [...groups].reverse().find((g) => follows(u, g[g.length - 1]));
     if (target) target.push(u); else groups.push([u]);
   }
   return groups;
+}
+
+function follows(u: Unit, last: Unit): boolean {
+  if (u.bbox.y0 <= last.bbox.y0 || Math.min(u.bbox.x1, last.bbox.x1) <= Math.max(u.bbox.x0, last.bbox.x0)) return false;
+  // Lines are seldom quite level: their distance counts where one is above the other.
+  const beside = (a: Unit, b: Unit): Print => {
+    const ws = a.ws.filter((w) => w.bbox.x1 > b.bbox.x0 && w.bbox.x0 < b.bbox.x1);
+    return printOf(ws.length ? ws : a.ws);
+  };
+  const a = printOf(last.ws).size, b = printOf(u.ws).size, size = Math.max(a, b), gap = beside(u, last).top - beside(last, u).base;
+  return size / Math.min(a, b) < 1.35 && gap > -0.5 * size && gap < NEXT_LINE * size;
+}
+
+// From top to bottom, and from left to right what stands beside each other: its boxes seldom begin
+// at exactly the same height.
+function inReadingOrder(units: Unit[]): Unit[] {
+  const middle = ({ bbox: b }: Unit): number => (b.y0 + b.y1) / 2, rows: Unit[][] = [];
+  for (const u of [...units].sort((a, b) => middle(a) - middle(b))) {
+    const row = rows.at(-1);
+    // Its first line decides, so that a row cannot grow down the page.
+    if (row && middle(u) < row[0].bbox.y1 && middle(row[0]) > u.bbox.y0 && row.every((v) => v.bbox.x1 <= u.bbox.x0 || v.bbox.x0 >= u.bbox.x1)) row.push(u);
+    else rows.push([u]);
+  }
+  return rows.flatMap((row) => joinNames(row.sort((a, b) => a.bbox.x0 - b.bbox.x0)));
+}
+
+// In a play, what somebody says can stand far to the right of the name (“Kongen:     Væk mig”), but
+// it is still one line.
+function joinNames(row: Unit[]): Unit[] {
+  const out: Unit[] = [];
+  for (const u of row) {
+    const name = out.at(-1), h = name && Math.max(name.h, u.h);
+    if (name && h && name.ws.length === 1 && /^\p{L}{2,}:$/u.test(name.ws[0].text) && u.bbox.x0 - name.bbox.x1 < 5 * h)
+      out[out.length - 1] = finishUnit({ ...u, ws: [...name.ws, ...u.ws], extra: [...name.extra, ...u.extra], pre: name.pre });
+    else out.push(u);
+  }
+  return out;
 }
 
 // Clean up OCR text. Line breaks within a paragraph become spaces.
