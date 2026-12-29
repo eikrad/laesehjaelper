@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 # Jobs run in parallel: static checks and unit tests in one job, the end-to-end tests split
-# across three machines (text recognition keeps every CPU busy, so more machines help more
+# across eight machines (text recognition keeps every CPU busy, so more machines help more
 # than more workers). The "test" job, required for merging, then merges coverage and builds.
 jobs:
   checks:
@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,8 +60,8 @@ jobs:
       - run: npm ci
       - name: Browser for end-to-end tests
         run: npx playwright install --with-deps chromium
-      - name: End-to-end tests, part ${{ matrix.shard }} of 3 (with coverage)
-        run: npm run coverage:e2e -- --shard=${{ matrix.shard }}/3
+      - name: End-to-end tests, part ${{ matrix.shard }} of 8 (with coverage)
+        run: npm run coverage:e2e -- --shard=${{ matrix.shard }}/8
       - name: End-to-end coverage data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
