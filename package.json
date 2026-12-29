@@ -32,13 +32,13 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "dictionary-da": "^6.0.0",
     "fake-indexeddb": "^6.2.9",
-    "monocart-coverage-reports": "^3.3.2",
+    "monocart-coverage-reports": "^3.3.3",
     "typescript": "^7.1.2",
     "vitest": "^5.0.5",
     "vitest-monocart-coverage": "^5.0.0"
