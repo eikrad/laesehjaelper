@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { fresh, goShelf, openBookOptions, openRecognisedBook, readBook, seedBooks, setUiLanguage, storedPages } from "./helpers";
+import { chooseNewBookLanguage, fresh, goShelf, openBookOptions, openRecognisedBook, readBook, seedBooks, setUiLanguage, storedPages } from "./helpers";
 
 for (const [language, original, text, word, syllables, speechLanguage] of [
   ["da", "en", "Hunden sover.", "Hunden", ["Hun", "den"], "da-DK"],
@@ -107,7 +107,7 @@ test.describe("The book language on the start screen", () => {
     await openRecognisedBook(page, ["side-da.jpg"]);
     const before = await storedPages(page);
     await goShelf(page);
-    await page.click('#langStart button[data-v="de"]');
+    await chooseNewBookLanguage(page, "de");
     await expect(page.locator('#langStart button[data-v="de"]')).toHaveClass(/\bon\b/);
     await page.locator(".book").click();
     await expect(page.locator("#reader .w").first()).toBeVisible({ timeout: 3000 });   // Not recognised again.

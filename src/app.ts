@@ -418,7 +418,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
     for (const [id, key] of CHOICES) {
       // Book settings show the open book's own language; the start screen the language of new books.
       const value = id === "langSet" && book && !book.demo ? bookLanguage(book, pages, S.lang) : S[key];
-      $(id).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === value));
+      $(id).querySelectorAll("button").forEach(b => { const on = b.dataset.v === value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
     }
     showTrial();
     // Screen readers say how the adult entry opens, as long as it needs a hold (#203).
@@ -979,6 +979,16 @@ const Lib = { detectFrame, warpPage, orderCorners };
   for (const event of ["focus", "pageshow"]) window.addEventListener(event, comeBack);
   document.addEventListener("close", () => { returnCheck.free(); }, true);
 
+  /** The start screen with books or without: the sample and the book language each move to their other place (#211). */
+  function arrangeStart(filled: boolean) {
+    const sample = $("demoBtn");
+    $("shelf").hidden = !filled;
+    $("start").classList.toggle("has-books", filled);
+    sample.className = filled ? "linkbtn" : "cta";
+    if (filled) $("startMoreTitle").after(sample); else $("startActions").prepend(sample);
+    $(filled ? "newBookLanguage" : "startLanguage").append($("langStart"));
+    if (!filled) $<HTMLDialogElement>("newBookDialog").close();   // The last book was deleted in another tab.
+  }
   let shelfDrawn = 0;
   async function renderShelf() {
     const drawing = ++shelfDrawn;
@@ -989,14 +999,10 @@ const Lib = { detectFrame, warpPage, orderCorners };
     if (drawing !== shelfDrawn) return;   // It is being drawn again with newer books.
     const books = shown.map(b => b.book as Book), unsavedIds = shown.filter(b => b.state).map(b => b.book.id);
     books.sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    $("shelf").hidden = !books.length;
-    $("start").classList.toggle("has-books", books.length > 0);
-    const photoLabel = $("drop").querySelector<HTMLElement>("[data-t]")!;
-    photoLabel.dataset.t = books.length ? "newBook" : "dropMain";
-    photoLabel.textContent = t(photoLabel.dataset.t);
+    if ($("shelf").hidden !== !books.length) arrangeStart(books.length > 0);
     // Every save draws the covers again: the one with the focus keeps it.
-    const box = $("books"), focused = document.activeElement?.closest<HTMLElement>(".book")?.dataset.id;
-    box.innerHTML = "";
+    const focused = document.activeElement?.closest<HTMLElement>(".book")?.dataset.id;
+    for (const old of $("books").querySelectorAll(".book")) old.remove();
     for (const b of books) {
       const el = document.createElement("button");
       el.className = "book"; el.dataset.id = b.id;
@@ -1009,7 +1015,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
       if (position !== null) cover.innerHTML = `<span class="progress" aria-hidden="true"><span style="width: ${position * 100}%;"></span></span>`;
       el.querySelector("b")!.textContent = b.title || t("untitled");
       el.onclick = () => show(nav.go({ to: "book", bookId: b.id }));
-      box.append(el);
+      $("newBookBtn").before(el);
       if (b.id === focused) el.focus({ preventScroll: true });
     }
   }
@@ -3122,9 +3128,18 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   const startWithPhotos = (e: Event) => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
   $in("camera").onchange = startWithPhotos;
   $in("file").onchange = startWithPhotos;
-  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
-  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
+  // With books, the last tile on the shelf asks for the language and where the photos come from (#211).
+  const newBookDialog = $<HTMLDialogElement>("newBookDialog"), newBookBtn = $("newBookBtn");
+  $("newBookCamera").hidden = !camera;
+  newBookBtn.onclick = () => { newBookDialog.showModal(); $(camera ? "newBookCamera" : "newBookSaved").focus(); };
+  // The device opens its camera or photos only within the tap itself.
+  $("newBookCamera").onclick = () => { newBookDialog.close(); $("camera").click(); };
+  $("newBookSaved").onclick = () => { newBookDialog.close(); $("file").click(); };
+  for (const target of [drop, newBookBtn]) {
+    ["dragenter", "dragover"].forEach(t => target.addEventListener(t, e => { e.preventDefault(); target.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(t => target.addEventListener(t, e => { e.preventDefault(); target.classList.remove("over"); }));
+    target.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
+  }
   document.addEventListener("paste", e => {
     const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
     if (!images.length || outdated.open) return;

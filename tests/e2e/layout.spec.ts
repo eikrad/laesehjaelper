@@ -305,9 +305,6 @@ test("The camera and saved photos are separate choices, named in words, with lar
   await expect.poll(() => smallControls(page, 44, "#start")).toEqual([]);
 
   await seedBooks(page, [{ id: "camera", title: "Camera book", texts: ["A self-made page."] }]);
-  await expectChoice(page.getByRole("button", { name: "New book", exact: true }), "New book");
-  await expectChoice(saved, "Choose saved photos next to New book");
-  expect(await sidewaysScroll(page)).toBe(0);
   await page.locator(".book").click();
   await openWorkshop(page);
   await page.getByRole("button", { name: "Add pages", exact: true }).click();
@@ -322,22 +319,52 @@ test("The camera and saved photos are separate choices, named in words, with lar
   await expect(dialog).toBeHidden();
 });
 
-test("Stored books come first, with large covers and a secondary new-book action", async ({ page }) => {
-  await seedBooks(page, Array.from({ length: 6 }, (_, i) => ({ id: `shelf-${i}`, title: i === 5 ? "Enmegetlangselvskrevetprøvebogstiteludenmellemrum" : `Prøvebog ${i + 1}`, texts: ["En selvskrevet prøveside."] })));
-  await expect(page.locator("#shelf")).toBeVisible();
-  const shelf = (await page.locator("#shelf").boundingBox())!, photo = (await page.locator("#drop").boundingBox())!;
-  expect(shelf.y + shelf.height, "books come before creating another book").toBeLessThanOrEqual(photo.y);
-  await expect(page.locator("#drop")).toContainText("Ny bog");
-  const covers = await page.locator(".book").evaluateAll(books => books.map(b => { const r = b.getBoundingClientRect(); return { width: r.width, height: r.height, y: r.y }; }));
-  for (const b of covers) { expect(b.width).toBeGreaterThanOrEqual(48); expect(b.height).toBeGreaterThanOrEqual(48); }
-  const columns = covers.filter(b => Math.abs(b.y - covers[0].y) < 1).length;
-  if (page.viewportSize()!.width < 600) expect(columns).toBe(2);
-  if (page.viewportSize()!.width >= 840) expect(columns).toBeGreaterThan(2);
-  expect(await sidewaysScroll(page)).toBe(0);
-  await expect(page.locator("#demoBtn")).toBeVisible();
-  await expect(page.locator("#importBtn")).toBeVisible();
+test("Stored books come first with large covers, then the new-book tile and the adult's row", async ({ page }) => {
+  const viewport = page.viewportSize()!;
+  await seedBooks(page, Array.from({ length: 6 }, (_, i) => ({ id: `shelf-${i}`, title: i === 5 ? "Enmegetlangselvskrevetprøvebogstiteludenmellemrum" : `Prøvebog ${i + 1}`, texts: ["En selvskrevet prøveside.", "En side til."], lastPage: i % 2 })));
   await page.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: () => Promise.resolve() })));
   await expect(page.locator("#installBtn")).toBeVisible();
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    await expect(page.locator("#books > button")).toHaveCount(7);
+    const covers = await page.locator("#books .cover").evaluateAll(all => all.map(c => { const r = c.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
+    const tile = covers.at(-1)!, last = covers.at(-2)!;
+    for (const c of covers) { expect(c.width).toBeGreaterThanOrEqual(120); expect(Math.abs(c.width - tile.width), "the tile is as large as a cover").toBeLessThan(1); expect(Math.abs(c.height - tile.height)).toBeLessThan(1); }
+    expect(tile.y > last.y || (Math.abs(tile.y - last.y) < 1 && tile.x > last.x), "the tile comes after the last book").toBe(true);
+    const columns = covers.filter(c => Math.abs(c.y - covers[0].y) < 1).length;
+    if (viewport.width < 600) expect(columns).toBe(2); else expect(columns).toBeGreaterThan(2);
+    // The bar lies on the cover, with the cover showing around it.
+    const bar = (await page.locator(".progress").first().boundingBox())!;
+    expect(bar.height).toBeGreaterThanOrEqual(8); expect(bar.height, "slim").toBeLessThanOrEqual(12);
+    expect(bar.x).toBeGreaterThan(covers[0].x); expect(bar.x + bar.width).toBeLessThan(covers[0].x + covers[0].width);
+    expect(bar.y + bar.height).toBeLessThan(covers[0].y + covers[0].height);
+    const shelf = (await page.locator("#shelf").boundingBox())!, row = (await page.locator(".start-more").boundingBox())!;
+    expect(shelf.y + shelf.height, "the adult's actions are below the shelf").toBeLessThanOrEqual(row.y);
+    for (const id of ["#demoBtn", "#startHelpBtn", "#uiLang", "#importBtn", "#installBtn", ".foot summary"]) {
+      const b = (await page.locator(id).boundingBox())!;
+      expect(b.y, `${id} is in the row`).toBeGreaterThanOrEqual(row.y);
+      expect(b.x + b.width, `${id} ends on screen`).toBeLessThanOrEqual(viewport.width);
+    }
+    expect(await sidewaysScroll(page)).toBe(0);
+    await expect.poll(() => smallControls(page, 44, "#start")).toEqual([]);
+  }
+});
+
+test("The new-book dialog fits every screen in all interface languages", async ({ page }) => {
+  const viewport = page.viewportSize()!;
+  await seedBooks(page, [{ id: "shelf", title: "Prøvebog", texts: ["En selvskrevet prøveside."] }]);
+  for (const lang of ["da", "de", "en"]) {
+    await setUiLanguage(page, lang);
+    await page.click("#newBookBtn");
+    const dialog = page.locator("#newBookDialog"), frame = (await dialog.boundingBox())!;
+    expect(frame.x).toBeGreaterThanOrEqual(0); expect(frame.x + frame.width).toBeLessThanOrEqual(viewport.width);
+    expect(frame.y).toBeGreaterThanOrEqual(0); expect(frame.y + frame.height).toBeLessThanOrEqual(viewport.height);
+    expect(await dialog.evaluate(el => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]), "nothing in it has to be scrolled").toEqual([0, 0]);
+    await expect.poll(() => smallControls(page, 44, "#newBookDialog")).toEqual([]);
+    const focused = page.locator("#newBookCamera");
+    await expect(focused).toBeFocused();
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("Reading has one quiet editing entry in every language and fits the screen", async ({ page }) => {
