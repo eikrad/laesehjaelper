@@ -12,7 +12,7 @@ import { boxLineHeight, boxSpacing, DEFAULT_LH, DEFAULT_LS, wordSpacing, WORD_BA
 import { marksSyllables, silben } from "./silben";
 import { swipeDirection } from "./swipe";
 import { turn } from "./pageturn";
-import { resumePage } from "./bookshelf";
+import { bookPosition, resumePage } from "./bookshelf";
 import { action, type BookRow, type Detail, type Row, same } from "./bookchange";
 import * as bookStorage from "./bookstorage";
 import { createSessions, type Opened, type Refusal, type Session } from "./sessions";
@@ -994,18 +994,23 @@ const Lib = { detectFrame, warpPage, orderCorners };
     const photoLabel = $("drop").querySelector<HTMLElement>("[data-t]")!;
     photoLabel.dataset.t = books.length ? "newBook" : "dropMain";
     photoLabel.textContent = t(photoLabel.dataset.t);
-    const box = $("books"); box.innerHTML = "";
+    // Every save draws the covers again: the one with the focus keeps it.
+    const box = $("books"), focused = document.activeElement?.closest<HTMLElement>(".book")?.dataset.id;
+    box.innerHTML = "";
     for (const b of books) {
       const el = document.createElement("button");
-      el.className = "book";
-      const n = (b.pageIds || []).length;
-      const title = b.title || t("untitled");
-      el.innerHTML = `<div class="cover"></div><b></b><span>${n === 1 ? t("page1") : t("pagesN", { n })}</span><span class="resume">${n ? t("continuePage", { a: resumePage(b.lastPage, n) + 1, b: n }) : ""}</span>`;
-      if (unsavedIds.includes(b.id)) el.insertAdjacentHTML("beforeend", `<span class="unsaved">${t("notSaved")}</span>`);
-      if (b.cover) el.querySelector<HTMLElement>(".cover")!.style.backgroundImage = `url(${b.cover})`;
-      el.querySelector("b")!.textContent = title;
+      el.className = "book"; el.dataset.id = b.id;
+      const n = (b.pageIds || []).length, position = bookPosition(b.lastPage, n);
+      // Children see the cover, the bar and the title; the pages in words are for screen readers (#211).
+      el.innerHTML = `<span class="cover"></span><b></b> <span class="sr-only">${n === 1 ? t("page1") : t("pagesN", { n })}</span> <span class="sr-only resume">${n ? t("continuePage", { a: resumePage(b.lastPage, n) + 1, b: n }) : ""}</span>`;
+      if (unsavedIds.includes(b.id)) el.insertAdjacentHTML("beforeend", ` <span class="unsaved">${t("notSaved")}</span>`);
+      const cover = el.querySelector<HTMLElement>(".cover")!;
+      if (b.cover) cover.style.backgroundImage = `url(${b.cover})`;
+      if (position !== null) cover.innerHTML = `<span class="progress" aria-hidden="true"><span style="width: ${position * 100}%;"></span></span>`;
+      el.querySelector("b")!.textContent = b.title || t("untitled");
       el.onclick = () => show(nav.go({ to: "book", bookId: b.id }));
       box.append(el);
+      if (b.id === focused) el.focus({ preventScroll: true });
     }
   }
 

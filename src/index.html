@@ -126,10 +126,13 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 .books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 @media (min-width: 600px) { .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
 @media (min-width: 840px) { .wrap:has(> #start.has-books:not([hidden])) { max-width: 1160px; } }
-.book { border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
-.book .cover { aspect-ratio: 3 / 4; border-radius: 10px; background: #fff center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
+.book { position: relative; border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.book .cover { position: relative; display: block; aspect-ratio: 3 / 4; border-radius: 10px; background: #fff center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
 .book b { display: block; margin-top: 8px; font-size: 16px; line-height: 1.3; }
-.book span { display: block; font-size: 14px; color: var(--muted); }
+/* Where the book opens (#211). The white rim and the grey line show a full bar on a dark cover too. */
+.progress { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 10px; padding: 2px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--muted); }
+.progress > * { display: block; height: 100%; border-radius: 99px; background: var(--blue); }
+.book .unsaved { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px currentColor; font-size: 14px; }
 .bookbar { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
 /* The workshop's one header row (#206): back to reading, the book title and the book menu. The title
    shows it can be edited: an underline and a pencil, which also puts the cursor in it. */

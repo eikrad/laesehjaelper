@@ -421,6 +421,7 @@ test("A correction confirmed at once is saved with its check, and Back leads to 
   await expect(page).toHaveURL(/#shelf$/);
   await expect.poll(async () => (await storedPages(page)).map(p => [p.text === "Rettet og godkendt.", !!p.checked])).toEqual([[true, true], [false, false]]);
   await expect(page.locator(".book .resume"), "the book reopens where checking stopped").toHaveText("Fortsæt på side 2 af 2");
+  await expect(page.locator(".book .progress > *"), "its bar says the same (#211)").toHaveAttribute("style", "width: 100%;");
   await page.reload();
   await page.locator(".book").click();
   await expect(page).toHaveURL(/#read\/recognised\/recognised-1$/);
