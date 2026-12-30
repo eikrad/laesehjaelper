@@ -2011,7 +2011,7 @@ const Lib = { detectFrame, warpPage, orderCorners };
   });
   $("reader").addEventListener("pointercancel", () => { swipe = null; });
   document.addEventListener("keydown", e => {
-    if (outdated.open) return;   // There is no page to turn.
+    if (outdated.open || $("app").hidden) return;   // There is no page to turn: the book read last is still in memory.
     if (e.key === "Escape" && settingsOpen()) { showSettings(false); return; }
     if (e.key === "Escape" && !$("together").hidden) { closeTogether(); return; }
     // Keys in a dialog, a text field or a menu do not turn the page.
