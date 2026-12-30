@@ -174,7 +174,7 @@ test("The language chosen for a new book is used for its first photo, stays chos
   await expect(dialog(page).getByRole("button", { name: "Tysk" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("A new book can be started with the keyboard, and Escape or Back leads to the shelf", async ({ page }) => {
+test("A new book can be started with the keyboard, and Escape leads back to the tile", async ({ page }) => {
   await seedBooks(page, [FOUR[0]]);
   await cover(page, "Ulæst").focus();
   await page.keyboard.press("Tab");
@@ -187,11 +187,56 @@ test("A new book can be started with the keyboard, and Escape or Back leads to t
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
   await expect(tile(page)).toBeFocused();
+});
+
+test("Forward to a book closes the dialog of the shelf", async ({ page }) => {
+  await seedBooks(page, [FOUR[0]]);
   await cover(page, "Ulæst").click(); await page.click("#homeBtn");
   await tile(page).click();
   await page.goForward();
   await expect(page.locator("#app")).toBeVisible();
   await expect(dialog(page), "a dialog of the shelf does not stay open over a book").toBeHidden();
+});
+
+test("While a tapped book is still opening, the tile starts nothing over it", async ({ page }) => {
+  await seedBooks(page, FOUR);
+  const release = await holdStorage(page); await release.active();
+  await cover(page, "Halvvejs").click();
+  await tile(page).click();
+  await expect(dialog(page)).toBeHidden();
+  await release();
+  await expect(page.locator("#count")).toHaveText("2 / 3");
+  await page.click("#homeBtn");
+  await tile(page).click();
+  await expect(dialog(page), "back on the shelf it works again").toBeVisible();
+});
+
+test("Photos chosen for a new book do not replace a book opened meanwhile", async ({ page }) => {
+  await seedBooks(page, [FOUR[1]]);
+  await cover(page, "Halvvejs").click(); await page.click("#homeBtn");
+  const late = await choose(page, "#newBookSaved");
+  await page.goForward();
+  await expect(page.locator("#count")).toHaveText("2 / 3");
+  await late.setFiles(fixture("side-da.jpg"));
+  await expect(page.locator("#crop")).toBeHidden();
+  await expect(page.locator("#readingTitle")).toHaveText("Halvvejs");
+  await expect(page).toHaveURL(/#read\/half/);
+  await page.click("#homeBtn");
+  const photos = await choose(page, "#newBookSaved");
+  await photos.setFiles(fixture("side-da.jpg"));
+  await expect(page.locator("#crop"), "from the shelf they start a new book").toBeVisible();
+});
+
+test.describe("With a slow connection", () => {
+  test.use({ serviceWorkers: "block" });   // It would have the sample already.
+  test("A photo can be taken while the sample is slow to open", async ({ page }) => {
+    await page.route("**/sample/*.json", () => { /* Never answered. */ });
+    await page.reload();
+    await page.click("#demoBtn");
+    const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.click("#drop")]);
+    await camera.setFiles(fixture("side-da.jpg"));
+    await expect(page.locator("#crop")).toBeVisible();
+  });
 });
 
 test("Something saved in the background does not disturb the open dialog", async ({ page }) => {
@@ -202,10 +247,12 @@ test("Something saved in the background does not disturb the open dialog", async
   await page.evaluate(() => { location.hash = "#shelf"; });
   const before = await cover(page, "Sidste").elementHandle();
   await tile(page).click();
+  const language = dialog(page).getByRole("button", { name: "Tysk" });
+  await language.focus();   // The language is what moves between the two states of the shelf.
   await release(); await allSaved(page);
   await expect.poll(() => before!.evaluate(el => el.isConnected), "the shelf has been drawn again").toBe(false);
   await expect(dialog(page)).toBeVisible();
-  await expect(page.locator("#newBookCamera")).toBeFocused();
+  await expect(language).toBeFocused();
 });
 
 test("A photo dropped on the tile starts a new book", async ({ page }) => {
@@ -262,6 +309,7 @@ test("The adult's actions sit in a quiet row below the covers, and each one work
 });
 
 test("Deleting the last book brings back the introduction as it was", async ({ page }) => {
+  await page.route("**/tesseract.min.js", route => route.fulfill({ contentType: "text/javascript", body: "window.Tesseract = { createWorker: () => new Promise(() => {}) };" }));
   const start = () => page.locator("#start .hero").evaluate(el => el.outerHTML.replace(/>\s+</g, "><"));
   await expect(page.locator("#demoBtn")).toBeVisible();
   const before = await start();
@@ -276,4 +324,12 @@ test("Deleting the last book brings back the introduction as it was", async ({ p
   await expect(page.locator("#langStart")).toBeVisible();
   await expect(page.locator("#startHelpBtn")).toBeHidden();
   await expect(page.locator("#drop strong")).toHaveText("Fotografér en side");
+  // The next first book finds the introduction closed again.
+  await page.setInputFiles("#file", fixture("side-da.jpg"));
+  await expect(page.locator("#cropMsg")).not.toContainText("…");
+  await page.click("#cropWhole");
+  await goShelf(page);
+  await expect(tile(page)).toBeVisible();
+  await expect(page.locator("#startExample")).toBeHidden();
+  await expect(page.locator("#startHelpBtn")).toHaveAttribute("aria-expanded", "false");
 });

@@ -350,6 +350,21 @@ test("Stored books come first with large covers, then the new-book tile and the 
   }
 });
 
+test("\"Not saved\" stays on its cover beside a book with a long title", async ({ page }) => {
+  await seedBooks(page, [{ id: "short", title: "Kort", texts: ["En."] }, { id: "long", title: "Enmegetlangselvskrevetprøvebogstiteludenmellemrum", texts: ["En."] }]);
+  await page.locator(".book", { hasText: "Kort" }).click(); await openWorkshop(page);
+  await failWrites(page, "books");
+  await page.fill("#bookTitle", "Kort nu");
+  await goShelf(page);
+  const book = page.locator(".book", { hasText: "Kort nu" });
+  await expect(book.locator(".unsaved")).toBeVisible();
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const badge = await box(book.locator(".unsaved")), cover = await box(book.locator(".cover")), other = await box(page.locator(".book", { hasText: "Enmeget" }).locator(".cover"));
+  expect(cover.y, "covers of one row start at the same height").toBeCloseTo(other.y, 0);
+  expect(badge.y - cover.y).toBeCloseTo(8, 0);
+  expect(badge.x + badge.width).toBeLessThanOrEqual(cover.x + cover.width);
+});
+
 test("The new-book dialog fits every screen in all interface languages", async ({ page }) => {
   const viewport = page.viewportSize()!;
   await seedBooks(page, [{ id: "shelf", title: "Prøvebog", texts: ["En selvskrevet prøveside."] }]);

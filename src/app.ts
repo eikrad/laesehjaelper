@@ -987,7 +987,9 @@ const Lib = { detectFrame, warpPage, orderCorners };
     sample.className = filled ? "linkbtn" : "cta";
     if (filled) $("startMoreTitle").after(sample); else $("startActions").prepend(sample);
     $(filled ? "newBookLanguage" : "startLanguage").append($("langStart"));
-    if (!filled) $<HTMLDialogElement>("newBookDialog").close();   // The last book was deleted in another tab.
+    if (filled) return;
+    $<HTMLDialogElement>("newBookDialog").close();   // The last book was deleted in another tab.
+    $("start").classList.remove("show-intro"); $("startHelpBtn").setAttribute("aria-expanded", "false");
   }
   let shelfDrawn = 0;
   async function renderShelf() {
@@ -2989,6 +2991,10 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     window.scrollTo(0, 0);
     wake.keepOn(true);
   }
+  /** The navigation that led to the shelf or to the sample: only from there do photos start a new book. */
+  let startTicket = -1;
+  /** Not while a book is open or being opened: the new one would take its place in the history (#211). */
+  const canStartBook = () => nav.isCurrent(startTicket);
   /** Show where a move, a link or a Back step leads (src/navigation.ts). A book already at hand saves a lookup. */
   async function show(route: Route) {
     // A blocked Back step leaves the ticket unchanged; an actual move stops preparation immediately,
@@ -2999,6 +3005,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     // From the shelf, a book being deleted is not opened again, whether it is still at hand or not.
     const opened = route.to === "load" ? route.bookId : route.to === "open" && $("app").hidden ? book?.id : undefined;
     if (isDeleting(opened)) { showShelf(); return; }
+    if (route.to === "sample" || (route.to === "open" && book?.demo)) startTicket = nav.current();
     if (route.to === "open") {
       if (route.pageId) cur = pages.findIndex(pg => pg.id === route.pageId);
       showView(route.view); render(); returnCheck.back(); return;
@@ -3028,7 +3035,7 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
     const leaving = !$("app").hidden;
     leaveView(); outdated.hide();
     $("shelfUiLanguage").append($("uiLang"));
-    $("start").hidden = false;
+    $("start").hidden = false; startTicket = nav.current();
     writeLocation({ view: "shelf" }, false);
     if (leaving) saveLeaving();
     renderShelf(); window.scrollTo(0, 0);
@@ -3122,28 +3129,31 @@ ${colors ? `.s1::after { border-color: ${c1}; }` : ""}` : ""}
   // "Photograph a page" opens the camera; saved photos, several at once, are their own choice (#270).
   // Laptops ignore `capture`: there the photo action opens the saved photos, several at once.
   const drop = $("drop");
-  drop.onclick = () => $(camera ? "camera" : "file").click();
+  // The device opens its camera or photos only within the tap itself. A tap while a book is opening asks for
+  // none, so that no photo is taken in vain; photos that still come late, over an open book, are left out.
+  const askPhotos = (input: "camera" | "file") => { if (canStartBook()) $(input).click(); };
+  const startBook = (files: File[]) => { if (canStartBook()) { newBook(); addFiles(files); } };
+  drop.onclick = () => askPhotos(camera ? "camera" : "file");
   $("savedPhotosBtn").hidden = !camera;
-  $("savedPhotosBtn").onclick = () => $("file").click();
-  const startWithPhotos = (e: Event) => { const inp = e.target as HTMLInputElement; newBook(); addFiles(inp.files ? [...inp.files] : null); inp.value = ""; };
+  $("savedPhotosBtn").onclick = () => askPhotos("file");
+  const startWithPhotos = (e: Event) => { const inp = e.target as HTMLInputElement; startBook([...(inp.files ?? [])]); inp.value = ""; };
   $in("camera").onchange = startWithPhotos;
   $in("file").onchange = startWithPhotos;
   // With books, the last tile on the shelf asks for the language and where the photos come from (#211).
   const newBookDialog = $<HTMLDialogElement>("newBookDialog"), newBookBtn = $("newBookBtn");
   $("newBookCamera").hidden = !camera;
-  newBookBtn.onclick = () => { newBookDialog.showModal(); $(camera ? "newBookCamera" : "newBookSaved").focus(); };
-  // The device opens its camera or photos only within the tap itself.
-  $("newBookCamera").onclick = () => { newBookDialog.close(); $("camera").click(); };
-  $("newBookSaved").onclick = () => { newBookDialog.close(); $("file").click(); };
+  newBookBtn.onclick = () => { if (!canStartBook()) return; newBookDialog.showModal(); $(camera ? "newBookCamera" : "newBookSaved").focus(); };
+  $("newBookCamera").onclick = () => { newBookDialog.close(); askPhotos("camera"); };
+  $("newBookSaved").onclick = () => { newBookDialog.close(); askPhotos("file"); };
   for (const target of [drop, newBookBtn]) {
     ["dragenter", "dragover"].forEach(t => target.addEventListener(t, e => { e.preventDefault(); target.classList.add("over"); }));
     ["dragleave", "drop"].forEach(t => target.addEventListener(t, e => { e.preventDefault(); target.classList.remove("over"); }));
-    target.addEventListener("drop", e => { newBook(); addFiles(e.dataTransfer?.files ?? null); });
+    target.addEventListener("drop", e => startBook([...(e.dataTransfer?.files ?? [])]));
   }
   document.addEventListener("paste", e => {
     const images = [...(e.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
     if (!images.length || outdated.open) return;
-    if ($("app").hidden || book?.demo) newBook();
+    if ($("app").hidden || book?.demo) { startBook(images); return; }
     whenCurrent(() => { addFiles(images); }, false);
   });
 

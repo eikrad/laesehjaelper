@@ -121,7 +121,7 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 /* Bookshelf */
 .shelf { margin: 20px 0 0; }
 .shelf h2 { font-size: 20px; margin: 0 0 14px; }
-.books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+.books { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 @media (min-width: 600px) { .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
 @media (min-width: 840px) { .wrap:has(> #start.has-books:not([hidden])) { max-width: 1160px; } }
 .books > button { position: relative; border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
