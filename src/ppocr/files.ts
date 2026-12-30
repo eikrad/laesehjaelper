@@ -1,4 +1,4 @@
-// The files of the optional text recognition: fetched from the app's own address the first time they
+// The files of the new text recognition: fetched from the app's own address the first time they
 // are needed, checked against their SHA-256, and kept for use offline.
 //
 // They have a cache of their own, apart from the app's (src/sw.ts), so 25 MB for a trial can never

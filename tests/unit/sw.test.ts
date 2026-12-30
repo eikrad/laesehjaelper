@@ -73,7 +73,7 @@ it("Keeps the previous cache when refreshing an update fails", async () => {
   expect(await w.caches.keys()).toContain("laesehjaelper-old");
 });
 
-it("Leaves the optional text recognition alone: an update neither waits for its files nor touches its cache", async () => {
+it("Leaves the new text recognition alone: an update neither waits for its files nor touches its cache", async () => {
   const w = await worker(), own = await w.caches.open("ppocr:/");
   await own.put("ppocr/runtime-1.wasm", new Response("kept"));
   // Stored there by nobody today, but a request that got into the app's own cache must not be refreshed either.

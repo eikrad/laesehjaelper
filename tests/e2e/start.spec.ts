@@ -11,7 +11,7 @@ test("Books show where reading stopped and reopen on that page", async ({ page }
     ["en", "New book", "Continue on page 2 of 3"],
   ]) {
     await setUiLanguage(page, lang);
-    await expect(page.locator("#drop")).toContainText(action);
+    await expect(page.locator("#newBookBtn")).toHaveText(action);
     await expect(page.locator(".book")).toContainText(progress);
   }
   await page.locator(".book").click();

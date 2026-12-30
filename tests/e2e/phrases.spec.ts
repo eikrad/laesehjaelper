@@ -1,6 +1,8 @@
 import { test, expect } from "./fixtures";
 import { pageAction, bookAction, fresh, openWorkshop, seedBooks, toggleReadingSetup } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test("an adult marks phrases and the child shows or hides them without changing the words", async ({ page }) => {
   await fresh(page);
   await seedBooks(page, [{ id: "phrases", title: "Prøvebog", texts: ["En lille mus bor her. Solen skinner."] }]);

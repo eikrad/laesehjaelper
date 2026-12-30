@@ -171,6 +171,13 @@ export async function goShelf(page: Page) {
   await page.click("#homeBtn");
 }
 
+/** With books on the shelf, the language of new books is chosen where one is started (#211). */
+export async function chooseNewBookLanguage(page: Page, language: "da" | "de" | "en") {
+  await page.click("#newBookBtn");
+  await page.click(`#newBookDialog #langStart button[data-v="${language}"]`);
+  await page.locator("#newBookDialog .close").click();
+}
+
 /** Load photos through the main button and confirm each one in the crop dialog. */
 export async function addPhotos(page: Page, files: string[], input = "#file") {
   await page.setInputFiles(input, files.map(fixture));

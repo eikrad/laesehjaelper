@@ -4,7 +4,9 @@ import { SAMPLE_TEXT } from "../../src/sample";
 import { expect, test } from "./fixtures";
 import { addPhotos, bookAction, checkText, expectMeadowUnderText, fixture, fresh, leaveNewPages, openReadingSetup, openRecognisedBook, pageAction, setUiLanguage, storedPages, waitForEditor, waitForText } from "./helpers";
 
-// The optional text recognition (PP-OCR, #307), with the real worker and models.
+test.use({ recognition: "standard" });
+
+// The new text recognition (PP-OCR, #307), with the real worker and models.
 const trial = (page: Page, v: "an" | "aus") => page.locator(`#trialSet button[data-v="${v}"]`);
 const switchTo = (page: Page, v: "an" | "aus") => trial(page, v).evaluate(b => (b as HTMLElement).click());
 /** What the page fetched for either recognition. */
@@ -29,7 +31,25 @@ const storedParas = (page: Page) => page.evaluate(async () => {
 let seen: ReturnType<typeof requests>;
 test.beforeEach(async ({ page }) => { seen = requests(page); await fresh(page); });
 
-test("Off, as at the start, nothing of it is fetched and pages are read as before", async ({ page }) => {
+test("It is on from the start and reads the first page", async ({ page }) => {
+  await expect(trial(page, "an")).toHaveClass(/on/);
+  expect(seen.trial()).toEqual([]);   // Nothing is fetched before there is a page to read.
+  await addPhotos(page, ["side-da.jpg"]);
+  await waitForEditor(page);
+  expect(await text(page)).toContain("Pindsvinet"); expect(seen.trial()).toHaveLength(4); expect(seen.usual()).toEqual([]);
+});
+
+test("A browser that cannot run it reads pages with the older one and says nothing", async ({ page }) => {
+  await page.addInitScript(() => { WebAssembly.validate = () => false; });
+  await page.reload(); seen.clear();
+  await expect(trial(page, "aus")).toHaveClass(/on/);
+  await addPhotos(page, ["side-da.jpg"]);
+  await waitForEditor(page);
+  expect(await text(page)).toContain("Pindsvinet"); expect(seen.trial()).toEqual([]); await expect(page.locator("#notices")).toBeEmpty();
+});
+
+test("Off, nothing of it is fetched and pages are read with the older one", async ({ page }) => {
+  await switchTo(page, "aus");
   await expect(trial(page, "aus")).toHaveClass(/on/);
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await addPhotos(page, ["side-da.jpg"]);
@@ -185,8 +205,8 @@ for (const again of ["the page", "the whole book"]) test(`A page left over from 
   await expect.poll(async () => (await storedPages(page))[1].status).toBe("done");
 });
 
-test("The setting is a trial that belongs to the device, in every app language, and other tabs follow", async ({ page, context }) => {
-  const labels = { da: ["Ny tekstgenkendelse (forsøg)", "14 MB"], de: ["Neue Texterkennung (Versuch)", "14 MB"], en: ["New text recognition (trial)", "14 MB"] };
+test("The setting belongs to the device, in every app language, and other tabs follow", async ({ page, context }) => {
+  const labels = { da: ["Ny tekstgenkendelse", "14 MB"], de: ["Neue Texterkennung", "14 MB"], en: ["New text recognition", "14 MB"] };
   for (const [ui, [label, size]] of Object.entries(labels)) {
     await setUiLanguage(page, ui);
     await expect(page.locator("#trialSet").locator("xpath=..")).toContainText(label);

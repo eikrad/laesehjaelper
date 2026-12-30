@@ -89,16 +89,6 @@ test("A photo taken with the camera goes through cropping into a new book", asyn
   await expect(page.locator(".thumb")).toHaveCount(1);
 });
 
-test("A shelf with books offers the camera for a new book and saved photos next to it", async ({ page }) => {
-  await setUiLanguage(page, "en");
-  await seedBooks(page, [{ id: "kept", title: "Kept book", texts: ["A self-made page."] }]);
-  const [camera] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "New book", exact: true }).click()]);
-  expect(await camera.element().getAttribute("capture")).toBe("environment");
-  await camera.setFiles([]);
-  const [saved] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose saved photos", exact: true }).click()]);
-  expect(saved.isMultiple()).toBe(true);
-});
-
 test("App language and e-book import sit in a quieter, labelled place below the two choices", async ({ page }) => {
   await setUiLanguage(page, "en");
   const more = page.getByRole("region", { name: "Other options" });
@@ -117,7 +107,7 @@ test("A returning family sees its covers first, keeps its settings and continues
   await seedBooks(page, [{ id: "ours", title: "Our book", texts: ["The first page.", "The second page.", "The last page."], lastPage: 1 }]);
   // Covers lead; the introduction waits behind "How does it work?".
   await expect(page.locator(".book")).toContainText("Continue on page 2 of 3");
-  const cover = (await page.locator(".book").boundingBox())!, actions = (await page.locator(".start-actions").boundingBox())!;
+  const cover = (await page.locator(".book").boundingBox())!, actions = (await page.getByRole("region", { name: "Other options" }).boundingBox())!;
   expect(cover.y + cover.height).toBeLessThanOrEqual(actions.y);
   await expect(page.locator("#startExample")).toBeHidden();
   await expect(page.getByRole("button", { name: "Try a sample", exact: true })).toBeVisible();

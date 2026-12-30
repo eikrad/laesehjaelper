@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// The worker of the optional text recognition: loads the two PP-OCR models and reads pictures.
+// The worker of the new text recognition: loads the two PP-OCR models and reads pictures.
 // Kept thin on purpose, as it runs only in a browser; src/ppocr/client.ts starts, watches and ends it.
 //
 // "onnxruntime-web/wasm" is the plain CPU build. The default entry has a build for the graphics card,

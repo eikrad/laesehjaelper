@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { pageAction, checkText, chooseAddedPages, cropFrame, expectCropFrame, fixture, fresh, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storedPages, waitForText, waitForEditor, leaveNewPages } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test.use({ serviceWorkers: "block" });
 
 /** Hold OpenCV back, as on a slow tablet loading it for the first photo; returns a function that lets it load. */

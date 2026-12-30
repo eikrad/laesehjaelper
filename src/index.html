@@ -92,7 +92,7 @@ header.top { display: flex; align-items: center; justify-content: space-between;
   cursor: pointer; transition: background .15s;
 }
 .cta.alt { background: #fff; color: var(--ink); }
-.cta.over { outline: 3px dashed var(--ink); outline-offset: 4px; }
+.over { outline: 3px dashed var(--ink); outline-offset: 4px; }
 .cta .ic { width: 44px; height: 44px; border-radius: 12px; background: rgba(127,127,127,.14); display: grid; place-items: center; flex: none; }
 .cta .ic svg { width: 26px; height: 26px; }
 .cta strong { display: block; font-size: 19px; font-weight: 700; line-height: 1.25; }
@@ -102,34 +102,39 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 #savedPhotosBtn { grid-column: -2; justify-self: start; }
 .photo-sources .btn-ghost { min-height: 48px; }
 
-.startrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 18px 0 0; }
-.startrow .lbl, .more-row .lbl { font-size: 15px; color: var(--muted); margin-right: 8px; }
+.startrow { margin: 18px 0 0; }
+#langStart .lbl, .more-row .lbl { font-size: 15px; color: var(--muted); margin-right: 8px; }
 .linkbtn { background: none; border: 0; padding: 12px 0; min-height: 44px; color: var(--blue); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; text-align: left; }
 .privacy { margin: 14px 0 0; font-size: 16px; color: var(--muted); }
 /* Quieter options: app language, an existing e-book, installing. */
 .start-more { margin: 40px 0 0; padding: 20px 0 0; border-top: 1px solid var(--line); }
 .start-more h2 { font-size: 17px; margin: 0 0 10px; }
 .more-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#startHelpBtn { display: none; }
-/* With books the covers lead: compact actions, and the introduction only on demand. */
-#start.has-books #startHelpBtn { display: inline-block; }
-#start.has-books:not(.show-intro) .intro { display: none; }
-#start.has-books .intro { margin: 0 0 20px; }
-#start.has-books .hero { padding-top: 20px; }
-#start.has-books .start-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-#start.has-books .cta { width: auto; max-width: 100%; min-height: 48px; gap: 10px; padding: 8px 16px; color: var(--ink); background: #fff; border: 1.5px solid var(--line); }
-#start.has-books .cta .sub { display: none; }
-#start.has-books .cta strong { font-size: 17px; }
+/* With books the shelf is the child's (#211): covers, the "New book" tile and, below, the adult's actions in one row.
+   The introduction opens on demand, without its two first actions. */
+#start:not(.has-books) #startHelpBtn, #start.has-books:not(.show-intro) .hero, #start.has-books .start-actions { display: none; }
+#start.has-books .start-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; }
+#start.has-books .start-more > * { margin: 0; }
+#start.has-books .start-more h2 { flex-basis: 100%; }
+#start.has-books .linkbtn { font-size: 15px; }
+.linkbtn .ic, .linkbtn .sub { display: none; }
 /* Bookshelf */
 .shelf { margin: 20px 0 0; }
 .shelf h2 { font-size: 20px; margin: 0 0 14px; }
-.books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+.books { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 @media (min-width: 600px) { .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
 @media (min-width: 840px) { .wrap:has(> #start.has-books:not([hidden])) { max-width: 1160px; } }
-.book { border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
-.book .cover { aspect-ratio: 3 / 4; border-radius: 10px; background: #fff center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
-.book b { display: block; margin-top: 8px; font-size: 16px; line-height: 1.3; }
-.book span { display: block; font-size: 14px; color: var(--muted); }
+.books > button { position: relative; border: 0; background: none; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.books .cover { position: relative; display: block; aspect-ratio: 3 / 4; border-radius: 10px; background: #fff center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 6px 16px -10px rgba(29,33,49,.4); }
+.books b { display: block; margin-top: 8px; font-size: 16px; line-height: 1.3; }
+/* The last tile, like the "+" after the workshop's page list. */
+#newBookBtn { border-radius: 10px; color: var(--muted); }
+#newBookBtn .cover { display: grid; place-items: center; border: 2px dashed #b7bde6; background: none; box-shadow: none; }
+#newBookBtn svg { width: 40px; height: 40px; }
+/* Where the book opens (#211). The white rim and the grey line show a full bar on a dark cover too. */
+.progress { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 10px; padding: 2px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--muted); }
+.progress > * { display: block; height: 100%; border-radius: 99px; background: var(--blue); }
+.book .unsaved { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px currentColor; font-size: 14px; }
 .bookbar { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
 /* The workshop's one header row (#206): back to reading, the book title and the book menu. The title
    shows it can be edited: an underline and a pencil, which also puts the cursor in it. */
@@ -752,10 +757,12 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   <section id="start">
     <section class="shelf" id="shelf" hidden>
       <h2 data-t="shelfTitle"></h2>
-      <div class="books" id="books"></div>
+      <div class="books" id="books">
+        <button type="button" id="newBookBtn" aria-haspopup="dialog"><span class="cover"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></span><b data-t="newBook"></b></button>
+      </div>
     </section>
     <div class="hero">
-      <div class="intro" id="startIntro">
+      <div id="startIntro">
         <h1 data-t="startOutcome"></h1>
         <!-- A self-made example: the same page as photographed and as read by default (no syllable colours). -->
         <figure class="example" id="startExample" role="img" data-ta="exampleAlt">
@@ -776,7 +783,7 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
           </div>
         </figure>
       </div>
-      <div class="start-actions">
+      <div class="start-actions" id="startActions">
         <button type="button" class="cta" id="demoBtn" aria-labelledby="demoMain" aria-describedby="demoSub">
           <span class="ic"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg></span>
           <span><strong id="demoMain" data-t="demo"></strong><span class="sub" id="demoSub" data-t="demoSub"></span></span>
@@ -791,21 +798,21 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
         <input type="file" class="file-input" id="camera" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
         <input type="file" class="file-input" id="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
       </div>
-      <p class="lead intro" id="startExplain" data-t="startExplain"></p>
-      <div class="startrow">
-        <div id="langStart"><span class="lbl" data-t="bookLangColon"></span>
+      <p class="lead" id="startExplain" data-t="startExplain"></p>
+      <div class="startrow" id="startLanguage">
+        <div id="langStart" role="group" aria-labelledby="langStartLabel"><span class="lbl" id="langStartLabel" data-t="bookLangColon"></span>
           <div class="pill">
             <button data-v="da" data-t="langDa"></button>
             <button data-v="de" data-t="langDe"></button>
             <button data-v="en" data-t="langEn"></button>
           </div>
         </div>
-        <button class="linkbtn" id="startHelpBtn" data-t="startHelp" aria-expanded="false" aria-controls="startIntro startExplain"></button>
       </div>
       <p class="privacy" id="startPrivacy" data-t="startPrivacy"></p>
     </div>
     <section class="start-more" aria-labelledby="startMoreTitle">
       <h2 id="startMoreTitle" data-t="startMore"></h2>
+      <button type="button" class="linkbtn" id="startHelpBtn" data-t="startHelp" aria-expanded="false" aria-controls="startIntro startExplain"></button>
       <div class="more-row" id="shelfUiLanguage"><span class="lbl" id="uiLangLabel" data-t="setupLanguage"></span>
         <div class="pill" id="uiLang" role="group" aria-labelledby="uiLangLabel">
           <button data-v="da">DA</button>
@@ -815,10 +822,10 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
       </div>
       <p class="importrow"><button type="button" class="linkbtn" id="importBtn" data-t="importBook"></button><input type="file" class="file-input" id="importFile" accept=".epub,application/epub+zip" tabindex="-1" aria-hidden="true"></p>
       <p class="installrow" id="installRow" hidden><button class="btn-ghost" id="installBtn"><svg class="i"><use href="#i-plus"/></svg><span data-t="install"></span></button></p>
+      <div class="foot">
+        <details class="disclaimer"><summary data-t="aboutTitle"></summary><p data-th="aboutText"></p><p><a id="licensesLink" href="licenses.html" data-t="licenses"></a></p></details>
+      </div>
     </section>
-    <div class="foot">
-      <details class="disclaimer"><summary data-t="aboutTitle"></summary><p data-th="aboutText"></p><p><a id="licensesLink" href="licenses.html" data-t="licenses"></a></p></details>
-    </div>
   </section>
 
   <!-- Reader view -->
@@ -982,6 +989,18 @@ body.focus .pagecard:has(.pagemode) { min-height: 0; }
   <div class="dialog-actions photo-sources">
     <button type="button" class="btn-ghost" id="takePagePhotoBtn"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><span data-t="takePhoto"></span></button>
     <button type="button" class="btn-ghost" id="choosePagePhotoBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="chooseSaved"></span></button>
+  </div>
+  <button class="btn-ghost close" data-t="practiceClose"></button>
+</dialog>
+
+<!-- A new book from the shelf (#211): its language, then the camera or saved photos, as for "+" in the workshop.
+     The language choice of the empty shelf is moved here while there are books. -->
+<dialog class="book-dialog" id="newBookDialog" aria-labelledby="newBookTitle">
+  <h2 id="newBookTitle" data-t="newBook"></h2>
+  <div id="newBookLanguage"></div>
+  <div class="dialog-actions photo-sources">
+    <button type="button" class="btn-ghost" id="newBookCamera"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg><span data-t="takePhoto"></span></button>
+    <button type="button" class="btn-ghost" id="newBookSaved"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span data-t="chooseSaved"></span></button>
   </div>
   <button class="btn-ghost close" data-t="practiceClose"></button>
 </dialog>

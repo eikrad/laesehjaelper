@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import fs from "node:fs";
 import { expect, test } from "./fixtures";
-import { bookAction, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openWorkshop, pageAction, seedBooks, storedBookLanguage, storedPages } from "./helpers";
+import { bookAction, chooseAddedPages, chooseNewBookLanguage, fixture, fresh, goShelf, openBookOptions, openWorkshop, pageAction, seedBooks, storedBookLanguage, storedPages } from "./helpers";
 
 // The book language beside the first photo of a new book (#266): a parent photographing a book in
 // another language than the app's checks it before recognition starts.
@@ -85,7 +85,7 @@ test("Photos added to a saved book use the book's language, not the language cho
   await holdRecognition(page);
   await fresh(page);
   await seedBooks(page, [{ id: "danish", title: "En dansk bog", texts: ["Hunden sover."], lang: "da" }]);
-  await page.click('#langStart button[data-v="de"]');
+  await chooseNewBookLanguage(page, "de");
   await page.locator(".book").click();
   await openWorkshop(page);
   await chooseAddedPages(page, ["side-da.jpg"]);
@@ -208,7 +208,7 @@ test.describe("The language chosen in Book settings", () => {
     await expect.poll(async () => (await storedPages(page)).map(p => p.lang)).toEqual(["de", "da", "da"]);
     // New books start in German again: the book keeps its own language.
     await goShelf(page);
-    await page.click('#langStart button[data-v="de"]');
+    await chooseNewBookLanguage(page, "de");
     await page.reload();
     await page.locator(".book").click();
     await openBookOptions(page);
@@ -244,7 +244,7 @@ test.describe("The language chosen in Book settings", () => {
     await chooseCropLanguage(page, "Dänisch");
     await acceptCrop(page);
     await goShelf(page);
-    await page.click('#langStart button[data-v="de"]');
+    await chooseNewBookLanguage(page, "de");
     await page.locator(".book").click();
     await openBookOptions(page);
     await expect(bookSettingsLanguage(page)).toHaveAttribute("data-v", "da");

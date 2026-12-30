@@ -1,4 +1,4 @@
-// The optional text recognition (PP-OCR, #307) as the app uses it: whether it is on, and what it reads.
+// The new text recognition (PP-OCR, tried in #307 and now the standard) as the app uses it: whether it is on, and what it reads.
 // Where it answers null, the page is read with Tesseract.
 import type { OcrData } from "../types";
 import type { Outcome, TrialReader } from "./client";
@@ -6,7 +6,7 @@ import type { Picture } from "./lines";
 import { toOcr } from "./page";
 
 /** The choice is kept apart from the other settings: every tab saves those as a whole, and one that was
- *  opened before the trial was switched off would switch it on again. */
+ *  opened before it was switched off would switch it on again. Without a choice it is on where the browser can run it. */
 const KEY = "laesehjaelper-ppocr";
 /** The Danish word list is a help, not a condition. */
 export const WORDS_MS = 10_000;
@@ -30,7 +30,12 @@ export function createTrial(ports: TrialAppPorts) {
   let paused = false;
   /** Give back the page that is being read. */
   let cancel = () => {};
-  const on = (): boolean => { try { return unstored ?? ports.store().getItem(KEY) === "an"; } catch { return false; } };
+  const stored = (): string | null => { try { return ports.store().getItem(KEY); } catch { return null; } };
+  const on = (): boolean => {
+    if (unstored !== undefined) return unstored;
+    const choice = stored();
+    return choice === "an" || (choice === null && ports.canRun());
+  };
   const switched = (giveBack = !on()) => { paused = false; if (giveBack) { cancel(); ports.reader.stop(); } if (!on()) ports.forget(); };
 
   async function attempt(picture: () => Picture, lang: string, progress: Parameters<TrialReader["read"]>[1], cancelled: () => boolean): Promise<{ readings: OcrData[]; angle: number } | null> {
