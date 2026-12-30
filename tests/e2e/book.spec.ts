@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import { pageAction, addPhotos, bookAction, checkText, expectMeadowUnderText, fresh, goShelf, openRecognisedBook, openWorkshop, readBook, storedPages, toggleReadingSetup, waitForText, leaveCheck, leaveNewPages } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
 test("Photo → crop → text recognition → book page", async ({ page }) => {

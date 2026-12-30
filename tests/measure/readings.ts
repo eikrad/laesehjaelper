@@ -1,6 +1,6 @@
 // Measure how much the recognised text depends on the crop (#301), with your own photos:
 //   npm run build && node tests/measure/readings.ts [photo.jpg …] [--engine=tesseract|ppocr|both] [--crops=frame,whole] [--texts]
-// By default with Tesseract; "both" compares it with the optional text recognition (#307), book by book.
+// By default with Tesseract; "both" compares it with the new text recognition (#307), book by book.
 // Real book pages must not be in the repository, so the photos and their texts are read from the
 // git-ignored private-testbilder/<book>/pages.json:
 //   [{ "photo": "1.jpg", "lang": "da", "text": "…", "frame": { "corners": [[x, y], …], "mids": [[x, y], …] } }]

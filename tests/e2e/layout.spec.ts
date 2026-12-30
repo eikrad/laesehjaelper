@@ -2,6 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { pageAction, bookAction, checkText, expectSyllableBowsInsideBoxes, failWrites, fixture, fresh, goShelf, leaveCheck, openRecognisedBook, openWorkshop, seedBooks, setUiLanguage, storageWorks, storedRows, toggleReadingSetup } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 // Layout checks. Unlike the other specs, these run at every screen size the app is
 // designed for: phone, tablet portrait, tablet landscape and laptop (see playwright.config.ts).
 

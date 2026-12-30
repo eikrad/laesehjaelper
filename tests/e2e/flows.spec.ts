@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import { pageAction, addPhotos, checkText, chooseAddedPages, fixture, fresh, goShelf, openBookOptions, openRecognisedBook, openWorkshop, readBook, toggleReadingSetup, waitForText, leaveCheck, waitForEditor, leaveNewPages } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
 test("Photo of a page on a table: detect and straighten the page", async ({ page }) => {

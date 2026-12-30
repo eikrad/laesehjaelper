@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// The files of the optional text recognition (PP-OCR, #307): the worker, the runtime and two models.
+// The files of the new text recognition (PP-OCR, #307): the worker, the runtime and two models.
 // Used by build.ts and by the measuring script, so both have the same files.
 import { build } from "esbuild";
 import { createHash } from "node:crypto";

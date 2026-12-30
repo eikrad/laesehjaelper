@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import { pageAction, checkText, cropFrame, expectCropFrame, fixture, fresh, storedPages, waitForText, waitForEditor, leaveNewPages } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test("Curved page: drag an edge point and flatten the page", async ({ page }) => {
   await fresh(page);
   await page.setInputFiles("#file", fixture("side-curved.jpg"));

@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import { bookAction, checkText, fresh, openWorkshop, seedBooks, leaveNewPages } from "./helpers";
 
+test.use({ recognition: "standard" });
+
 test.beforeEach(async ({ page }) => { await fresh(page); });
 
 test("Reading has one quiet workshop entry and Back stays inside the book and shelf", async ({ page }) => {

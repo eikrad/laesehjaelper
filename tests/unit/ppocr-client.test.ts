@@ -28,7 +28,7 @@ async function reading(s: ReturnType<typeof setup>, progress = vi.fn()) {
   return { result, progress };
 }
 
-describe("The worker of the optional text recognition", () => {
+describe("The worker of the new text recognition", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 

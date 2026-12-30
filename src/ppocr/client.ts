@@ -1,4 +1,4 @@
-// Starts, watches and ends the worker of the optional text recognition.
+// Starts, watches and ends the worker of the new text recognition.
 //
 // Whatever goes wrong there, the page is read all the same, with Tesseract. So `read` always answers,
 // exactly once, and never throws.
