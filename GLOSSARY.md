@@ -26,6 +26,10 @@ _Avoid_: Settings (for the whole area), admin
 The two-second hold that opens the adult area, or two untimed answers for someone who cannot hold a button. It prevents a child's accidental taps and belongs to the device, not to a reader.
 _Avoid_: Lock, parental control
 
+**Opening page**:
+The page a book opens on: the one somebody has turned to last. The bar on its cover shows where in the book it lies. It does not say what has been read, since an adult who checks pages moves it too.
+_Avoid_: Reading progress, percentage read
+
 ## Checking a book
 
 **Check view**:
