@@ -10,7 +10,19 @@ import { appSource } from "./coverage-sources";
  * Reloading discards coverage counts from the previous page, so they are saved before each
  * `goto`/`reload`.
  */
-export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void; outdated: boolean; outdatedCheck: void }>({
+export const test = base.extend<{ autoCoverage: void; camera: boolean; cameraSupport: void; outdated: boolean; outdatedCheck: void; recognition: "older" | "standard"; recognitionChoice: void }>({
+  /**
+   * Which text recognition reads new pages. Most tests put a stand-in in the place of the older one
+   * (tesseract.min.js) and are about what happens around it, so they start with that one chosen.
+   * `test.use({ recognition: "standard" })` leaves the app as families get it: for tests with real photos.
+   */
+  recognition: ["older", { option: true }],
+  recognitionChoice: [async ({ context, recognition }, use) => {
+    if (recognition === "older") await context.addInitScript(() => {
+      try { if (localStorage.getItem("laesehjaelper-ppocr") === null) localStorage.setItem("laesehjaelper-ppocr", "aus"); } catch { /* A page without storage. */ }
+    });
+    await use();
+  }, { auto: true }],
   /**
    * Whether the notice that a book was changed in another tab may come up (#285). With one tab it never may: a
    * test that shows it there has found an adult being told off for their own change. The tag "@outdated" allows it for

@@ -12,7 +12,7 @@ fs.mkdirSync(`${out}/lang`, { recursive: true });
 
 // COVERAGE=1: unminified code with an inline source map to map E2E coverage to source files.
 const coverage = !!process.env.COVERAGE;
-// The optional text recognition (#307): fetched only when it is switched on; the app knows the addresses and checksums.
+// The new text recognition (#307): fetched when the first page is read; the app knows the addresses and checksums.
 const trial = await buildTrial(out);
 const app = await build({
   entryPoints: ["src/app.ts"], bundle: true, minify: !coverage, format: "iife", write: false,

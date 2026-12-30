@@ -31,7 +31,7 @@ function setup() {
   return { files, load, stores, served, fetched, state, stored: () => [...(stores.get(NAME)?.keys() ?? [])] };
 }
 
-describe("The files of the optional text recognition", () => {
+describe("The files of the new text recognition", () => {
   it("Are fetched once from the app's own address and are there offline afterwards", async () => {
     const s = setup(), shares: number[] = [];
     const first = await s.files().load(new AbortController().signal, x => { shares.push(x); });

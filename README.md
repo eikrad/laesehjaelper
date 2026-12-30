@@ -22,8 +22,8 @@ You can stop at any time. The workshop says how many pages are not checked yet, 
 
 - Two views: the book page with the new text in its original place, or text only
 - Interface in Danish, German or English. On a first start the app takes the device's language (Danish if the device uses none of the three); a language picked under DA / DE / EN is saved and stays. The book language is a separate setting: pick it on the start screen (“The book is in …”) before taking photos. On a first start it is the device's language as well; after that it stays as picked and never changes with the app language. The first photo of a new book shows the book language too (“Language of the book · Danish”): “Change” picks another one before recognition starts, for every photo of that batch, and the next new book starts in it. Using the photo as it is keeps the language without an extra tap; cancelling keeps no book and the earlier choice. Each book keeps its own language: photos added later are read in the language of the book, and the sample page uses the book language.
-- Text recognition (Danish, German, English) with [Tesseract.js](https://github.com/naptha/tesseract.js)
-- A second text recognition to try, off by default: [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR) under For adults → Reading setup → App and information → “New text recognition (trial)”. It made fewer than half of Tesseract's word errors on our test photos of four Danish books, which are also the photos it was set up with. It is still untested on tablets and on real German and English books. It runs on the device too, downloads about 14 MB from the app's own address the first time and then works offline if there is room to save the files; after an update of the app it may need the internet once more. It needs a browser from 2023 or newer (Safari 16.4). If it does not work, pages are read with Tesseract and the app says so
+- Text recognition (Danish, German, English) with [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR). It made fewer than a third of Tesseract's word errors on our test photos of four Danish books, which are also the photos it was set up with; real German and English books have not been tested yet. It runs on the device, downloads about 14 MB from the app's own address for the first page and then works offline if there is room to save the files; after an update of the app it may need the internet once more
+- The older recognition with [Tesseract.js](https://github.com/naptha/tesseract.js) is used in browsers from before 2023 (before Safari 16.4), and when the new one does not work; the app then says so. For adults → Reading setup → App and information → “New text recognition” switches back to it
 - Syllable splitting based on the Danish, German and English TeX hyphenation patterns ([hyphen](https://github.com/ytiurin/hyphen))
 - Syllables shown in alternating colors (blue/red, colors adjustable), as arcs, or both
 - Word parts (Danish): compound words are split into known parts, and inflection endings are shown muted (e.g. sommer|fugl|ene)
@@ -85,7 +85,7 @@ The project is written in TypeScript (strict).
 - `src/index.html`: page HTML and CSS
 - `src/app.ts`: app logic (UI, text recognition, bookshelf)
 - `src/layout.ts`: turns raw OCR output into clean text lines and paragraphs with positions (filters illustration noise)
-- `src/ppocr/`: the optional text recognition with PP-OCR and ONNX Runtime (its worker, its files, and its Danish corrections)
+- `src/ppocr/`: the text recognition with PP-OCR and ONNX Runtime (its worker, its files, and its Danish corrections)
 - `src/pagedetect.ts`: finds the page in the photo and straightens it (OpenCV), including curved pages
 - `src/pagecurve.ts`: fits smooth page-edge curves to the detected outline
 - `src/page-check.ts`: page status, the way through a book being checked, and which taps count
@@ -98,7 +98,7 @@ The project is written in TypeScript (strict).
 - `src/prep.ts`: image preparation for OCR (background flattening)
 - `src/sw.ts`: service worker (offline, installation)
 - `src/types.ts`: shared types
-- `build.ts`: builds `dist/` with esbuild and copies Tesseract, OpenCV and language files; `build-ppocr.ts` checks and copies the files of the optional recognition
+- `build.ts`: builds `dist/` with esbuild and copies Tesseract, OpenCV and language files; `build-ppocr.ts` checks and copies the files of PP-OCR
 - `tests/`: unit tests, end-to-end tests and self-made test pages
 - `docs/research/`: literature reviews behind "What does the research say?"
 

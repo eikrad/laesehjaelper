@@ -18,16 +18,24 @@ function setup({ stored = {} as Record<string, string>, denied = false } = {}) {
   return { trial, state, stored, stop, forget, failed, read };
 }
 
-describe("The optional text recognition", () => {
+describe("The new text recognition", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it("Is off until an adult switches it on, and then stays on", async () => {
+  it("Is on from the start, and stays off once an adult has switched it off", async () => {
     const s = setup();
-    expect(s.trial.on()).toBe(false); expect(await s.read()).toBeUndefined(); expect(s.state.asked).toBe(0);
+    expect(s.trial.on()).toBe(true); expect(await s.read()).toEqual(["læs"]);
+    s.trial.set(false); s.state.asked = 0;
+    expect(setup({ stored: s.stored }).trial.on()).toBe(false); expect(await s.read()).toBeUndefined(); expect(s.state.asked).toBe(0);
     s.trial.set(true);
     expect(await s.read()).toEqual(["læs"]);
     expect(setup({ stored: s.stored }).trial.on()).toBe(true);
+  });
+  it("Is off without a word in a browser that cannot run it, unless an adult asks for it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = setup(); s.state.runs = false;
+    expect(s.trial.on()).toBe(false); expect(await s.read()).toBeUndefined(); expect(s.failed).not.toHaveBeenCalled();
+    s.trial.set(true); expect(s.trial.on()).toBe(true);
   });
   it("Ends its worker and deletes its files when it is switched off, also in another tab", async () => {
     const stored = {}, a = setup({ stored }), b = setup({ stored });
@@ -37,7 +45,7 @@ describe("The optional text recognition", () => {
   });
   it("Works for the time being on a device that stores nothing, or nothing more", () => {
     const s = setup({ denied: true });
-    expect(s.trial.on()).toBe(false); s.trial.set(true); expect(s.trial.on()).toBe(true);
+    expect(s.trial.on()).toBe(true); s.trial.set(false); expect(s.trial.on()).toBe(false);
     for (const was of ["an", "aus"]) {
       const full = setup({ stored: { "laesehjaelper-ppocr": was } }), wanted = was === "aus"; full.state.full = true;
       full.trial.set(wanted); expect(full.trial.on()).toBe(wanted);

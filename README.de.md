@@ -22,8 +22,8 @@ Du kannst jederzeit aufhören. Die Werkstatt zeigt, wie viele Seiten noch nicht 
 
 - Zwei Ansichten: die Buchseite mit dem neuen Text an der ursprünglichen Stelle oder nur der Text
 - Oberfläche auf Dänisch, Deutsch oder Englisch. Beim ersten Start übernimmt die App die Sprache des Geräts (Dänisch, wenn das Gerät keine der drei nutzt); eine unter DA / DE / EN gewählte Sprache wird gespeichert und bleibt. Die Buchsprache ist eine eigene Einstellung: Wähle sie auf der Startseite („Das Buch ist auf …“), bevor du fotografierst. Beim ersten Start ist auch sie die Sprache des Geräts; danach bleibt sie wie gewählt und ändert sich nie mit der App-Sprache. Auch das erste Foto eines neuen Buchs zeigt die Buchsprache („Sprache des Buchs · Dänisch“): Mit „Ändern“ wählst du vor der Texterkennung eine andere, für alle Fotos dieser Auswahl, und das nächste neue Buch beginnt mit ihr. Übernimmst du das Foto einfach, bleibt die Sprache ohne zusätzlichen Tipp; Abbrechen legt kein Buch an und lässt die bisherige Wahl. Jedes Buch behält seine eigene Sprache: Später hinzugefügte Fotos werden in der Sprache des Buchs gelesen, und die Beispielseite nutzt die Buchsprache.
-- Texterkennung (Dänisch, Deutsch, Englisch) mit [Tesseract.js](https://github.com/naptha/tesseract.js)
-- Eine zweite Texterkennung zum Ausprobieren, standardmäßig aus: [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR) unter Für Erwachsene → Leseeinstellungen → App und Informationen → „Neue Texterkennung (Versuch)“. Sie machte auf unseren Testfotos aus vier dänischen Büchern weniger als halb so viele Wortfehler wie Tesseract, wurde aber auch mit diesen Fotos eingestellt; auf Tablets und mit echten deutschen und englischen Büchern ist sie noch nicht erprobt. Auch sie läuft auf dem Gerät, lädt beim ersten Mal etwa 14 MB von der eigenen Adresse der App und funktioniert danach ohne Internet, wenn genug Platz für die Dateien ist; nach einem Update der App braucht sie vielleicht noch einmal Internet. Sie braucht einen Browser ab 2023 (Safari 16.4). Funktioniert sie nicht, werden die Seiten mit Tesseract gelesen, und die App sagt das
+- Texterkennung (Dänisch, Deutsch, Englisch) mit [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR). Sie machte auf unseren Testfotos aus vier dänischen Büchern weniger als ein Drittel so viele Wortfehler wie Tesseract, wurde aber auch mit diesen Fotos eingestellt; mit echten deutschen und englischen Büchern ist sie noch nicht erprobt. Sie läuft auf dem Gerät, lädt für die erste Seite etwa 14 MB von der eigenen Adresse der App und funktioniert danach ohne Internet, wenn genug Platz für die Dateien ist; nach einem Update der App braucht sie vielleicht noch einmal Internet
+- Die ältere Texterkennung mit [Tesseract.js](https://github.com/naptha/tesseract.js) wird in Browsern von vor 2023 (vor Safari 16.4) verwendet und wenn die neue nicht funktioniert; die App sagt das dann. Für Erwachsene → Leseeinstellungen → App und Informationen → „Neue Texterkennung“ schaltet auf sie zurück
 - Silbentrennung auf Basis der TeX-Trennmuster für Dänisch, Deutsch und Englisch ([hyphen](https://github.com/ytiurin/hyphen))
 - Silben in abwechselnden Farben (blau/rot, Farben frei wählbar), als Bögen oder beides
 - Wortteile (Dänisch): zusammengesetzte Wörter werden in bekannte Teile zerlegt, Beugungsendungen gedämpft (z. B. sommer|fugl|ene)
@@ -85,7 +85,7 @@ Das Projekt ist in TypeScript geschrieben (strict).
 - `src/index.html`: HTML und CSS der Seite
 - `src/app.ts`: App-Logik (Oberfläche, Texterkennung, Bücherregal)
 - `src/layout.ts`: macht aus dem rohen OCR-Ergebnis saubere Textzeilen und Absätze mit Position (filtert Bildrauschen)
-- `src/ppocr/`: die optionale Texterkennung mit PP-OCR und ONNX Runtime (Worker, Dateien und dänische Korrekturen)
+- `src/ppocr/`: die Texterkennung mit PP-OCR und ONNX Runtime (Worker, Dateien und dänische Korrekturen)
 - `src/pagedetect.ts`: findet die Seite auf dem Foto und entzerrt sie (OpenCV), auch gewölbte Seiten
 - `src/pagecurve.ts`: passt glatte Kantenkurven an den erkannten Seitenumriss an
 - `src/page-check.ts`: Status der Seiten, der Weg durch ein Buch beim Prüfen und welche Berührungen als Bestätigung zählen
@@ -98,7 +98,7 @@ Das Projekt ist in TypeScript geschrieben (strict).
 - `src/prep.ts`: Bildaufbereitung für die Texterkennung (Hintergrundausgleich)
 - `src/sw.ts`: Service Worker (offline, Installation)
 - `src/types.ts`: gemeinsame Typen
-- `build.ts`: baut `dist/` mit esbuild und kopiert Tesseract-, OpenCV- und Sprachdateien; `build-ppocr.ts` prüft und kopiert die Dateien der optionalen Erkennung
+- `build.ts`: baut `dist/` mit esbuild und kopiert Tesseract-, OpenCV- und Sprachdateien; `build-ppocr.ts` prüft und kopiert die Dateien von PP-OCR
 - `tests/`: Unit-Tests, End-to-End-Tests und selbst erstellte Testseiten
 - `docs/research/`: die Literaturübersichten hinter „Was sagt die Forschung?“ (auf Englisch)
 

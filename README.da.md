@@ -22,8 +22,8 @@ Du kan stoppe når som helst. Værkstedet viser, hvor mange sider der ikke er tj
 
 - To visninger: bogens side med ny skrift på den oprindelige plads, eller kun teksten
 - Brugerflade på dansk, tysk eller engelsk. Ved første start bruger appen enhedens sprog (dansk, hvis enheden ikke bruger et af de tre); et sprog valgt under DA / DE / EN gemmes og bliver ved. Bogens sprog er en separat indstilling: vælg det på startsiden („Bogen er på …“), før du fotograferer. Ved første start er det også enhedens sprog; derefter bliver det som valgt og ændrer sig aldrig med appens sprog. Det første billede i en ny bog viser også bogens sprog („Bogens sprog · Dansk“): Med „Skift“ vælger du et andet, før teksten genkendes, for alle billeder i det udvalg, og den næste nye bog starter med det. Bruger du billedet, som det er, beholdes sproget uden et ekstra tryk; annullerer du, oprettes ingen bog, og det tidligere valg bliver. Hver bog beholder sit eget sprog: Billeder, der tilføjes senere, læses på bogens sprog, og eksempelsiden bruger bogens sprog.
-- Tekstgenkendelse (dansk, tysk, engelsk) med [Tesseract.js](https://github.com/naptha/tesseract.js)
-- En anden tekstgenkendelse til afprøvning, slået fra som standard: [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR) under Til voksne → Læseindstillinger → App og oplysninger → „Ny tekstgenkendelse (forsøg)“. Den lavede under halvt så mange ordfejl som Tesseract på vores testfotos fra fire danske bøger, som den også er indstillet med; den er endnu ikke afprøvet på tablets og på rigtige tyske og engelske bøger. Den kører også på enheden, henter ca. 14 MB fra appens egen adresse første gang og virker derefter uden net, hvis der er plads til filerne; efter en opdatering af appen kan den have brug for nettet igen. Den kræver en browser fra 2023 eller nyere (Safari 16.4). Hvis den ikke virker, læses siderne med Tesseract, og appen siger det
+- Tekstgenkendelse (dansk, tysk, engelsk) med [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR). Den lavede under en tredjedel så mange ordfejl som Tesseract på vores testfotos fra fire danske bøger, som den også er indstillet med; rigtige tyske og engelske bøger er endnu ikke afprøvet. Den kører på enheden, henter ca. 14 MB fra appens egen adresse til den første side og virker derefter uden net, hvis der er plads til filerne; efter en opdatering af appen kan den have brug for nettet igen
+- Den ældre tekstgenkendelse med [Tesseract.js](https://github.com/naptha/tesseract.js) bruges i browsere fra før 2023 (før Safari 16.4), og når den nye ikke virker; det siger appen så. Til voksne → Læseindstillinger → App og oplysninger → „Ny tekstgenkendelse“ skifter tilbage til den
 - Stavelsesdeling baseret på de danske, tyske og engelske TeX-orddelingsmønstre ([hyphen](https://github.com/ytiurin/hyphen))
 - Stavelser i skiftende farver (blå/rød, farverne kan vælges frit), som buer eller begge dele
 - Orddele (dansk): sammensatte ord deles i kendte dele, og bøjningsendelser vises dæmpet (f.eks. sommer|fugl|ene)
@@ -85,7 +85,7 @@ Projektet er skrevet i TypeScript (strict).
 - `src/index.html`: sidens HTML og CSS
 - `src/app.ts`: app-logik (brugerflade, tekstgenkendelse, bogreol)
 - `src/layout.ts`: gør det rå OCR-resultat til rene tekstlinjer og afsnit med position (sorterer støj fra tegninger fra)
-- `src/ppocr/`: den valgfri tekstgenkendelse med PP-OCR og ONNX Runtime (dens worker, filer og danske rettelser)
+- `src/ppocr/`: tekstgenkendelsen med PP-OCR og ONNX Runtime (dens worker, filer og danske rettelser)
 - `src/pagedetect.ts`: finder siden på fotoet og retter den op (OpenCV), også buede sider
 - `src/pagecurve.ts`: tilpasser glatte kantkurver til det fundne omrids
 - `src/page-check.ts`: sidernes status, vejen gennem en bog, der tjekkes, og hvilke tryk der tæller
@@ -98,7 +98,7 @@ Projektet er skrevet i TypeScript (strict).
 - `src/prep.ts`: billedforberedelse til tekstgenkendelse (udligning af baggrund)
 - `src/sw.ts`: service worker (offline, installation)
 - `src/types.ts`: fælles typer
-- `build.ts`: bygger `dist/` med esbuild og kopierer Tesseract-, OpenCV- og sprogfiler; `build-ppocr.ts` kontrollerer og kopierer filerne til den valgfri genkendelse
+- `build.ts`: bygger `dist/` med esbuild og kopierer Tesseract-, OpenCV- og sprogfiler; `build-ppocr.ts` kontrollerer og kopierer filerne til PP-OCR
 - `tests/`: unit-tests, end-to-end-tests og selvlavede testsider
 - `docs/research/`: litteraturgennemgangene bag „Hvad siger forskningen?“ (på engelsk)
 

@@ -12,7 +12,7 @@ declare const VERSION: string;
 const CACHE = `laesehjaelper-${VERSION}`;
 const SHELL = ["./", "index.html", "licenses.html", "manifest.webmanifest", "tesseract.min.js", "worker.min.js", "pdf.js", "icon-192.png", "icon-512.png"];
 
-/** The optional text recognition looks after its files itself, in a cache of its own (src/ppocr/files.ts). */
+/** The new text recognition looks after its files itself, in a cache of its own (src/ppocr/files.ts). */
 const isTrial = (url: string) => new URL(url).pathname.includes("/ppocr/");
 
 async function install() {
